@@ -16,6 +16,7 @@ import { scanFolders, useFolders } from "./folderWallpapers";
 import { LookPicture, LookShade, useLookImage } from "./LookPicture";
 import { calmTransitions } from "../lib/calmTransitions";
 import { DEFAULT_ACCENT, isPond, paneOf, readableOn, useWallpaper, type Look } from "./looks";
+import { scanMods } from "../mods/store";
 import { useTaikoStore } from "../taiko/store";
 import { isOpenSpace } from "./openSpace";
 import { SceneView, type SceneSink } from "./SceneView";
@@ -89,6 +90,7 @@ function useFolderSync(): void {
       if (Date.now() - last < SCAN_REST_MS) return;
       last = Date.now();
       void scanFolders().catch(() => {});
+      void scanMods().catch(() => {});
     };
     scan();
     window.addEventListener("focus", scan);

@@ -8,10 +8,10 @@ const WIDE_KEY = "t3code:surprise-me:wide";
 const COVER_KEY = "t3code:surprise-me:cover";
 const EVIL_KEY = "t3code:surprise-me:evil";
 
-/** The drum game, the one where notes come down the lanes of a floor, falling lily pads, or Doom. */
-export type ChatGame = "taiko" | "chunithm" | "lilyfall" | "doom";
+/** The drum game, the one where notes come down the lanes of a floor, Doom, or the popup of a mod. */
+export type ChatGame = "taiko" | "chunithm" | "doom" | `mod:${string}`;
 /** The games that play songs. */
-export type SongGame = Exclude<ChatGame, "lilyfall" | "doom">;
+export type SongGame = Exclude<ChatGame, "doom" | `mod:${string}`>;
 
 /** Colored dots, or the same picture as fine square pixels. */
 export type TaikoStyle = "ascii" | "blocks";
@@ -135,7 +135,11 @@ export function closeTaiko(threadRef: ScopedThreadRef, game: ChatGame): void {
 }
 
 export function setTaikoEnabled(enabled: boolean): void {
-  useTaikoStore.setState(enabled ? { enabled } : { enabled, games: {} });
+  // mods have switches of their own
+  const mods = Object.entries(useTaikoStore.getState().games).filter(([, { game }]) =>
+    game.startsWith("mod:"),
+  );
+  useTaikoStore.setState(enabled ? { enabled } : { enabled, games: Object.fromEntries(mods) });
   try {
     window.localStorage.setItem(STORAGE_KEY, enabled ? "on" : "off");
   } catch {

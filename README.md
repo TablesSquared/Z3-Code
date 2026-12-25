@@ -31,7 +31,8 @@ Moving wallpapers, and games to play while agents work:
 | [Wallpaper engine](docs/Features.md#wallpaper-engine) | Pictures, glass panels, snow, koi, a black hole and your own scenes |
 | [Music player](docs/Features.md#music-player) | `/spotify`: controls, search, playlists, lyrics and a stem mixer |
 | [Sidekick](docs/Features.md#sidekick) | `/sidekick`: a character who explains each reply out loud, with a local model |
-| [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/lilyfall`, `/doom` and `/bad-apple` |
+| [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
+| [Mods](docs/Features.md#mods) | Your own commands and popups in a sealed frame; `/tetris` and `/touhou` are two of them |
 
 Games, the player and the environment load only when you open them.
 
@@ -43,6 +44,7 @@ Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch 
 |---|---|
 | [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface, and `build.ps1`, which builds it |
 | [`T3-wallpaper-engine/`](T3-wallpaper-engine) | Pictures, color looks, snow, koi, a black hole and your own scenes |
+| [`mods/`](mods) | The mods that come with the app, and [how to make one](mods/README.md) |
 | [`theme/`](theme) | The Cloudbreaker Evening theme |
 | [`captains/`](captains) | Rules and memory files for the three long-lived captain threads |
 | [`mission-control-bridge/`](mission-control-bridge) | The part of Mission Control that shares its schedule with the T3 calendar |

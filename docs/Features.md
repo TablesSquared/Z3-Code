@@ -6,7 +6,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 |---|---|---|
 | [Environment](#environment) | [Wallpaper engine](#wallpaper-engine) | [Drum game](#drum-game-taiko) |
 | [Captains](#captains) | [Black hole](#black-hole) | [Floor game](#floor-game-chunithm) |
-| [Calendar](#calendar) | [Koi ponds](#koi-ponds-koi-and-koi2) | [Lilyfall](#lilyfall) |
+| [Calendar](#calendar) | [Koi ponds](#koi-ponds-koi-and-koi2) | [Tetris](#tetris), [Context Storm](#context-storm), [Mods](#mods) |
 | [Usage](#usage) | [Music player](#music-player) | [Doom](#doom) |
 | [Claude plugin bars](#claude-plugin-bars) | [Sidekick](#sidekick) | [Bad Apple](#bad-apple) |
 
@@ -107,6 +107,10 @@ You can optionally convert Kokoro output with the local RVC WebUI runtime by put
 
 For Japanese voices, install and open [VOICEVOX](https://voicevox.hiroshiba.jp/) (`winget install HiroshibaKazuyuki.VOICEVOX`), then turn on "Japanese voice (VOICEVOX)" in the character menu. The window credits the voice, as VOICEVOX asks.
 
+## Mods
+
+A mod is a folder with a `plugin.json` and one script. It gets a command and a popup in the chat window, and runs in a sealed frame without network, files or accounts; what else it may use is listed beside its switch. Settings, Appearance, Wallpaper, Mods turns them on and off and opens the folder; a mod you add yourself starts switched off. How to make one: [mods/README.md](../mods/README.md).
+
 ## Games
 
 Games pause with Esc (resume, retry, change difficulty, leave) and when you go to another chat, where they wait for you; closing or reloading T3 Code ends them. A song starts once the frames run smoothly.
@@ -143,11 +147,15 @@ In the Rust desktop app it can also be played on a precision touchpad (experimen
 
 It plays osu!mania charts from [osu.direct](https://osu.direct), whose 1 to 10 lanes are laid out over the floor by the game (the same way each time); an arrow is added after long holds, as those charts have none. Songs, filters, saved scores, evil mode and both drawing styles are shared with the drum game. Its art and sounds are its own; nothing in it comes from SEGA.
 
-### Lilyfall
+### Tetris
 
 ![Falling blocks on a pond](images/lilyfall.webp)
 
-`/lilyfall`: falling blocks on a pond. A full row washes away, a flower takes its color patch with it, and the koi eats the lowest rows when its meter is full. In evil mode each point shows one more character of new replies.
+`/tetris`: the classic falling-block game on a pond: seven shapes, each once in every seven, five to come, hold, ghost piece, standard wall kicks (SRS), T-spins and minis, back-to-back, combos, all clears, and the usual points and speeds. In evil mode each point shows one more character of new replies. It is a [mod](#mods).
+
+### Context Storm
+
+`/touhou`: a bullet-hell game in this very chat. You are a koi swimming up the conversation, and its words are the bullets. Little Claudes in costume lead to four bosses, each the mascot of its model in a Touhou-style costume: ChatGPT, the cloud with a terminal face, as a witch, Gemini, the rainbow drop, as an ice fairy, Grok, the black ball, as a maid who stops time, and Claude, who attacks with a context window, thinking, tool calls, subagents and compaction. Three difficulties, practice for each boss you have met, about six minutes a run. Arrows or WASD move, Shift slows down and shows the hit point, X clears the screen. A fan homage with its own art and music. It is a [mod](#mods).
 
 ### Doom
 

@@ -16,6 +16,7 @@ import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { useTheme } from "../hooks/useTheme";
 import { ClaudeBarSetting } from "../claudeBar/ClaudeBarSetting";
+import { ModSettings } from "../mods/ModSettings";
 import { TaikoSetting } from "../taiko/TaikoSettings";
 import { IMAGE_TYPES, type ImageProblem } from "../lib/imageLibrary";
 import { cn } from "../lib/utils";
@@ -628,6 +629,7 @@ function LookEditor({ look, dark }: { look: Look; dark: boolean }) {
         </div>
         {look.scene === undefined ? null : <SceneRateField />}
         <TaikoSetting />
+        <ModSettings />
         <ClaudeBarSetting />
         <RendererField />
         {look.scene === "koi" ? (
@@ -717,6 +719,7 @@ export function WallpaperSettings() {
         {active === undefined ? (
           <>
             <TaikoSetting />
+            <ModSettings />
             <ClaudeBarSetting />
             <RendererField />
           </>

@@ -139,10 +139,7 @@ export function TaikoSetting() {
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        <T>
-          Adds /taiko, /chunithm, /lilyfall, /doom, /bad-apple, /sidekick and /spotify to the
-          message box.
-        </T>
+        <T>Adds /taiko, /chunithm, /doom, /bad-apple, /sidekick and /spotify to the message box.</T>
       </p>
     </div>
   );
