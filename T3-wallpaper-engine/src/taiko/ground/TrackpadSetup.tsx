@@ -144,9 +144,12 @@ export function TrackpadSetup({
           </small>
         ) : (
           <small>
-            {gt`${{ count: pad.contacts }} fingers at once. Green arrows: flick up, or Space.`}{" "}
+            {gt`${{ count: pad.contacts }} fingers at once. Green arrows: flick a finger forward, or Space.`}{" "}
             {pad.quiet && quiet ? (
-              <T>During songs the pad only plays: no gestures, scrolling or clicks.</T>
+              <T>
+                During songs the pad only plays. If Windows still switches apps, set its 3 and 4
+                finger gestures to "Nothing".
+              </T>
             ) : (
               <T>Windows' 3 and 4 finger gestures interrupt songs: set them to "Nothing".</T>
             )}
@@ -188,15 +191,13 @@ export function TrackpadSetup({
           >
             {quiet ? gt`Only play: on` : gt`Only play: off`}
           </Button>
-          {pad.quiet && quiet ? null : (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => void window.desktopBridge?.openTrackpadSettings?.()}
-            >
-              <T>Gestures</T>
-            </Button>
-          )}
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void window.desktopBridge?.openTrackpadSettings?.()}
+          >
+            <T>Gestures</T>
+          </Button>
         </div>
       </Box>
     </div>

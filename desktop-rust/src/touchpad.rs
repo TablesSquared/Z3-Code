@@ -3,6 +3,7 @@ use std::{collections::HashSet, ffi::c_void, mem, sync::mpsc, thread};
 
 use serde_json::{Value, json};
 use windows::{
+    Foundation::TypedEventHandler,
     UI::Input::{TouchpadGesturesController, TouchpadGlobalGestureKinds},
     Win32::{
         Devices::HumanInterfaceDevice::{
@@ -27,7 +28,7 @@ use windows::{
             },
         },
     },
-    core::w,
+    core::{Error, w},
 };
 
 const DESKTOP: u16 = 0x01;
@@ -384,22 +385,41 @@ impl Drop for Held {
 struct Quiet(TouchpadGesturesController);
 
 impl Quiet {
+    /// Whether Windows really hands them over, not only whether it knows how to.
     fn possible() -> bool {
-        TouchpadGesturesController::IsSupported().unwrap_or(false)
+        Self::start().is_some()
     }
 
     /// Nothing to report without it: songs still play, with the gestures as they are.
     fn start() -> Option<Self> {
-        if !Self::possible() {
-            return None;
-        }
-        let controller = TouchpadGesturesController::CreateForProcess().ok()?;
+        TouchpadGesturesController::IsSupported()
+            .and_then(|known| {
+                if known {
+                    Self::take()
+                } else {
+                    Err(Error::empty())
+                }
+            })
+            .inspect_err(|error| eprintln!("touchpad gestures stay with Windows: {error}"))
+            .ok()
+    }
+
+    fn take() -> windows::core::Result<Self> {
         // [cheesecake] slides (1, 2, 4) and taps (8, 16, 32) with 3, 4 and 5 fingers
-        controller
-            .SetSupportedGestures(TouchpadGlobalGestureKinds(0b11_1111))
-            .ok()?;
-        controller.SetEnabled(true).ok()?;
-        Some(Self(controller))
+        let all = TouchpadGlobalGestureKinds(0b11_1111);
+        let quiet = Self(TouchpadGesturesController::CreateForProcess()?);
+        let controller = &quiet.0;
+        controller.SetEnabled(true)?;
+        controller.SetSupportedGestures(all)?;
+        // [cheesecake] Windows keeps a gesture that nobody listens to
+        controller.GlobalActionPerformed(&TypedEventHandler::new(|_, _| Ok(())))?;
+        controller.PointerPressed(&TypedEventHandler::new(|_, _| Ok(())))?;
+        controller.PointerMoved(&TypedEventHandler::new(|_, _| Ok(())))?;
+        controller.PointerReleased(&TypedEventHandler::new(|_, _| Ok(())))?;
+        if !controller.Enabled()? || controller.SupportedGestures()? != all {
+            return Err(Error::empty());
+        }
+        Ok(quiet)
     }
 }
 
@@ -579,6 +599,13 @@ mod tests {
         }
         for _ in 0..3 {
             drop(Reader::start(0, None, true, |_| {}).unwrap());
+        }
+    }
+
+    #[test]
+    fn windows_hands_the_gestures_over() {
+        if TouchpadGesturesController::IsSupported().unwrap_or(false) {
+            assert!(Quiet::possible());
         }
     }
 

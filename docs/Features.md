@@ -93,9 +93,9 @@ A black hole in ASCII letters. A right click drops in what you copied, or a rand
 
 ![The music player with a made-up song](images/music.webp)
 
-`/spotify`, Windows only. Controls the Spotify app through the media controls of Windows. Drag it to the sidebar, below the details card or above the message box. The song shows as its cover, a turning record or an ASCII disc, with sound bars behind it. Search for songs and switch playlists inside the player. A small Claude mascot dances to the bass (can be switched off in the player).
+`/spotify`, Windows only. Controls the Spotify app through the media controls of Windows. Drag it to the sidebar, below the details card or above the message box. The song shows as its cover, a turning record or an ASCII disc, with sound bars behind it. Search for songs and switch playlists inside the player. A small Claude mascot dances to the beat (can be switched off in the player).
 
-The sliders button opens the **stem mixer** (experimental, off by default, needs [`stems/`](../stems) installed): turn drums, bass, vocals or the rest down while the song plays, about 1.3 seconds late.
+The sliders button opens the **stem mixer** (experimental, off by default, needs [`stems/`](../stems) installed): turn drums, bass, vocals or the rest down while the song plays, about 1.3 seconds late. While it is on, four Claudes play the parts: drums, bass, vocals and an instrument that is guessed from the song (press it for another one). A part at zero stands still.
 
 ## Sidekick
 

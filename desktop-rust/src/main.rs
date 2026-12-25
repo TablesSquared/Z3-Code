@@ -5,6 +5,7 @@ mod assets;
 mod calls;
 mod capture;
 mod dropped;
+mod frame;
 mod helper;
 mod keys;
 mod menu;
@@ -19,6 +20,7 @@ use std::{path::PathBuf, sync::Arc, thread, time::Duration};
 
 use capture::{Capture, Notice};
 use dropped::Dropped;
+use frame::Frame;
 use helper::Helper;
 use popouts::Popouts;
 use serde_json::{Value, json};
@@ -33,8 +35,8 @@ use tao::{
     window::{Fullscreen, Icon, Theme, Window, WindowBuilder, WindowId},
 };
 use wry::{
-    PageLoadEvent, PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder,
-    WebViewBuilderExtWindows, WebViewExtWindows,
+    MemoryUsageLevel, PageLoadEvent, PermissionKind, PermissionResponse, WebContext, WebView,
+    WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
 #[derive(Clone)]
@@ -52,7 +54,10 @@ enum Message {
     Emit(String, Value),
     Reveal,
     Closed(WindowId),
+    Frame(WindowId, Value),
+    FrameAct(WindowId, String),
     PageGone,
+    Uncover,
 }
 
 struct Options {
@@ -156,6 +161,14 @@ fn start() -> Result<(), String> {
 
     let event_loop = EventLoopBuilder::<Message>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let local = store.local();
+    // [cheesecake] before the window: Node starts while WebView2 does
+    if local {
+        let (server, proxy) = (server.clone(), proxy.clone());
+        thread::spawn(move || {
+            server.watch(|event| drop(proxy.send_event(Message::Server(event))));
+        });
+    }
     single.on_second({
         let proxy = proxy.clone();
         move || drop(proxy.send_event(Message::Reveal))
@@ -182,12 +195,26 @@ fn start() -> Result<(), String> {
         let proxy = proxy.clone();
         move || drop(proxy.send_event(Message::Emit("systemResume".into(), Value::Null)))
     });
-    let local = store.local();
     let saved = store.window();
     let window = open_window(&event_loop, &saved)?;
     system::ignore_lone_alt(window.hwnd());
+    let mut back = color(&saved["back"]).unwrap_or(match window.theme() {
+        Theme::Light => [255; 3],
+        _ => [0; 3],
+    });
+    let frame = Frame::new(window.hwnd(), back, true, {
+        let (proxy, id) = (proxy.clone(), window.id());
+        move |look| drop(proxy.send_event(Message::Frame(id, look)))
+    });
+    window.set_visible(true);
     let mut zoom = saved["zoom"].as_f64().unwrap_or(1.0).clamp(0.3, 3.0);
-    let popouts = Popouts::new((*event_loop).clone(), proxy.clone(), dist.clone(), zoom);
+    let popouts = Popouts::new(
+        (*event_loop).clone(),
+        proxy.clone(),
+        dist.clone(),
+        zoom,
+        back,
+    );
     let mut context = WebContext::new(Some(store.shell.join("webview")));
     let bootstraps = if local {
         server.bootstraps(false)
@@ -202,16 +229,29 @@ fn start() -> Result<(), String> {
         "local": local,
         "fullscreen": false,
         "scale": window.scale_factor(),
+        "back": back,
     });
-    let webview = open_webview(&window, &mut context, dist, &state, &proxy, &popouts)?;
+    let scripts = [
+        include_str!("bridge.js").replace("__STATE__", &state.to_string()),
+        include_str!("frame.js").replace("__LOOK__", &frame.look().to_string()),
+        include_str!("splash.js").to_owned(),
+    ];
+    let webview = open_webview(&window, &mut context, dist, scripts, back, &proxy, &popouts)?;
+    frame.cover();
+    let _ = webview.set_visible(true);
+    // [cheesecake] the logo stays until the page has its own; this is for a page that never says so
+    thread::spawn({
+        let proxy = proxy.clone();
+        move || {
+            thread::sleep(Duration::from_secs(5));
+            let _ = proxy.send_event(Message::Uncover);
+        }
+    });
     webview.zoom(zoom).map_err(|e| e.to_string())?;
 
-    if local {
-        let (server, proxy) = (server.clone(), proxy.clone());
-        thread::spawn(move || {
-            server.watch(|event| drop(proxy.send_event(Message::Server(event))));
-        });
-    }
+    let mut ready = false;
+    let mut covered = true;
+    let mut away = false;
     let mut relaunch = false;
     let mut trackpad: Option<touchpad::Reader> = None;
 
@@ -226,14 +266,31 @@ fn start() -> Result<(), String> {
             Event::UserEvent(Message::Reveal) => reveal(&window),
             Event::UserEvent(Message::Closed(id)) => popouts.close(id),
             Event::UserEvent(Message::PageGone) => drop(trackpad.take()),
+            Event::UserEvent(Message::Uncover) => {
+                if std::mem::take(&mut covered) {
+                    let _ = webview.focus();
+                    frame.drop_logo();
+                }
+            }
+            Event::UserEvent(Message::Frame(id, look)) => {
+                let script = format!("window.__frame?.({look})");
+                if id == window.id() {
+                    eval(script);
+                } else {
+                    popouts.eval(id, &script);
+                }
+            }
+            Event::UserEvent(Message::FrameAct(id, action)) => popouts.act(id, &action),
             Event::UserEvent(Message::Server(event)) => match event {
                 server::Event::Ready => {
+                    ready = true;
                     eval(format!(
                         "__zenith.set({})",
                         json!({ "bootstraps": server.bootstraps(true) })
                     ));
                 }
                 server::Event::Down => {
+                    ready = false;
                     eval(format!(
                         "__zenith.set({})",
                         json!({ "bootstraps": server.bootstraps(false) })
@@ -260,6 +317,29 @@ fn start() -> Result<(), String> {
                         return pick(&method, arg(0), &window, id, &proxy);
                     }
                     "revealWindow" => reveal(&window),
+                    "frame" => {
+                        frame::act(window.hwnd(), arg(0).as_str().unwrap_or_default());
+                        return;
+                    }
+                    "painted" => {
+                        let _ = proxy.send_event(Message::Uncover);
+                        // [cheesecake] a reloaded page starts from what was true at launch
+                        let on = window.fullscreen().is_some();
+                        let now = json!({
+                            "bootstraps": if local { server.bootstraps(ready) } else { json!([]) },
+                            "fullscreen": on,
+                            "scale": window.scale_factor(),
+                        });
+                        eval(format!(
+                            "__zenith.set({now});window.__frame?.({})",
+                            frame.look()
+                        ));
+                    }
+                    "look" => {
+                        back = color(arg(0)).unwrap_or(back);
+                        frame.set_back(back);
+                        popouts.set_back(back);
+                    }
                     "fileDrag" => {
                         // [cheesecake] only files of this computer's own server
                         let ours = store
@@ -358,7 +438,7 @@ fn start() -> Result<(), String> {
                 }
                 eval(reply(id, result));
                 if relaunch {
-                    store.set_window(&window_state(&window, zoom));
+                    store.set_window(&window_state(&window, &frame, back, zoom));
                     window.set_visible(false);
                     *flow = ControlFlow::Exit;
                 }
@@ -368,9 +448,18 @@ fn start() -> Result<(), String> {
             } if window_id != window.id() => popouts.event(window_id, &event),
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => {
-                    store.set_window(&window_state(&window, zoom));
+                    store.set_window(&window_state(&window, &frame, back, zoom));
                     window.set_visible(false);
                     *flow = ControlFlow::Exit;
+                }
+                // [cheesecake] minimised: the page keeps running and gives back memory it can spare
+                WindowEvent::Resized(_) if away != window.is_minimized() => {
+                    away = !away;
+                    let _ = webview.set_memory_usage_level(if away {
+                        MemoryUsageLevel::Low
+                    } else {
+                        MemoryUsageLevel::Normal
+                    });
                 }
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                     eval(format!("__zenith.set({{scale:{scale_factor}}})"));
@@ -416,6 +505,7 @@ fn open_window(
         .with_window_icon(icon())
         .with_min_inner_size(LogicalSize::new(480.0, 400.0))
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
+        .with_visible(false)
         .with_drag_and_drop(false);
     if let (Some(width), Some(height)) = (number("width"), number("height")) {
         builder = builder.with_inner_size(PhysicalSize::new(width, height));
@@ -440,13 +530,18 @@ fn open_window(
         .map_err(|e| e.to_string())
 }
 
-fn window_state(window: &Window, zoom: f64) -> Value {
+fn color(value: &Value) -> Option<[u8; 3]> {
+    let part = |i: usize| u8::try_from(value[i].as_u64()?).ok();
+    Some([part(0)?, part(1)?, part(2)?])
+}
+
+fn window_state(window: &Window, frame: &Frame, back: [u8; 3], zoom: f64) -> Value {
     let size = window.inner_size();
     let at = window.outer_position().unwrap_or_default();
-    let mut state = json!({ "zoom": zoom, "maximized": window.is_maximized() });
+    let mut state = json!({ "zoom": zoom, "maximized": window.is_maximized(), "back": back });
     if !window.is_maximized() && !window.is_minimized() && window.fullscreen().is_none() {
         state["width"] = json!(size.width);
-        state["height"] = json!(size.height);
+        state["height"] = json!(size.height.saturating_sub(frame.extra_height()));
         state["x"] = json!(at.x);
         state["y"] = json!(at.y);
     }
@@ -457,7 +552,8 @@ fn open_webview(
     window: &Window,
     context: &mut WebContext,
     dist: PathBuf,
-    state: &Value,
+    scripts: [String; 3],
+    [red, green, blue]: [u8; 3],
     proxy: &EventLoopProxy<Message>,
     popouts: &Popouts,
 ) -> Result<WebView, String> {
@@ -465,10 +561,12 @@ fn open_webview(
     let (popouts, old) = (popouts.clone(), popouts.clone());
     let dropped = Dropped::default();
     let paths = dropped.clone();
-    let webview = WebViewBuilder::new_with_web_context(context)
-        .with_initialization_script(
-            include_str!("bridge.js").replace("__STATE__", &state.to_string()),
-        )
+    let mut builder = WebViewBuilder::new_with_web_context(context);
+    for script in scripts {
+        builder = builder.with_initialization_script(script);
+    }
+    let webview = builder
+        .with_visible(false)
         .with_asynchronous_custom_protocol("zenith".into(), move |_, request, responder| {
             let (dist, paths) = (dist.clone(), paths.clone());
             thread::spawn(move || {
@@ -516,7 +614,7 @@ fn open_webview(
         .with_autoplay(true)
         .with_devtools(true)
         .with_browser_accelerator_keys(false)
-        .with_background_color((10, 10, 10, 255))
+        .with_background_color((red, green, blue, 255))
         .with_url("zenith://localhost/")
         .build(window)
         .map_err(|e| format!("Could not start WebView2: {e}"))?;

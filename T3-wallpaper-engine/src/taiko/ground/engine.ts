@@ -19,6 +19,7 @@ import {
   type GroundSprites,
 } from "./scene";
 import { CELLS, FINGER, placeAt, type GroundNote } from "./spread";
+import { Flick } from "./flick";
 import { cellOf } from "./trackpad";
 
 /** Draws every other refresh from 180 Hz up, like the drum game. */
@@ -39,8 +40,8 @@ const SPEEDS = { min: 1, usual: 5, max: 10 };
 /** How long a note is on its way, by speed. */
 const travelOf = (speed: number) => 2_600 / (1 + speed * 0.42);
 const SWIPE = 28;
-/** The same on the touchpad, in millimetres. */
-const FLICK = 9;
+/** [cheesecake] fingers that flick together are one flick */
+const TOGETHER_MS = 60;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -71,6 +72,8 @@ interface Finger {
   readonly width: number;
   readonly y: number;
   swiped: boolean;
+  /** On the touchpad only. */
+  readonly flick: Flick | null;
 }
 
 /** A judgement on the floor: its word and, for a hit, its sparks. */
@@ -117,6 +120,7 @@ export class GroundEngine {
   /** What the pad saw during a blind run, and the one finger on it now. */
   private samples: Sample[] = [];
   private lone: number | null = null;
+  private flickedAt = -1e9;
   private comboAt = -1e9;
   private missAt = -1e9;
   /** The gauge at the last judgement. */
@@ -293,15 +297,24 @@ export class GroundEngine {
   }
 
   touch(id: number, x: number, y: number, at: number): void {
-    if (this.ground) this.land(id, this.cellAt(x), FINGER, y, at);
+    if (this.ground) this.land(id, this.cellAt(x), FINGER, y, at, null);
   }
 
   drag(id: number, x: number, y: number, at: number): void {
-    if (this.ground) this.slide(id, this.cellAt(x), y, SWIPE, at);
+    if (!this.ground) return;
+    this.slide(id, this.cellAt(x), at);
+    const finger = this.fingers.get(id);
+    if (!finger || finger.swiped || finger.y - y < SWIPE) return;
+    finger.swiped = true;
+    this.air(at);
   }
 
-  /** Every finger that is on the touchpad right now, `height` millimetres tall. */
-  pads(touches: readonly DesktopTrackpadTouch[], height: number, at: number): void {
+  /** Every finger that is on the touchpad right now; `pad` is its size in millimetres. */
+  pads(
+    touches: readonly DesktopTrackpadTouch[],
+    pad: { readonly width: number; readonly height: number },
+    at: number,
+  ): void {
     // below zero, so they never meet a mouse or a touch screen
     const seen = new Set(touches.map(([id]) => -1 - id));
     for (const id of this.fingers.keys()) if (id < 0 && !seen.has(id)) this.lift(id, at);
@@ -313,9 +326,16 @@ export class GroundEngine {
       const id = -1 - number;
       const width = blind ? CELLS : fit.finger;
       const left = blind ? 0 : cellOf(x, fit) - width / 2;
-      if (this.fingers.has(id)) this.slide(id, left, y * height, FLICK, at);
-      else {
-        this.land(id, left, width, y * height, at);
+      const [across, down] = [x * pad.width, y * pad.height];
+      const finger = this.fingers.get(id);
+      if (finger) {
+        this.slide(id, left, at);
+        if (finger.flick?.move(across, down, at) && at - this.flickedAt > TOGETHER_MS) {
+          this.flickedAt = at;
+          this.air(at);
+        }
+      } else {
+        this.land(id, left, width, down, at, new Flick(across, down, at));
         if (blind && !this.paused && !this.pending) {
           this.samples.push({ time: this.sound.time(at), x, down: true });
         }
@@ -328,25 +348,29 @@ export class GroundEngine {
     return this.sound.time(at) - (this.fit?.late ?? 0);
   }
 
-  private land(id: number, left: number, width: number, y: number, at: number): void {
+  private land(
+    id: number,
+    left: number,
+    width: number,
+    y: number,
+    at: number,
+    flick: Flick | null,
+  ): void {
     if (!this.ground || !this.play || this.paused) return;
     if (left < -width || left > CELLS) return;
-    this.fingers.set(id, { left, width, y, swiped: false });
+    this.fingers.set(id, { left, width, y, swiped: false, flick });
     this.sound.hit("ka");
     if (this.pending) return;
     this.play.press(FIRST_FINGER + id, left, left + width, this.playTime(at));
   }
 
-  private slide(id: number, left: number, y: number, swipe: number, at: number): void {
+  private slide(id: number, left: number, at: number): void {
     const finger = this.fingers.get(id);
     if (!finger) return;
     finger.left = left;
     if (!this.pending) {
       this.play?.move(FIRST_FINGER + id, left, left + finger.width, this.playTime(at));
     }
-    if (finger.swiped || finger.y - y < swipe) return;
-    finger.swiped = true;
-    this.air(at);
   }
 
   lift(id: number, at: number): void {

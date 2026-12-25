@@ -5,6 +5,11 @@ Push-Location $t3
 try {
   npx --no-install vp pack src/bin.ts src/claude-history-worker.ts src/rustShell/helper.ts -d "$t3\build\rust" | Select-Object -Last 1
   if ($LASTEXITCODE) { throw 'The server did not build.' }
+  # [cheesecake] undici in one file: it is over a hundred small ones, and each start read them all
+  $undici = "$t3\build\rust\node_modules\undici"
+  npx --no-install vp pack (node -p "require.resolve('undici')") --format cjs --no-sourcemap -d $undici | Select-Object -Last 1
+  if ($LASTEXITCODE) { throw 'undici did not build.' }
+  '{"name":"undici","main":"index.cjs"}' | Set-Content "$undici\package.json"
 } finally { Pop-Location }
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\t3-zenith\desktop-rust-target" }
 cargo build --release --manifest-path "$PSScriptRoot\Cargo.toml"

@@ -2,7 +2,7 @@
 use std::{
     fs::File,
     io::Write,
-    net::{Ipv4Addr, TcpListener, UdpSocket},
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
     os::windows::{io::AsRawHandle, process::CommandExt},
     path::PathBuf,
     process::{Command, Stdio},
@@ -268,12 +268,17 @@ impl Server {
                 ready = true;
                 notify(Event::Ready);
             }
-            thread::sleep(Duration::from_millis(if ready { 500 } else { 60 }));
+            thread::sleep(Duration::from_millis(if ready { 500 } else { 15 }));
         }
     }
 
     // [cheesecake] proves the port is held by our server, not a stranger
     fn answers(&self, key: &str) -> bool {
+        // [cheesecake] Windows retries a refused connection for 2 s, so give up early and ask again
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        if TcpStream::connect_timeout(&address, Duration::from_millis(40)).is_err() {
+            return false;
+        }
         let Ok(challenge) = secret() else {
             return false;
         };

@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { fitTo, practiceChart, readFit, type Sample, USUAL_FIT } from "./calibrate";
+import { Flick } from "./flick";
 import { CELLS, placeAt } from "./spread";
 import { cellOf } from "./trackpad";
 
@@ -68,4 +69,34 @@ it("only takes a saved fit that makes sense", () => {
   for (const text of [null, "", "{}", "null", JSON.stringify({ ...fit, right: 0.21 })]) {
     expect(readFit(text)).toEqual(USUAL_FIT);
   }
+});
+
+/** When a finger flicks, from its places every 8 ms; the pad says nothing while it rests. */
+function flicks(path: readonly (readonly [x: number, y: number])[]): number[] {
+  let last = path[0]!;
+  const flick = new Flick(...last, 0);
+  return path.flatMap((spot, step) => {
+    if (spot[0] === last[0] && spot[1] === last[1]) return [];
+    last = spot;
+    return flick.move(...spot, step * 8) ? [step] : [];
+  });
+}
+const go = (steps: number, x: number, y: number, dx: number, dy: number) =>
+  Array.from({ length: steps }, (_, i) => [x + dx * i, y + dy * i] as const);
+
+it("hears each forward flick of a finger that stays down", () => {
+  const rest = go(40, 50, 50, 0, 0);
+  const forward = go(10, 50, 50, 0, -1.2);
+  const back = go(20, 50, 39.2, 0, 0.54);
+  expect(flicks([...rest, ...forward, ...back, ...forward])).toEqual([45, 75]);
+  // two in a row without coming back, with a stop between them
+  expect(flicks([...forward, ...go(15, 50, 39.2, 0, 0), ...go(9, 50, 39.2, 0, -1.2)])).toEqual([
+    5, 30,
+  ]);
+});
+
+it("takes no drift, sideways slide or pull back for a flick", () => {
+  expect(flicks(go(200, 50, 60, 0, -0.2))).toEqual([]);
+  expect(flicks(go(40, 10, 50, 2, -0.8))).toEqual([]);
+  expect(flicks(go(20, 50, 20, 0, 1.5))).toEqual([]);
 });

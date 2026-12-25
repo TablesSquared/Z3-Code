@@ -7223,6 +7223,19 @@ index 5c9d5f61a..248782006 100644
  export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
  
  export function isPathSuggestionCurrent(
+diff --git a/apps/web/src/connection/platform.ts b/apps/web/src/connection/platform.ts
+index 4b0c60dc0..3a09bd9f4 100644
+--- a/apps/web/src/connection/platform.ts
++++ b/apps/web/src/connection/platform.ts
+@@ -887,6 +887,8 @@ const layerPlatformConnectionSource = Layer.effect(
+ 
+     return PlatformConnectionSource.PlatformConnectionSource.of({
+       registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
++        // [cheesecake] the Rust shell says when its server is up, so the first load skips a tick
++        Stream.merge(Stream.fromEventListener(window, "z3-server-ready")),
+         Stream.mapEffect(() => buildPlatformRegistrations),
+       ),
+     });
 diff --git a/apps/web/src/doom/DoomStage.tsx b/apps/web/src/doom/DoomStage.tsx
 new file mode 100644
 index 000000000..ee0c16e51
@@ -18369,15 +18382,158 @@ index 000000000..e901904a5
 +    // The choice still holds until the window closes.
 +  }
 +}
+diff --git a/apps/web/src/music/Band.tsx b/apps/web/src/music/Band.tsx
+new file mode 100644
+index 000000000..aaeee8f61
+--- /dev/null
++++ b/apps/web/src/music/Band.tsx
+@@ -0,0 +1,137 @@
++/** One Claude for each part of the mixer: it plays when its part does, and stands idle at zero. */
++import { useGT } from "gt-react";
++import { useState } from "react";
++
++import { MONO } from "../taiko/ascii";
++import { INKS, playerOf, type Ink, type Instrument, type Pose } from "./bandArt";
++import { hopOf, leanOf, newDance, pressOf, step } from "./dance";
++import { choose, guess, INSTRUMENTS, readChosen, type Other } from "./instruments";
++import { useMusic } from "./store";
++import { newStrike, strike } from "./strike";
++import { STEMS, type Rhythm, type Song, type Stem } from "./types";
++import { stand, useMoves } from "./useMoves";
++import { Tip } from "./Tip";
++import "./band.css";
++
++function wear(element: HTMLElement, pose: Pose): void {
++  for (const layer of element.children as HTMLCollectionOf<HTMLElement>) {
++    const text = pose[layer.dataset.ink as Ink] ?? "";
++    if (layer.textContent !== text) layer.textContent = text;
++  }
++}
++
++function Figure({
++  stem,
++  instrument,
++  level,
++  rhythm,
++  playing,
++}: {
++  stem: Stem;
++  instrument: Instrument;
++  /** Of the slider, 0 to 1. */
++  level: number;
++  rhythm: () => Rhythm;
++  playing: boolean;
++}) {
++  const [dance] = useState(() => newDance(0));
++  const [struck] = useState(newStrike);
++  const poses = playerOf(instrument);
++  const inks = (Object.keys(INKS) as Ink[]).filter((ink) =>
++    poses.some((pose) => pose[ink] !== undefined),
++  );
++  const body = useMoves<HTMLSpanElement>(
++    playing && level > 0,
++    (element, time) => {
++      const now = rhythm();
++      step(dance, now, time);
++      strike(struck, now.parts[STEMS.indexOf(stem)]!, time);
++      wear(element, poses[struck.pose]);
++      const plays = struck.pose !== 0;
++      // a part that is turned down dances lower, one that waits for its turn only sways
++      const height = 1.5 + 3 * level * struck.level;
++      stand(
++        element,
++        plays ? hopOf(dance, time, height) : 0,
++        leanOf(dance, time) * (plays ? 0.7 : 0.4),
++        plays ? pressOf(dance, time) : 1,
++      );
++    },
++    (element) => {
++      wear(element, poses[0]);
++      stand(element, 0, 0, 1);
++    },
++  );
++  return (
++    <span ref={body} data-music-figure>
++      {inks.map((ink) => (
++        <span key={`${instrument} ${ink}`} data-ink={ink} style={{ color: INKS[ink] }}>
++          {poses[0][ink]}
++        </span>
++      ))}
++    </span>
++  );
++}
++
++export function Band({
++  song,
++  rhythm,
++  playing,
++}: {
++  song: Pick<Song, "title" | "artist" | "album">;
++  rhythm: () => Rhythm;
++  playing: boolean;
++}) {
++  const gt = useGT();
++  const mix = useMusic((state) => state.mix);
++  const [chosen, setChosen] = useState(readChosen);
++  const other = chosen[song.artist] ?? guess(song);
++  const names: Record<Other, string> = {
++    guitar: gt`guitar`,
++    piano: gt`piano`,
++    synth: gt`synthesizer`,
++    violin: gt`violin`,
++    trumpet: gt`trumpet`,
++  };
++  const plays: Record<Stem, Instrument> = { drums: "drums", bass: "bass", other, vocals: "mic" };
++  return (
++    <div data-music-band style={{ fontFamily: MONO }}>
++      {STEMS.map((stem) => {
++        const figure = (
++          <Figure
++            stem={stem}
++            instrument={plays[stem]}
++            level={mix[stem] / 100}
++            rhythm={rhythm}
++            playing={playing}
++          />
++        );
++        const off = mix[stem] === 0 || undefined;
++        if (stem !== "other") {
++          return (
++            <span key={stem} aria-hidden data-music-seat data-off={off}>
++              {figure}
++            </span>
++          );
++        }
++        const label = gt`Instrument: ${names[other]}. Press for another one.`;
++        return (
++          <Tip key={stem} text={label}>
++            <button
++              type="button"
++              data-music-seat
++              data-off={off}
++              aria-label={label}
++              onClick={() => {
++                const next = INSTRUMENTS[(INSTRUMENTS.indexOf(other) + 1) % INSTRUMENTS.length]!;
++                setChosen(choose(song.artist, next));
++              }}
++            >
++              {figure}
++            </button>
++          </Tip>
++        );
++      })}
++    </div>
++  );
++}
 diff --git a/apps/web/src/music/Browse.tsx b/apps/web/src/music/Browse.tsx
 new file mode 100644
-index 000000000..5eac2a5fa
+index 000000000..45bcbc573
 --- /dev/null
 +++ b/apps/web/src/music/Browse.tsx
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,299 @@
 +/** Playlists and search: a list of characters that starts what is pressed. */
 +import { T, useGT } from "gt-react";
-+import { useId, useState, type KeyboardEvent } from "react";
++import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 +
 +import { Button } from "../components/ui/button";
 +import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
@@ -18385,7 +18541,6 @@ index 000000000..5eac2a5fa
 +import { packed } from "./parse";
 +import type { TintProps } from "./playerProps";
 +import { burst } from "./sparks";
-+import { Tip } from "./Tip";
 +import type { Found, Row, Song } from "./types";
 +import "./browse.css";
 +
@@ -18398,6 +18553,18 @@ index 000000000..5eac2a5fa
 +  song !== null &&
 +  row.name === song.title &&
 +  (row.by === "" || has(row.by, song.artist.split(",")[0]!));
++
++const same = (a: Row, b: Row) => a.name === b.name && a.kind === b.kind && a.by === b.by;
++
++// [cheesecake] widths of the placeholder rows, in letters
++const GHOSTS = [
++  [14, 8],
++  [9, 6],
++  [17, 8],
++  [11, 5],
++  [15, 7],
++  [8, 6],
++] as const;
 +
 +/** Up and down walk through the box and the rows. */
 +function walk(event: KeyboardEvent<HTMLElement>) {
@@ -18429,20 +18596,20 @@ index 000000000..5eac2a5fa
 +      <ul>
 +        {rows.map((row) => (
 +          <li key={row.id}>
-+            <Tip text={row.by === "" ? row.name : `${row.name} / ${row.by}`}>
-+              <button
-+                type="button"
-+                data-music-row
-+                aria-current={isOn(row) || undefined}
-+                onClick={(event) => {
-+                  burst(event.currentTarget);
-+                  onPlay(row);
-+                }}
-+              >
-+                <span>{row.name}</span>
-+                <span data-by>{row.by}</span>
-+              </button>
-+            </Tip>
++            <button
++              type="button"
++              data-music-row
++              // oxlint-disable-next-line t3code/no-native-title-tooltip -- hundreds of rows: a component each made the list slow
++              title={row.by === "" ? row.name : `${row.name} / ${row.by}`}
++              aria-current={isOn(row) || undefined}
++              onClick={(event) => {
++                burst(event.currentTarget);
++                onPlay(row);
++              }}
++            >
++              <span>{row.name}</span>
++              <span data-by>{row.by}</span>
++            </button>
 +          </li>
 +        ))}
 +      </ul>
@@ -18452,44 +18619,50 @@ index 000000000..5eac2a5fa
 +
 +function Panel({
 +  found,
++  fresh,
++  library,
 +  song,
 +  send,
++  readLibrary,
++  waitFor,
 +}: {
 +  found: Found | null;
++  /** The library as read since it was last asked for. */
++  fresh: Found | null;
++  /** The last library that had rows. */
++  library: Found | null;
 +  song: Song | null;
 +  send: (command: string) => void;
++  readLibrary: () => void;
++  waitFor: (row: Row | null) => void;
 +}) {
 +  const gt = useGT();
 +  const [words, setWords] = useState("");
 +  // what was asked for; an answer to something else is an old one
 +  const [asked, setAsked] = useState("");
-+  const [pressed, setPressed] = useState<{ readonly rev: number; readonly id: number } | null>(
-+    null,
-+  );
-+  const here =
-+    found !== null && (asked === "" ? found.kind === "playlists" : found.query === asked)
-+      ? found
-+      : null;
-+  const state = here?.state ?? "loading";
++  const [pressed, setPressed] = useState<Row | null>(null);
++  const reading = asked === "" && fresh === null;
++  const here = asked === "" ? (fresh ?? library) : found?.query === asked ? found : null;
++  const state = reading ? "loading" : (here?.state ?? "loading");
 +  const query = words.trim();
 +  // typing narrows the list at once; Enter asks Spotify
 +  const rows = (here?.rows ?? []).filter(
 +    (row) => query === asked || has(`${row.name} ${row.by}`, query),
 +  );
 +  const isOn = (row: Row) =>
-+    row.kind === "song"
-+      ? plays(row, song)
-+      : pressed !== null && pressed.rev === here?.rev
-+        ? pressed.id === row.id
-+        : row.playing;
++    row.kind === "song" ? plays(row, song) : pressed !== null ? same(pressed, row) : row.playing;
 +  const play = (row: Row) => {
 +    if (here === null) return;
-+    setPressed({ rev: here.rev, id: row.id });
-+    send(`play ${here.rev} ${row.id}`);
++    setPressed(row);
++    // [cheesecake] the script refuses an old list, so an old row waits for the new one
++    waitFor(reading ? row : null);
++    if (!reading) send(`play ${here.rev} ${row.id}`);
 +  };
 +  const ask = (next: string) => {
 +    setAsked(next);
-+    send(next === "" ? "playlists" : `find ${packed(next)}`);
++    waitFor(null);
++    if (next === "") readLibrary();
++    else send(`find ${packed(next)}`);
 +  };
 +  const of = (kind: Row["kind"]) => rows.filter((row) => row.kind === kind);
 +  return (
@@ -18530,6 +18703,16 @@ index 000000000..5eac2a5fa
 +        <List title={gt`Songs`} rows={of("song")} isOn={isOn} onPlay={play} />
 +        <List title={gt`Playlists`} rows={of("list")} isOn={isOn} onPlay={play} />
 +        <List title={gt`Your library`} rows={of("library")} isOn={isOn} onPlay={play} />
++        {state === "loading" && (here?.rows.length ?? 0) === 0 ? (
++          <ul aria-hidden data-music-ghosts>
++            {GHOSTS.map(([name, by]) => (
++              <li key={`${name} ${by}`}>
++                <span>{"░".repeat(name)}</span>
++                <span>{"░".repeat(by)}</span>
++              </li>
++            ))}
++          </ul>
++        ) : null}
 +        <p role="status" data-wait={state === "loading" || undefined}>
 +          {state === "loading" ? (
 +            asked === "" ? (
@@ -18563,8 +18746,47 @@ index 000000000..5eac2a5fa
 +}) {
 +  const gt = useGT();
 +  const title = useId();
++  const [open, setOpen] = useState(false);
++  // [cheesecake] the list there was when the library was asked for
++  const [stale, setStale] = useState<Found | null>(null);
++  const [library, setLibrary] = useState<Found | null>(null);
++  if (found?.kind === "playlists" && found.state === "ready" && found !== library) {
++    setLibrary(found);
++  }
++  const fresh = found?.kind === "playlists" && found !== stale ? found : null;
++  const waiting = useRef<Row | null>(null);
++  const early = useRef(false);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list comes from the player script, and the pressed row goes back to it
++  useEffect(() => {
++    const row = waiting.current;
++    if (row === null || fresh === null) return;
++    waiting.current = null;
++    // [cheesecake] two alike: play neither rather than the wrong one
++    const [match, other] = fresh.rows.filter((each) => same(each, row));
++    if (match !== undefined && other === undefined) send(`play ${fresh.rev} ${match.id}`);
++  }, [fresh, send]);
++  const readLibrary = () => {
++    setStale(found);
++    send("playlists");
++  };
++  const readEarly = () => {
++    if (open || early.current || song?.open !== true) return;
++    early.current = true;
++    readLibrary();
++  };
++  const forget = () => {
++    early.current = false;
++  };
 +  return (
-+    <Popover onOpenChange={(open) => open && send("playlists")}>
++    <Popover
++      onOpenChange={(next) => {
++        setOpen(next);
++        if (!next) return;
++        waiting.current = null;
++        if (!early.current) readLibrary();
++        early.current = false;
++      }}
++    >
 +      <PopoverTrigger
 +        render={
 +          <Button
@@ -18576,6 +18798,10 @@ index 000000000..5eac2a5fa
 +          />
 +        }
 +        aria-label={gt`Playlists and search`}
++        onPointerEnter={readEarly}
++        onPointerLeave={forget}
++        onFocus={readEarly}
++        onBlur={forget}
 +        title={gt`Playlists and search`}
 +      >
 +        <span aria-hidden>[</span>
@@ -18588,7 +18814,17 @@ index 000000000..5eac2a5fa
 +            <span aria-hidden>{"=> "}</span>
 +            <T>Playlists and search</T>
 +          </h2>
-+          <Panel found={found} song={song} send={send} />
++          <Panel
++            found={found}
++            fresh={fresh}
++            library={library}
++            song={song}
++            send={send}
++            readLibrary={readLibrary}
++            waitFor={(row) => {
++              waiting.current = row;
++            }}
++          />
 +        </div>
 +      </PopoverPopup>
 +    </Popover>
@@ -19261,73 +19497,33 @@ index 000000000..4ce192283
 +}
 diff --git a/apps/web/src/music/Mascot.tsx b/apps/web/src/music/Mascot.tsx
 new file mode 100644
-index 000000000..1f212e9a4
+index 000000000..912c888e4
 --- /dev/null
 +++ b/apps/web/src/music/Mascot.tsx
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,31 @@
 +/** The Claude Code creature, dancing to the song. */
-+import { useEffect, useRef } from "react";
++import { useState } from "react";
 +
 +import { MONO } from "../taiko/ascii";
-+import { bass, hopOf, leanOf, newDance, poseOf, REST, step } from "./dance";
-+import { useShown } from "./Disc";
-+import { motionOn } from "./sparks";
-+import type { Levels } from "./types";
++import { hopOf, leanOf, newDance, poseOf, pressOf, REST, step } from "./dance";
++import type { Rhythm } from "./types";
++import { stand, useMoves } from "./useMoves";
 +
-+const FRAME_MS = 1000 / 30;
-+
-+export function Mascot({ levels, playing }: { levels: () => Levels; playing: boolean }) {
-+  const body = useRef<HTMLSpanElement>(null);
-+  const shown = useShown(body);
-+
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the pose into the element, in a loop only while the song runs in view
-+  useEffect(() => {
-+    if (!playing || !shown) return undefined;
-+    const element = body.current!;
-+    const view = element.ownerDocument.defaultView!;
-+    const root = element.ownerDocument.documentElement;
-+    const dance = newDance(performance.now());
-+    let frame = 0;
-+    let last = 0;
-+    let pose = REST;
-+    let hop = 0;
-+    let lean = 0;
-+    const show = (nextPose: string, nextHop: number, nextLean: number) => {
-+      if (nextPose !== pose) element.textContent = pose = nextPose;
-+      if (nextHop === hop && nextLean === lean) return;
-+      hop = nextHop;
-+      lean = nextLean;
-+      element.style.transform =
-+        hop === 0 && lean === 0 ? "" : `translateY(${-hop}px) rotate(${lean}deg)`;
-+    };
-+    const tick = (time: number) => {
-+      // [cheesecake] 4 ms of slack, as in the sound bars
-+      if (time - last >= FRAME_MS - 4) {
-+        last = time;
-+        step(dance, bass(levels()), time);
-+        show(poseOf(dance), hopOf(dance, time), leanOf(dance, time));
-+      }
-+      frame = view.requestAnimationFrame(tick);
-+    };
-+    const stop = () => {
-+      view.cancelAnimationFrame(frame);
-+      frame = 0;
-+      show(REST, 0, 0);
-+    };
-+    // the app can ask for stillness at any time
-+    const follow = () => {
-+      if (!motionOn()) stop();
-+      else if (frame === 0) frame = view.requestAnimationFrame(tick);
-+    };
-+    const watch = new MutationObserver(follow);
-+    watch.observe(root, { attributeFilter: ["data-still"] });
-+    follow();
-+    return () => {
-+      watch.disconnect();
-+      stop();
-+    };
-+  }, [levels, playing, shown]);
-+
++export function Mascot({ rhythm, playing }: { rhythm: () => Rhythm; playing: boolean }) {
++  const [dance] = useState(() => newDance(0));
++  const body = useMoves<HTMLSpanElement>(
++    playing,
++    (element, time) => {
++      step(dance, rhythm(), time);
++      const pose = poseOf(dance);
++      if (element.textContent !== pose) element.textContent = pose;
++      stand(element, hopOf(dance, time), leanOf(dance, time), pressOf(dance, time));
++    },
++    (element) => {
++      element.textContent = REST;
++      stand(element, 0, 0, 1);
++    },
++  );
 +  return (
 +    <span aria-hidden data-music-mascot-room>
 +      <span ref={body} data-music-mascot style={{ fontFamily: MONO }}>
@@ -19338,10 +19534,10 @@ index 000000000..1f212e9a4
 +}
 diff --git a/apps/web/src/music/Mixer.tsx b/apps/web/src/music/Mixer.tsx
 new file mode 100644
-index 000000000..180b86c77
+index 000000000..0bf3d1b58
 --- /dev/null
 +++ b/apps/web/src/music/Mixer.tsx
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,132 @@
 +/** The stem mixer: turns drums, bass, vocals or the rest of the playing song down. */
 +import { T, useGT } from "gt-react";
 +import { useId } from "react";
@@ -19350,10 +19546,11 @@ index 000000000..180b86c77
 +import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 +import { Switch } from "../components/ui/switch";
 +import { MONO } from "../taiko/ascii";
++import { Band } from "./Band";
 +import { Letters } from "./Letters";
 +import type { TintProps } from "./playerProps";
 +import { saveMusic, setMixing, useMusic } from "./store";
-+import { STEMS, type Stem } from "./types";
++import { STEMS, type Rhythm, type Song, type Stem } from "./types";
 +
 +function useStatus(state: string, mixing: boolean): string {
 +  const gt = useGT();
@@ -19413,7 +19610,20 @@ index 000000000..180b86c77
 +  });
 +}
 +
-+export function Mixer({ state, tint }: { state: string; tint: TintProps }) {
++export function Mixer({
++  song,
++  tint,
++  rhythm,
++  running,
++}: {
++  song: Song | null;
++  tint: TintProps;
++  rhythm: () => Rhythm;
++  /** The song plays and may move things. */
++  running: boolean;
++}) {
++  const state = song?.stems ?? "";
++  const mascot = useMusic((music) => music.mascot);
 +  const gt = useGT();
 +  const mixing = useMusic((music) => music.mixing);
 +  const title = useId();
@@ -19444,6 +19654,11 @@ index 000000000..180b86c77
 +              aria-labelledby={title}
 +            />
 +          </div>
++          {mixing && mascot && song !== null ? (
++            <div data-music-band-room>
++              <Band song={song} rhythm={rhythm} playing={running} />
++            </div>
++          ) : null}
 +          <div data-music-stems data-off={!mixing || undefined} style={{ fontFamily: MONO }}>
 +            <Sliders />
 +          </div>
@@ -19587,10 +19802,10 @@ index 000000000..bf6c904fb
 +}
 diff --git a/apps/web/src/music/Player.browser.test.tsx b/apps/web/src/music/Player.browser.test.tsx
 new file mode 100644
-index 000000000..36bd4d1c5
+index 000000000..d1de786cb
 --- /dev/null
 +++ b/apps/web/src/music/Player.browser.test.tsx
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,254 @@
 +import "~/index.css";
 +
 +import { expect, it, vi } from "vite-plus/test";
@@ -19599,7 +19814,7 @@ index 000000000..36bd4d1c5
 +
 +import Player from "./Player";
 +import { armAt, armPoint, FLAT } from "./arm";
-+import { saveMusic, useMusic } from "./store";
++import { saveMusic, setMixing, useMusic } from "./store";
 +import type { Found, Song } from "./types";
 +
 +const SONG: Song = {
@@ -19625,6 +19840,7 @@ index 000000000..36bd4d1c5
 +).join("\n");
 +
 +const levels = new Float32Array(24);
++const rhythm = { period: 0, at: 0, parts: new Float32Array(4) };
 +
 +async function cover(): Promise<ImageBitmap> {
 +  const canvas = new OffscreenCanvas(300, 300);
@@ -19657,6 +19873,7 @@ index 000000000..36bd4d1c5
 +        picture={picture}
 +        found={found}
 +        levels={() => levels}
++        rhythm={() => rhythm}
 +        send={send}
 +        zone="bottom"
 +        onGrab={() => {}}
@@ -19729,6 +19946,22 @@ index 000000000..36bd4d1c5
 +  expect(player.send).toHaveBeenCalledWith("seek 65");
 +});
 +
++it.each([false, true])(
++  "shows the lyrics and who dances side by side (mixer: %s)",
++  async (mixing) => {
++    using _fetch = answer();
++    saveMusic({ lyrics: true, mascot: true });
++    setMixing(mixing);
++    await using _player = await show();
++    const line = page.getByText("line number 12 of the test");
++    await expect.element(line).toBeVisible();
++    const dancers = document.querySelectorAll("[data-music-mascot], [data-music-figure]");
++    expect(dancers).toHaveLength(mixing ? 4 : 1);
++    for (const dancer of dancers) expect(dancer.checkVisibility()).toBe(true);
++    setMixing(false);
++  },
++);
++
 +it("asks for lyrics only when they are wanted", async () => {
 +  using fetch = answer();
 +  saveMusic({ lyrics: false });
@@ -19786,32 +20019,53 @@ index 000000000..36bd4d1c5
 +});
 +
 +it("lists playlists, narrows them while typing, and searches on Enter", async () => {
++  await page.viewport(1000, 700);
 +  const row = { by: "Playlist", kind: "library", playing: false } as const;
-+  await using player = await show({
-+    rev: 4,
-+    kind: "playlists",
-+    query: "",
-+    state: "ready",
-+    rows: [
-+      { ...row, id: 0, name: "Rainy evening" },
-+      { ...row, id: 1, name: "Morning run" },
-+    ],
-+  });
++  const send = vi.fn<(command: string) => void>();
++  const picture = await cover();
++  const player = (rev: number, names: readonly string[]) => (
++    <div style={{ width: 900, height: 240 }}>
++      <Player
++        song={SONG}
++        problem={null}
++        receivedAt={0}
++        picture={picture}
++        found={{
++          rev,
++          kind: "playlists",
++          query: "",
++          state: "ready",
++          rows: names.map((name, id) => ({ ...row, id, name })),
++        }}
++        levels={() => levels}
++        rhythm={() => rhythm}
++        send={send}
++        zone="bottom"
++        onGrab={() => {}}
++      />
++    </div>
++  );
++  await using screen = await render(player(4, ["Rainy evening", "Morning run"]));
 +  await userEvent.click(page.getByRole("button", { name: "Playlists and search" }));
-+  expect(player.send).toHaveBeenLastCalledWith("playlists");
++  expect(send).toHaveBeenLastCalledWith("playlists");
++  // a row of the old list waits for the new one, where it has moved
++  await userEvent.click(page.getByText("Rainy evening"));
++  expect(send).toHaveBeenCalledExactlyOnceWith("playlists");
++  await screen.rerender(player(5, ["Morning run", "Rainy evening"]));
++  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith("play 5 1"));
 +  await userEvent.type(page.getByRole("textbox", { name: "Search Spotify" }), "morning");
 +  expect(page.getByText("Rainy evening").query()).toBeNull();
 +  await userEvent.keyboard("{ArrowDown}{Enter}");
-+  expect(player.send).toHaveBeenLastCalledWith("play 4 1");
++  expect(send).toHaveBeenLastCalledWith("play 5 0");
 +  await userEvent.keyboard("{ArrowUp}{Enter}");
-+  expect(player.send).toHaveBeenLastCalledWith("find bW9ybmluZw==");
++  expect(send).toHaveBeenLastCalledWith("find bW9ybmluZw==");
 +});
 diff --git a/apps/web/src/music/Player.tsx b/apps/web/src/music/Player.tsx
 new file mode 100644
-index 000000000..938287727
+index 000000000..8c51e3e38
 --- /dev/null
 +++ b/apps/web/src/music/Player.tsx
-@@ -0,0 +1,399 @@
+@@ -0,0 +1,433 @@
 +/** The Spotify remote: a record, the song, a bar of characters and the controls. */
 +import { T, useGT } from "gt-react";
 +import { lazy, Suspense, useEffect, useState, type CSSProperties, type PointerEvent } from "react";
@@ -19820,6 +20074,7 @@ index 000000000..938287727
 +import { useMediaQuery } from "../hooks/useMediaQuery";
 +import { MONO } from "../taiko/ascii";
 +import { GlassPane } from "../wallpaper/GlassPane";
++import { Band } from "./Band";
 +import { Browse } from "./Browse";
 +import { Disc } from "./Disc";
 +import { Letters } from "./Letters";
@@ -19832,7 +20087,7 @@ index 000000000..938287727
 +import { saveMusic, useMusic, type Zone } from "./store";
 +import { burst } from "./sparks";
 +import { Tip } from "./Tip";
-+import type { Song } from "./types";
++import type { Rhythm, Song } from "./types";
 +import { Visualiser } from "./Visualiser";
 +import "./music.css";
 +
@@ -19956,7 +20211,19 @@ index 000000000..938287727
 +}
 +
 +/** The quick switches, the mixer and the settings. */
-+function Tools({ zone, song, tint }: { zone: Zone; song: Song | null; tint: TintProps }) {
++function Tools({
++  zone,
++  song,
++  tint,
++  rhythm,
++  running,
++}: {
++  zone: Zone;
++  song: Song | null;
++  tint: TintProps;
++  rhythm: () => Rhythm;
++  running: boolean;
++}) {
 +  const gt = useGT();
 +  const visualiser = useMusic((state) => state.visualiser);
 +  const lyrics = useMusic((state) => state.lyrics);
@@ -19984,7 +20251,7 @@ index 000000000..938287727
 +          </Button>
 +        </Tip>
 +      ))}
-+      <Mixer state={song?.stems ?? ""} tint={tint} />
++      <Mixer song={song} tint={tint} rhythm={rhythm} running={running} />
 +      <Settings zone={zone} sound={song?.sound ?? ""} tint={tint} />
 +    </div>
 +  );
@@ -19997,6 +20264,7 @@ index 000000000..938287727
 +  picture,
 +  found,
 +  levels,
++  rhythm,
 +  send,
 +  zone,
 +  onGrab,
@@ -20007,6 +20275,7 @@ index 000000000..938287727
 +  const bars = useMusic((state) => state.visualiser);
 +  const lyrics = useMusic((state) => state.lyrics);
 +  const mascot = useMusic((state) => state.mascot);
++  const mixing = useMusic((state) => state.mixing);
 +  const still = useMediaQuery("(prefers-reduced-motion: reduce)");
 +  // the pressed state holds until the next word from the computer
 +  const [wanted, setWanted] = useState<
@@ -20074,6 +20343,18 @@ index 000000000..938287727
 +  const title =
 +    song === null ? gt`Connecting to Spotify...` : open ? song.title : gt`Spotify is not open`;
 +
++  const dances = running && !still;
++  // with the mixer on there is one for each part
++  const stage =
++    !mascot || !open ? null : mixing ? (
++      <div data-music-band-room>
++        <Band song={song} rhythm={rhythm} playing={dances} />
++      </div>
++    ) : (
++      <Mascot rhythm={rhythm} playing={dances} />
++    );
++  const words = lyrics && open;
++
 +  const grab = (event: PointerEvent<HTMLElement>) => {
 +    const target = event.target as Element;
 +    // menus are portals: their presses arrive here too
@@ -20093,7 +20374,11 @@ index 000000000..938287727
 +      {bars && !still && open && song.sound === "" ? (
 +        <Visualiser key={color} levels={levels} playing={running} />
 +      ) : null}
-+      <div data-music-body data-lyrics={(lyrics && open) || undefined}>
++      <div
++        data-music-body
++        data-lyrics={words || undefined}
++        data-band={(stage !== null && mixing) || undefined}
++      >
 +        <Disc
 +          style={cover}
 +          picture={open ? picture : null}
@@ -20104,7 +20389,7 @@ index 000000000..938287727
 +          part={open && duration > 0 && arm === "on" ? at / duration : null}
 +          onArm={open && duration > 0 ? moveArm : null}
 +        />
-+        <div data-music-info data-lyrics={(lyrics && open) || undefined}>
++        <div data-music-info data-lyrics={words || undefined}>
 +          <div data-music-names style={{ fontFamily: MONO }}>
 +            <Tip text={title}>
 +              <p data-music-title>
@@ -20136,15 +20421,18 @@ index 000000000..938287727
 +              </div>
 +            ) : null}
 +          </div>
-+          {lyrics && open ? (
-+            <Suspense fallback={<div data-music-lyrics />}>
-+              <Lyrics
-+                song={song}
-+                position={placeNow}
-+                running={running && scrub === null}
-+                onSeek={song.can.seek === true ? seek : null}
-+              />
-+            </Suspense>
++          {words ? (
++            <div data-music-words>
++              <Suspense fallback={<div data-music-lyrics />}>
++                <Lyrics
++                  song={song}
++                  position={placeNow}
++                  running={running && scrub === null}
++                  onSeek={song.can.seek === true ? seek : null}
++                />
++              </Suspense>
++              {stage}
++            </div>
 +          ) : null}
 +          {song !== null && !open ? null : (
 +            <Progress song={song} at={at} onScrub={setScrub} onSeek={seek} />
@@ -20203,8 +20491,8 @@ index 000000000..938287727
 +                <Browse found={found} song={song} send={send} tint={tint} />
 +              </>
 +            )}
-+            {mascot ? <Mascot levels={levels} playing={running && !still} /> : null}
-+            <Tools zone={zone} song={song} tint={tint} />
++            {words ? null : stage}
++            <Tools zone={zone} song={song} tint={tint} rhythm={rhythm} running={dances} />
 +          </div>
 +        </div>
 +      </div>
@@ -20359,10 +20647,10 @@ index 000000000..2151280ee
 +}
 diff --git a/apps/web/src/music/Station.tsx b/apps/web/src/music/Station.tsx
 new file mode 100644
-index 000000000..13859fc49
+index 000000000..efeff2c15
 --- /dev/null
 +++ b/apps/web/src/music/Station.tsx
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,136 @@
 +/** Owns the link to Spotify and the player's element, which moves between the places as it is. */
 +import { useGT } from "gt-react";
 +import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -20374,9 +20662,10 @@ index 000000000..13859fc49
 +import { canPlay, Helper } from "./helper";
 +import Player from "./Player";
 +import { saveMusic, shownZone, useMusic, type Zone } from "./store";
-+import { BANDS, type Found, type Song } from "./types";
++import { BANDS, STEMS, type Found, type Rhythm, type Song } from "./types";
 +
 +const SILENCE = new Float32Array(BANDS);
++const NO_RHYTHM: Rhythm = { period: 0, at: 0, parts: new Float32Array(STEMS.length) };
 +
 +function useHidden(): boolean {
 +  const [hidden, setHidden] = useState(document.hidden);
@@ -20395,6 +20684,7 @@ index 000000000..13859fc49
 +  const slot = useMusic((state) => (zone === null ? undefined : state.slots[zone]));
 +  const dragging = useMusic((state) => state.dragging);
 +  const visualiser = useMusic((state) => state.visualiser);
++  const mascot = useMusic((state) => state.mascot);
 +  const mix = useMusic((state) => (state.mixing ? state.mix : null));
 +  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 +  const hidden = useHidden();
@@ -20413,10 +20703,13 @@ index 000000000..13859fc49
 +  });
 +  const helper = useRef<Helper | null>(null);
 +  const works = canPlay(target);
-+  const hears = visualiser && !hidden && !reducedMotion && slot !== undefined;
++  const moves = !hidden && !reducedMotion && slot !== undefined;
++  const hears = (visualiser || mascot) && moves;
++  const band = mascot && mix !== null && moves;
 +  const upcoming = useMusic((state) => state.upcoming) && !hidden && slot !== undefined;
 +  const upcomingNow = useEffectEvent(() => upcoming);
 +  const hearsNow = useEffectEvent(() => hears);
++  const bandNow = useEffectEvent(() => band);
 +  const mixNow = useEffectEvent(() => mix);
 +
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the script on the computer while the player is open
@@ -20430,6 +20723,7 @@ index 000000000..13859fc49
 +    });
 +    helper.current = made;
 +    made.hear(hearsNow());
++    made.band(bandNow());
 +    made.mix(mixNow());
 +    made.upcoming(upcomingNow());
 +    return () => {
@@ -20451,6 +20745,8 @@ index 000000000..13859fc49
 +  useEffect(() => helper.current?.hear(hears), [hears]);
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the script only looks for the next song while it can be seen
 +  useEffect(() => helper.current?.upcoming(upcoming), [upcoming]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the mixer only tells the parts while the band can be seen
++  useEffect(() => helper.current?.band(band), [band]);
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the sliders to the mixer on the computer
 +  useEffect(() => helper.current?.mix(mix), [mix]);
 +
@@ -20464,6 +20760,7 @@ index 000000000..13859fc49
 +          picture={picture}
 +          found={found}
 +          levels={() => helper.current?.levels ?? SILENCE}
++          rhythm={() => helper.current?.rhythm ?? NO_RHYTHM}
 +          send={(command) => helper.current?.send(command)}
 +          zone={carried?.near ?? zone ?? "bottom"}
 +          onGrab={(event) => {
@@ -21163,12 +21460,333 @@ index 000000000..369628ea7
 +  }
 +  drawArm(context, pose, motion, columns, rows, w, h, head);
 +}
+diff --git a/apps/web/src/music/band.css b/apps/web/src/music/band.css
+new file mode 100644
+index 000000000..d7a059264
+--- /dev/null
++++ b/apps/web/src/music/band.css
+@@ -0,0 +1,49 @@
++/* [cheesecake] four figures of 14 letters, as large as their room allows */
++[data-music-band-room] {
++  container: band / inline-size;
++  min-width: 0;
++}
++
++[data-music-band] {
++  --letter: clamp(5.5px, calc(100cqw / 32), var(--music-band-most, 10px));
++  display: flex;
++  justify-content: center;
++  align-items: flex-end;
++  height: 100%;
++  font-size: var(--letter);
++  line-height: 1;
++}
++
++[data-music-seat] {
++  position: relative;
++  flex: none;
++  width: 14ch;
++  height: 4em;
++  border-radius: 6px;
++  transition: opacity 200ms ease-out;
++}
++
++button[data-music-seat] {
++  cursor: pointer;
++}
++
++button[data-music-seat]:focus-visible {
++  outline: 2px solid var(--color-ring);
++}
++
++/* its slider is at zero */
++[data-music-seat][data-off] {
++  opacity: 0.4;
++}
++
++[data-music-figure] {
++  position: absolute;
++  inset: 0;
++  transform-origin: 50% 100%;
++}
++
++[data-music-figure] > span {
++  position: absolute;
++  inset: 0;
++  white-space: pre;
++}
+diff --git a/apps/web/src/music/bandArt.ts b/apps/web/src/music/bandArt.ts
+new file mode 100644
+index 000000000..57a5dd75b
+--- /dev/null
++++ b/apps/web/src/music/bandArt.ts
+@@ -0,0 +1,260 @@
++/** The band in small dots, two by two to a block character: Claude, and what each one plays. */
++
++/** [cheesecake] `.` leaves what is below, `-` clears it, `#` is Claude, other letters are inks */
++const CLAUDE = [
++  "............................",
++  "............................",
++  "............................",
++  "........############........",
++  "........##.######.##........",
++  "......################......",
++  "........############........",
++  ".........#.#....#.#.........",
++];
++
++export const WIDE = CLAUDE[0]!.length;
++export const ROWS = CLAUDE.length / 2;
++
++export const INKS = {
++  "#": "rgb(215 119 87)",
++  // drums, bass, guitar, synth, violin
++  d: "#4a90d9",
++  b: "#8b74e8",
++  t: "#26a69a",
++  y: "#d35ba0",
++  v: "#b8860b",
++  // brass, sticks, notes
++  c: "#d9a72e",
++  s: "#b98d5a",
++  n: "var(--music-accent)",
++  // whatever is light on dark and dark on light
++  w: "color-mix(in srgb, var(--color-foreground) 80%, transparent)",
++  k: "color-mix(in srgb, var(--color-foreground) 38%, transparent)",
++} as const;
++export type Ink = keyof typeof INKS;
++
++/** One pose: the characters of each ink, laid over each other. */
++export type Pose = Readonly<Partial<Record<Ink, string>>>;
++/** Standing idle with the instrument, and the two poses that take turns while playing. */
++export type Player = readonly [rest: Pose, one: Pose, other: Pose];
++
++const BLOCKS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
++
++function draw(over: readonly string[]): Pose {
++  const dots = CLAUDE.map((row, y) =>
++    Array.from(row, (dot, x) => {
++      const top = over[y]?.[x] ?? ".";
++      return top === "." ? dot : top === "-" ? "." : top;
++    }),
++  );
++  const pose: Partial<Record<Ink, string>> = {};
++  for (const ink of Object.keys(INKS) as Ink[]) {
++    if (!dots.some((row) => row.includes(ink))) continue;
++    const rows = [];
++    for (let y = 0; y < dots.length; y += 2) {
++      let row = "";
++      for (let x = 0; x < WIDE; x += 2) {
++        const is = (dx: number, dy: number) => (dots[y + dy]![x + dx] === ink ? 1 : 0);
++        row += BLOCKS[is(0, 0) + is(1, 0) * 2 + is(0, 1) * 4 + is(1, 1) * 8]!;
++      }
++      rows.push(row);
++    }
++    pose[ink] = rows.join("\n");
++  }
++  return pose;
++}
++
++const mirrored = (rows: readonly string[]) => rows.map((row) => [...row].reverse().join(""));
++
++const KIT = [
++  "............................",
++  "............................",
++  "ccccc..................ccccc",
++  "..k......................k..",
++  "..k......................k..",
++  "..k......................k..",
++  "..k....dddddddddddddd....k..",
++  ".kkk...ddwwwwwwwwwwdd...kkk.",
++];
++const HIT = [
++  "......................ss....",
++  "cc...................ss.....",
++  "..ccc.s.............#..ccccc",
++  "..k..ss.............#....k..",
++  "..k...#.............#....k..",
++  "..k..................--..k..",
++  "..k....dddddddddddddd....k..",
++  ".kkk...ddwwwwwwwwwwdd...kkk.",
++];
++
++const KEYS = [
++  "............................",
++  "............................",
++  "............................",
++  "............................",
++  "............................",
++  "...kkkkkkkkkkkkkkkkkkkkkk...",
++  "...wwkwkwwkwkwkwwkwkwwkww...",
++  "...kk..................kk...",
++];
++const PRESSED = [
++  "............................",
++  "............................",
++  ".....##.....................",
++  "......##....................",
++  ".......#...........##.......",
++  "...kkkkkkkkkkkkkkkk##kkkk...",
++  "...wwkwkwwkwkwkwwkwkwwkww...",
++  "...kk..................kk...",
++];
++const inked = (rows: readonly string[], from: string, to: string) =>
++  rows.map((row) => row.replaceAll(from, to));
++
++const STRINGS = [
++  "............................",
++  "............................",
++  "........................bb..",
++  ".......................kb...",
++  ".....................kk.....",
++  "....bbb............kk.......",
++  "...bbbbbbbb..kkkkkk.........",
++  "...bbbbbbbkkkk..............",
++];
++const STRINGS_UP = [
++  ".......................bb...",
++  "......................kb....",
++  ".....................kk.....",
++  "....................kk......",
++  "...................##.......",
++  "....bbb...........k#........",
++  "...bbbbb#bb..kkkkk..........",
++  "...bbbbbbbkkkk..............",
++];
++const STRINGS_DOWN = [
++  "............................",
++  "............................",
++  "............................",
++  "............................",
++  "....bbb.................bb..",
++  "...bbbb##..........##kkkbb..",
++  "...bbbbbbbkkkkkkkkk##.......",
++  "....bbbbb...................",
++];
++
++const POSES = {
++  drums: [KIT, HIT, mirrored(HIT)],
++  bass: [STRINGS, STRINGS_UP, STRINGS_DOWN],
++  mic: [
++    [
++      "............................",
++      "............................",
++      ".......................www..",
++      ".......................www..",
++      "........................k...",
++      "........................k...",
++      "........................k...",
++      "......................kkkkk.",
++    ],
++    [
++      "...nnn......................",
++      "...n.n......................",
++      "..nn.nn.........###...www...",
++      ".....................#www...",
++      "....................##k.....",
++      "............----......-k....",
++      "............----.......k....",
++      "......................kkkkk.",
++    ],
++    [
++      ".....................n......",
++      "....##...............nn.....",
++      ".....##..............n.www..",
++      "......##............nn.www..",
++      "........................k...",
++      ".....--......--.........k...",
++      ".............--.........k...",
++      "......................kkkkk.",
++    ],
++  ],
++  violin: [
++    [
++      "............................",
++      "............................",
++      "............................",
++      "............................",
++      "............................",
++      "...................vv.vv....",
++      "..................vvvvvvkkkk",
++      "...................vv.vv....",
++    ],
++    [
++      ".s..........................",
++      "..ss........................",
++      "....ss......................",
++      "......ss...vv.vv............",
++      "kkkkkkkkss-vvvvv............",
++      "........##ssv.vv............",
++      "............ss..............",
++      "............................",
++    ],
++    [
++      "............................",
++      "............................",
++      "..............ss............",
++      "...........vvss.............",
++      "kkkkkkkkkkkssvvv............",
++      "........vss.vvv.............",
++      ".......ss...................",
++      ".....ss.....................",
++    ],
++  ],
++  trumpet: [
++    [
++      "............................",
++      "............................",
++      "............................",
++      "............................",
++      "............................",
++      ".......................c....",
++      "..................ccccccc...",
++      ".......................cc...",
++    ],
++    [
++      "............................",
++      ".........................cc.",
++      "...................c.c.cccc.",
++      "...............ccccccccccc..",
++      "...............c..cccc.ccc..",
++      "...................##....c..",
++      "............................",
++      "............................",
++    ],
++    [
++      "..........................cc",
++      "......................c.cccc",
++      "....................c.ccccc.",
++      "...................cccc..cc.",
++      "...............ccccccc....c.",
++      "...............c...##.......",
++      "............................",
++      "............................",
++    ],
++  ],
++  piano: [KEYS, PRESSED, mirrored(PRESSED)],
++  guitar: [STRINGS, STRINGS_UP, STRINGS_DOWN].map((rows) => inked(rows, "b", "t")),
++  synth: [KEYS, PRESSED, mirrored(PRESSED)].map((rows) => inked(rows, "k", "y")),
++} satisfies Record<string, readonly (readonly string[])[]>;
++
++export type Instrument = keyof typeof POSES;
++
++const drawn = new Map<Instrument, Player>();
++
++export function playerOf(instrument: Instrument): Player {
++  let player = drawn.get(instrument);
++  if (player === undefined) {
++    const [rest, one, other] = POSES[instrument];
++    player = [draw(rest!), draw(one!), draw(other!)];
++    drawn.set(instrument, player);
++  }
++  return player;
++}
 diff --git a/apps/web/src/music/browse.css b/apps/web/src/music/browse.css
 new file mode 100644
-index 000000000..132d2be7b
+index 000000000..5b955c1bb
 --- /dev/null
 +++ b/apps/web/src/music/browse.css
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,179 @@
 +[data-music-panel] {
 +  display: grid;
 +  gap: 8px;
@@ -21212,6 +21830,8 @@ index 000000000..132d2be7b
 +[data-music-rows] {
 +  /* the title and the box above take the rest, so only the rows scroll */
 +  max-height: min(320px, calc(var(--available-height, 50vh) - 136px));
++  /* [cheesecake] holds the height of the loading rows */
++  min-height: min(196px, calc(var(--available-height, 50vh) - 136px));
 +  overflow-y: auto;
 +  overscroll-behavior: contain;
 +}
@@ -21231,7 +21851,8 @@ index 000000000..132d2be7b
 +  display: none;
 +}
 +
-+[data-music-row] {
++[data-music-row],
++[data-music-ghosts] > li {
 +  display: grid;
 +  grid-template-columns: 2ch minmax(0, 3fr) minmax(0, 2fr);
 +  align-items: center;
@@ -21241,6 +21862,17 @@ index 000000000..132d2be7b
 +  text-align: start;
 +  cursor: pointer;
 +  outline: none;
++}
++
++[data-music-ghosts] > li {
++  color: color-mix(in srgb, var(--music-accent) 45%, transparent);
++  cursor: default;
++  overflow: hidden;
++  white-space: nowrap;
++}
++
++[data-music-ghosts] > li > :first-child {
++  grid-column: 2;
 +}
 +
 +[data-music-row]::before {
@@ -21291,6 +21923,31 @@ index 000000000..132d2be7b
 +    translate: 1ch 0;
 +  }
 +
++  html:not([data-still]) [data-music-rows] > :is(section, ul) {
++    animation: music-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
++  }
++
++  html:not([data-still]) [data-music-ghosts] > li > span {
++    animation: music-shimmer 0.9s steps(3, jump-none) infinite alternate;
++  }
++
++  html:not([data-still]) [data-music-ghosts] > li:nth-child(even) > span {
++    animation-delay: -0.45s;
++  }
++
++  @keyframes music-enter {
++    from {
++      opacity: 0;
++      translate: 0 4px;
++    }
++  }
++
++  @keyframes music-shimmer {
++    to {
++      opacity: 0.45;
++    }
++  }
++
 +  /* the dots come one by one */
 +  html:not([data-still]) [data-music-rows] > [data-wait]::after {
 +    display: inline-block;
@@ -21311,13 +21968,15 @@ index 000000000..132d2be7b
 +}
 diff --git a/apps/web/src/music/dance.test.ts b/apps/web/src/music/dance.test.ts
 new file mode 100644
-index 000000000..3d57098fd
+index 000000000..f1f39399f
 --- /dev/null
 +++ b/apps/web/src/music/dance.test.ts
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,43 @@
 +import { expect, it } from "vite-plus/test";
 +
-+import { bass, hopOf, IDLE_MS, LEFT, newDance, poseOf, QUIET_MS, REST, RIGHT, step } from "./dance";
++import { hopOf, IDLE_MS, LEFT, newDance, poseOf, pressOf, REST, RIGHT, step } from "./dance";
++
++const beat = (period: number, at: number) => ({ period, at, parts: new Float32Array(4) });
 +
 +it("keeps every pose in the same box", () => {
 +  for (const pose of [REST, LEFT, RIGHT]) {
@@ -21325,51 +21984,50 @@ index 000000000..3d57098fd
 +  }
 +});
 +
-+it("changes sides on each beat, not sooner than the gap, and hops higher on a strong one", () => {
++it("lands and changes sides exactly on each beat, high in between", () => {
 +  const dance = newDance(0);
-+  step(dance, 0.2, 300);
-+  expect([dance.idle, poseOf(dance)]).toEqual([false, LEFT]);
-+  step(dance, 0, 350);
-+  step(dance, 0.9, 400);
-+  expect(poseOf(dance)).toBe(LEFT);
-+  step(dance, 0, 550);
-+  step(dance, 0.9, 600);
-+  expect([poseOf(dance), dance.strong]).toEqual([RIGHT, true]);
-+  expect(hopOf(dance, 710)).toBe(5);
++  const beats = beat(500, 10_200);
++  const sides = [];
++  for (let time = 1000; time < 3000; time += 10) {
++    const was = dance.side;
++    step(dance, beats, time);
++    if (dance.side !== was) sides.push(time);
++  }
++  expect(sides.slice(1)).toEqual([1200, 1700, 2200, 2700]);
++  expect([hopOf(dance, 2700), hopOf(dance, 2950), pressOf(dance, 2710)]).toEqual([0, 4, 0.88]);
++  expect(poseOf(dance)).not.toBe(REST);
 +});
 +
-+it("sways calmly once no beat is heard", () => {
++it("does not take a corrected beat for another one", () => {
 +  const dance = newDance(0);
-+  step(dance, 0, QUIET_MS - 1);
-+  expect(dance.since).toBe(-Infinity);
-+  step(dance, 0, QUIET_MS);
-+  const side = dance.side;
-+  step(dance, 0, QUIET_MS + IDLE_MS - 1);
++  step(dance, beat(500, 1000), 1010);
++  const { side } = dance;
++  step(dance, beat(500, 1040), 1050);
 +  expect(dance.side).toBe(side);
-+  step(dance, 0, QUIET_MS + IDLE_MS);
-+  expect([dance.side, dance.idle, poseOf(dance)]).toEqual([-side, true, REST]);
++  step(dance, beat(500, 1040), 1541);
++  expect(dance.side).toBe(-side);
 +});
 +
-+it("listens to the lowest bands only", () => {
-+  const levels = new Float32Array(24).fill(1);
-+  levels.set([0.2, 0.4, 0.2, 0.4]);
-+  expect(bass(levels)).toBeCloseTo(0.3);
++it("sways calmly without a beat", () => {
++  const dance = newDance(0);
++  step(dance, beat(0, 0), IDLE_MS - 1);
++  expect(dance.side).toBe(1);
++  step(dance, beat(0, 0), IDLE_MS);
++  expect([dance.side, poseOf(dance), hopOf(dance, IDLE_MS + 100)]).toEqual([-1, REST, 0]);
 +});
 diff --git a/apps/web/src/music/dance.ts b/apps/web/src/music/dance.ts
 new file mode 100644
-index 000000000..94bd73df1
+index 000000000..dbbb91a6f
 --- /dev/null
 +++ b/apps/web/src/music/dance.ts
-@@ -0,0 +1,76 @@
-+/** The mascot's poses, and when it moves: on the beat, or calmly without one. */
+@@ -0,0 +1,61 @@
++/** The mascot's poses, and where it is between two beats. */
++import type { Rhythm } from "./types";
 +
-+const BASS = 4;
-+/** [cheesecake] no two beats closer than this */
-+const GAP_MS = 220;
-+/** [cheesecake] this long without a beat and it only sways, at 100 bpm */
-+export const QUIET_MS = 1200;
++/** [cheesecake] without a beat it only sways, at 100 bpm */
 +export const IDLE_MS = 600;
-+const HOP_MS = 220;
++/** [cheesecake] the ground gives a little, this long */
++const LAND_MS = 90;
 +
 +export const REST = [" ▐▛███▜▌ ", "▝▜█████▛▘", "  ▘▘ ▝▝  "].join("\n");
 +/** Arm up and feet out, to either side. */
@@ -21377,66 +22035,53 @@ index 000000000..94bd73df1
 +export const RIGHT = [" ▐▛███▜▌▖", "▝▜█████▌ ", "  ▘▘  ▝▝ "].join("\n");
 +
 +export interface Dance {
-+  average: number;
-+  level: number;
-+  /** When the last beat was heard. */
-+  heard: number;
-+  /** When the last move began. */
++  /** When the last move began: a landing on a beat. */
 +  since: number;
 +  side: 1 | -1;
-+  strong: boolean;
-+  idle: boolean;
++  /** Until the next landing; 0 without a beat. */
++  period: number;
 +}
 +
-+export const newDance = (time: number): Dance => ({
-+  average: 0,
-+  level: 0,
-+  heard: time,
-+  since: -Infinity,
-+  side: 1,
-+  strong: false,
-+  idle: true,
-+});
++export const newDance = (time: number): Dance => ({ since: time, side: 1, period: 0 });
 +
-+export function bass(levels: Float32Array): number {
-+  let sum = 0;
-+  for (let band = 0; band < BASS; band += 1) sum += levels[band]!;
-+  return sum / BASS;
-+}
-+
-+/** Moves the dance on to `time`, with the bass `level` (0 to 1) heard then. */
-+export function step(dance: Dance, level: number, time: number): void {
-+  const over = level - dance.average;
-+  const beat =
-+    over > Math.max(0.06, dance.average * 0.15) &&
-+    level > dance.level &&
-+    time - dance.heard >= GAP_MS;
-+  dance.average += over * 0.1;
-+  dance.level = level;
-+  if (beat) dance.heard = time;
-+  else if (time - dance.heard < QUIET_MS || time - dance.since < IDLE_MS) return;
-+  dance.since = time;
++/** Moves the dance on to `time`: it lands and changes sides on each beat, or calmly without one. */
++export function step(dance: Dance, { period, at }: Rhythm, time: number): void {
++  if (period === 0) {
++    dance.period = 0;
++    if (time - dance.since < IDLE_MS) return;
++    dance.since = time;
++  } else {
++    const landed = time - ((((time - at) % period) + period) % period);
++    dance.period = period;
++    // a beat that is found anew may lie just beside the last one
++    if (landed - dance.since < period * 0.5) return;
++    dance.since = landed;
++  }
 +  dance.side = dance.side === 1 ? -1 : 1;
-+  dance.idle = !beat;
-+  dance.strong = beat && over > 0.22;
 +}
 +
 +export const poseOf = (dance: Dance): string =>
-+  dance.idle ? REST : dance.side === 1 ? RIGHT : LEFT;
++  dance.period === 0 ? REST : dance.side === 1 ? RIGHT : LEFT;
 +
-+/** Pixels off the ground. */
-+export function hopOf(dance: Dance, time: number): number {
-+  const part = (time - dance.since) / HOP_MS;
-+  if (dance.idle || part >= 1) return 0;
-+  return Math.round((dance.strong ? 5 : 2) * Math.sin(Math.PI * part));
++const partOf = (dance: Dance, time: number) =>
++  Math.min(1, Math.max(0, (time - dance.since) / (dance.period || IDLE_MS)));
++
++/** Pixels off the ground: thrown up by the beat, back down on the next. */
++export function hopOf(dance: Dance, time: number, height = 4): number {
++  if (dance.period === 0) return 0;
++  const part = partOf(dance, time);
++  return Math.round(height * 4 * part * (1 - part) * 2) / 2;
 +}
 +
-+/** Degrees to the side: held after a beat, rocking there and back without one. */
++/** Degrees to the side: held between beats, rocking there and back without one. */
 +export function leanOf(dance: Dance, time: number): number {
-+  if (!dance.idle) return dance.side * 6;
-+  const part = (time - dance.since) / IDLE_MS;
-+  return part >= 1 ? 0 : dance.side * Math.round(4 * Math.sin(Math.PI * part));
++  if (dance.period !== 0) return dance.side * 6;
++  return dance.side * Math.round(4 * Math.sin(Math.PI * partOf(dance, time)));
 +}
++
++/** The body is pressed down a little where it lands. */
++export const pressOf = (dance: Dance, time: number): number =>
++  dance.period !== 0 && time - dance.since < LAND_MS ? 0.88 : 1;
 diff --git a/apps/web/src/music/drag.ts b/apps/web/src/music/drag.ts
 new file mode 100644
 index 000000000..7f2483a70
@@ -21617,10 +22262,10 @@ index 000000000..7f2483a70
 +}
 diff --git a/apps/web/src/music/helper.ts b/apps/web/src/music/helper.ts
 new file mode 100644
-index 000000000..e5f088703
+index 000000000..b73e8c08b
 --- /dev/null
 +++ b/apps/web/src/music/helper.ts
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,296 @@
 +/**
 + * The link to Spotify. A small script on T3 Code's machine asks Windows about the song and hears the
 + * app's sound; it runs in a hidden terminal, whose output carries the loudness and a mark when the
@@ -21644,7 +22289,7 @@ index 000000000..e5f088703
 +  type FolderTarget,
 +} from "../wallpaper/folderWallpapers";
 +import { newest, parseFound, parseSong } from "./parse";
-+import { BANDS, STEMS, type Found, type Mix, type Song } from "./types";
++import { BANDS, STEMS, type Found, type Mix, type Rhythm, type Song } from "./types";
 +
 +const FOLDER = "music";
 +const SCRIPT = `${FOLDER}/player.ps1`;
@@ -21669,6 +22314,7 @@ index 000000000..e5f088703
 +
 +export class Helper {
 +  readonly levels = new Float32Array(BANDS);
++  readonly rhythm: Rhythm = { period: 0, at: 0, parts: new Float32Array(STEMS.length) };
 +  private session: { readonly threadId: string; readonly terminalId: string } | null = null;
 +  private stopWatching = () => {};
 +  private alive: ReturnType<typeof setInterval> | undefined;
@@ -21678,6 +22324,7 @@ index 000000000..e5f088703
 +  private cover = 0;
 +  private wantsLevels = false;
 +  private wantsNext = false;
++  private wantsBand = false;
 +  private reading = 0;
 +  private mixed: Mix | null = null;
 +  private mixing: ReturnType<typeof setTimeout> | undefined;
@@ -21739,7 +22386,11 @@ index 000000000..e5f088703
 +        const update = readTerminalOutputUpdate(output, cursor);
 +        cursor = update.cursor;
 +        if (update.type !== "none") {
-+          const found = newest((update.type === "reset" ? "" : rest) + update.data, this.levels);
++          const found = newest(
++            (update.type === "reset" ? "" : rest) + update.data,
++            this.levels,
++            this.rhythm,
++          );
 +          rest = found.rest;
 +          if (found.changed) {
 +            if (!this.ready) this.begun();
@@ -21762,13 +22413,14 @@ index 000000000..e5f088703
 +    this.ready = true;
 +    this.send(`levels ${this.wantsLevels ? 1 : 0}`);
 +    this.send(`upcoming ${this.wantsNext ? 1 : 0}`);
++    this.send(`band ${this.wantsBand ? 1 : 0}`);
 +    if (this.mixed !== null) this.send(`stems 1 ${amounts(this.mixed)}`);
 +  }
 +
 +  /** The script ends by itself when this window was asleep for long. */
 +  private again(): void {
 +    if (this.left) return;
-+    this.levels.fill(0);
++    this.hush();
 +    this.closeSession();
 +    clearTimeout(this.restart);
 +    this.restart = setTimeout(() => {
@@ -21790,7 +22442,7 @@ index 000000000..e5f088703
 +    if (this.left || turn !== this.reading) return;
 +    this.heard.problem(null);
 +    this.heard.song(song, performance.now());
-+    if (!song.playing) this.levels.fill(0);
++    if (!song.playing) this.hush();
 +    if (song.cover === this.cover) return;
 +    this.cover = song.cover;
 +    const blob = song.cover === 0 ? null : await readBytes(this.target, `${FOLDER}/cover.jpg`);
@@ -21826,8 +22478,22 @@ index 000000000..e5f088703
 +  hear(on: boolean): void {
 +    if (on === this.wantsLevels) return;
 +    this.wantsLevels = on;
-+    if (!on) this.levels.fill(0);
++    if (!on) this.hush();
 +    this.send(`levels ${on ? 1 : 0}`);
++  }
++
++  private hush(): void {
++    this.levels.fill(0);
++    this.rhythm.period = 0;
++    this.rhythm.parts.fill(0);
++  }
++
++  /** Whether the mixer says how loud each part is. */
++  band(on: boolean): void {
++    if (on === this.wantsBand) return;
++    this.wantsBand = on;
++    if (!on) this.rhythm.parts.fill(0);
++    this.send(`band ${on ? 1 : 0}`);
 +  }
 +
 +  /** Whether the song after this one is looked up. */
@@ -21895,6 +22561,113 @@ index 000000000..e5f088703
 +  const cut = await createImageBitmap(whole, Math.round(width * 0.11), 0, side, side);
 +  whole.close();
 +  return cut;
++}
+diff --git a/apps/web/src/music/instruments.test.ts b/apps/web/src/music/instruments.test.ts
+new file mode 100644
+index 000000000..941474893
+--- /dev/null
++++ b/apps/web/src/music/instruments.test.ts
+@@ -0,0 +1,22 @@
++import { expect, it } from "vite-plus/test";
++
++import { playerOf, ROWS, WIDE } from "./bandArt";
++import { guess, INSTRUMENTS } from "./instruments";
++
++it("guesses the instrument from the song's words, and stays with it for an artist", () => {
++  const of = (title: string, artist = "", album = "") => guess({ title, artist, album });
++  expect(of("Violin Concerto No. 1", "Someone")).toBe("violin");
++  expect(of("Nocturne No. 2", "Chopin")).toBe("piano");
++  expect(of("So What", "Miles Davis")).toBe("trumpet");
++  expect(of("One", "Nobody")).toBe(of("Two", "Nobody"));
++});
++
++it("keeps every pose in the same box", () => {
++  for (const instrument of [...INSTRUMENTS, "drums", "bass", "mic"] as const) {
++    for (const text of playerOf(instrument).flatMap((pose) => Object.values(pose))) {
++      expect(text.split("\n").map((row) => row.length)).toEqual(
++        Array.from({ length: ROWS }, () => WIDE / 2),
++      );
++    }
++  }
++});
+diff --git a/apps/web/src/music/instruments.ts b/apps/web/src/music/instruments.ts
+new file mode 100644
+index 000000000..13b72f7b0
+--- /dev/null
++++ b/apps/web/src/music/instruments.ts
+@@ -0,0 +1,73 @@
++/** What the band's third member plays: a guess from the song's words, or what was chosen for the artist. */
++import type { Instrument } from "./bandArt";
++import type { Song } from "./types";
++
++export const INSTRUMENTS = [
++  "guitar",
++  "piano",
++  "synth",
++  "violin",
++  "trumpet",
++] as const satisfies readonly Instrument[];
++export type Other = (typeof INSTRUMENTS)[number];
++
++// [cheesecake] Windows tells no genre, so the names have to do
++const HINTS: readonly (readonly [Other, RegExp])[] = [
++  [
++    "piano",
++    /\b(piano|pianist|nocturne|prelude|étude|etude|ballade|chopin|satie|einaudi|yiruma|rag(time)?)\b/i,
++  ],
++  [
++    "violin",
++    /\b(violin|cello|strings?|quartet|orchestra|philharmonic|symphon\w*|concerto|sonata|overture|adagio|allegro|op\. ?\d+|bwv|vivaldi|bach|mozart|beethoven|tchaikovsky|paganini|brahms|classical)\b/i,
++  ],
++  [
++    "trumpet",
++    /\b(trumpet|brass|big band|marching band|jazz|swing|ska|horns?|fanfare|mariachi|sinatra|armstrong|miles davis)\b/i,
++  ],
++  [
++    "synth",
++    /\b(synth\w*|electro\w*|techno|house|trance|dubstep|edm|remix|dj|daft punk|deadmau5|8.?bit|chiptune|vocaloid|miku)\b/i,
++  ],
++  ["guitar", /\b(guitar|acoustic|unplugged|rock|metal|punk|blues|country|folk)\b/i],
++];
++
++export function guess({ title, artist, album }: Pick<Song, "title" | "artist" | "album">): Other {
++  const words = `${title} ${album} ${artist}`;
++  const hint = HINTS.find(([, pattern]) => pattern.test(words));
++  if (hint !== undefined) return hint[0];
++  let sum = 0;
++  for (const letter of artist) sum = (sum * 31 + letter.codePointAt(0)!) % 9973;
++  // without a hint: always the same for an artist, and never strings or brass by chance
++  return INSTRUMENTS[sum % 3]!;
++}
++
++const STORAGE_KEY = "t3code:music:instruments:v1";
++const MOST_ARTISTS = 200;
++
++export function readChosen(): Readonly<Record<string, Other>> {
++  try {
++    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}") as object;
++    return Object.fromEntries(
++      Object.entries(saved).filter((entry): entry is [string, Other] =>
++        INSTRUMENTS.includes(entry[1] as Other),
++      ),
++    );
++  } catch {
++    return {};
++  }
++}
++
++export function choose(artist: string, instrument: Other): Readonly<Record<string, Other>> {
++  const { [artist]: _, ...rest } = readChosen();
++  const chosen = Object.fromEntries([
++    ...Object.entries(rest).slice(1 - MOST_ARTISTS),
++    [artist, instrument] as const,
++  ]);
++  try {
++    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(chosen));
++  } catch {
++    // The choice still holds until the window closes.
++  }
++  return chosen;
 +}
 diff --git a/apps/web/src/music/live.css b/apps/web/src/music/live.css
 new file mode 100644
@@ -22017,10 +22790,10 @@ index 000000000..8e97ab19f
 +});
 diff --git a/apps/web/src/music/music.css b/apps/web/src/music/music.css
 new file mode 100644
-index 000000000..1febfd270
+index 000000000..d32984445
 --- /dev/null
 +++ b/apps/web/src/music/music.css
-@@ -0,0 +1,812 @@
+@@ -0,0 +1,933 @@
 +/* any color, made light or dark enough to read */
 +[data-music-tint] {
 +  --music-accent: oklch(from var(--music-source, #f0663c) clamp(0.42, l, 0.58) c h);
@@ -22260,6 +23033,21 @@ index 000000000..1febfd270
 +  line-height: 1.45;
 +}
 +
++/* the lyrics and who dances to them */
++[data-music-words] {
++  display: flex;
++  flex: 0 0 24px;
++  align-items: center;
++  gap: 8px;
++  min-width: 0;
++  min-height: 0;
++}
++
++[data-music-words] > [data-music-lyrics] {
++  flex: 1 1 0;
++  height: 22px;
++}
++
 +[data-music-lines] {
 +  position: absolute;
 +  inset: 0 4px auto;
@@ -22476,7 +23264,14 @@ index 000000000..1febfd270
 +    align-self: stretch;
 +  }
 +
-+  [data-music-info][data-lyrics] > [data-music-lyrics] {
++  [data-music-words] {
++    flex: 1 1 64px;
++    flex-direction: column;
++    align-items: stretch;
++    gap: 2px;
++  }
++
++  [data-music-words] > [data-music-lyrics] {
 +    flex: 1 1 28px;
 +    mask-image: linear-gradient(transparent, #000 25% 75%, transparent);
 +  }
@@ -22486,21 +23281,28 @@ index 000000000..1febfd270
 +@container (min-width: 760px) {
 +  [data-music-info][data-lyrics] {
 +    display: grid;
-+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr);
++    /* [cheesecake] the least is the row of buttons */
++    grid-template-columns: minmax(348px, 1fr) minmax(0, 1fr);
 +    align-content: center;
 +    align-self: stretch;
 +    column-gap: 20px;
 +  }
 +
-+  [data-music-info][data-lyrics] > :not([data-music-lyrics]) {
++  [data-music-info][data-lyrics] > :not([data-music-words]) {
 +    grid-column: 1;
 +  }
 +
-+  [data-music-info][data-lyrics] > [data-music-lyrics] {
++  [data-music-info][data-lyrics] > [data-music-words] {
++    flex-direction: column;
++    align-items: stretch;
++    gap: 2px;
 +    grid-row: 1 / span 3;
 +    grid-column: 2;
 +    align-self: center;
 +    height: calc(100cqh - 18px);
++  }
++
++  [data-music-words] > [data-music-lyrics] {
 +    mask-image: linear-gradient(transparent, #000 25% 75%, transparent);
 +  }
 +
@@ -22571,10 +23373,6 @@ index 000000000..1febfd270
 +    flex: 1;
 +    min-height: 0;
 +    justify-content: flex-start;
-+  }
-+
-+  [data-music-info][data-lyrics] > [data-music-lyrics] {
-+    flex: 1 1 28px;
 +  }
 +
 +  [data-music-title] {
@@ -22746,9 +23544,15 @@ index 000000000..1febfd270
 +  }
 +}
 +
-+/* [cheesecake] mascot: only where there is room for it */
-+[data-music-mascot-room] {
++/* [cheesecake] mascot and band: only where there is room for them */
++[data-music-controls] > :is([data-music-mascot-room], [data-music-band-room]) {
 +  display: none;
++}
++
++[data-music-mascot-room] {
++  position: relative;
++  flex: none;
++  height: 28px;
 +  pointer-events: none;
 +}
 +
@@ -22763,15 +23567,63 @@ index 000000000..1febfd270
 +  transform-origin: 50% 100%;
 +}
 +
++/* beside the lyrics: at the end of their line, or on a floor below them */
++[data-music-words] > :is([data-music-mascot-room], [data-music-band-room]) {
++  --music-band-most: 8px;
++  flex: none;
++  height: 34px;
++}
++
++@container (max-width: 759px) and (max-height: 179px) {
++  [data-music-words] > [data-music-mascot-room] {
++    width: 48px;
++    height: 24px;
++  }
++
++  [data-music-words] > [data-music-mascot-room] > [data-music-mascot] {
++    bottom: 0;
++    font-size: 8px;
++  }
++
++  [data-music-words] > [data-music-band-room] {
++    width: min(192px, 50%);
++    height: 24px;
++  }
++}
++
 +/* in the free part of the controls' row */
 +@container (min-width: 600px) {
-+  [data-music-mascot-room] {
++  [data-music-controls] > :is([data-music-mascot-room], [data-music-band-room]) {
++    --music-band-most: 8px;
 +    display: block;
-+    position: relative;
-+    container: mascot / inline-size;
 +    flex: 1 1 0;
 +    min-width: 0;
 +    height: 28px;
++  }
++
++  [data-music-controls] > [data-music-mascot-room] {
++    container: mascot / inline-size;
++  }
++}
++
++/* too narrow for four in that row, but high enough for another one */
++@container (min-width: 600px) and (max-width: 759px) and (min-height: 172px) {
++  [data-music-body][data-band]:not([data-lyrics]) [data-music-controls] {
++    flex-wrap: wrap;
++  }
++
++  [data-music-controls] > [data-music-band-room] {
++    --music-band-most: 10px;
++    flex: 0 0 100%;
++    order: 3;
++    height: 40px;
++    margin-top: 6px;
++  }
++}
++
++@container band (max-width: 143px) {
++  [data-music-band] {
++    display: none;
 +  }
 +}
 +
@@ -22783,7 +23635,7 @@ index 000000000..1febfd270
 +
 +/* in the row above the song, left of the switches */
 +@container (max-width: 599px) and (min-height: 164px) {
-+  [data-music-mascot-room] {
++  [data-music-controls] > [data-music-mascot-room] {
 +    display: block;
 +    position: absolute;
 +    top: 4px;
@@ -22795,7 +23647,7 @@ index 000000000..1febfd270
 +
 +/* the usual height leaves that row lower, so it is smaller there */
 +@container (max-width: 599px) and (min-height: 124px) and (max-height: 163px) {
-+  [data-music-mascot-room] {
++  [data-music-controls] > [data-music-mascot-room] {
 +    display: block;
 +    position: absolute;
 +    top: 9px;
@@ -22804,21 +23656,63 @@ index 000000000..1febfd270
 +    height: 20px;
 +  }
 +
-+  [data-music-mascot] {
++  [data-music-controls] > [data-music-mascot-room] > [data-music-mascot] {
 +    font-size: 8px;
 +  }
 +}
 +
-+/* tall and narrow: in the corner under the song */
++@container (max-width: 599px) and (min-height: 124px) {
++  [data-music-controls] > [data-music-band-room] {
++    display: block;
++    position: absolute;
++    --music-band-most: 5.75px;
++    top: 4px;
++    left: 8px;
++    width: calc(100% - 200px);
++    height: 24px;
++  }
++}
++
++/* tall and narrow: in the corner under the song, the band on a floor of its own */
 +@container (max-width: 480px) and (min-height: 260px) {
-+  [data-music-mascot-room] {
++  [data-music-controls] > [data-music-mascot-room] {
 +    top: auto;
 +    bottom: 8px;
++  }
++
++  [data-music-body][data-band]:not([data-lyrics]) {
++    --disc: min(100cqw - 34px, 100cqh - 216px);
++  }
++
++  [data-music-controls] > [data-music-band-room] {
++    position: static;
++    flex: 0 0 100%;
++    --music-band-most: 9px;
++    order: 3;
++    width: auto;
++    height: 36px;
++  }
++}
++
++@container (max-width: 359px) and (max-height: 259px) {
++  /* [cheesecake] keeps the row of buttons clear of the record */
++  [data-music-controls] {
++    gap: 0;
++  }
++
++  [data-music-controls] > button[data-music-control] {
++    min-width: 0;
++    font-size: 11px;
++  }
++
++  [data-music-player] [data-music-band-room] {
++    display: none;
 +  }
 +}
 +
 +@container (max-width: 239px) {
-+  [data-music-mascot-room] {
++  :is([data-music-controls], [data-music-words])
++    > :is([data-music-mascot-room], [data-music-band-room]) {
 +    display: none;
 +  }
 +}
@@ -22835,28 +23729,31 @@ index 000000000..1febfd270
 +}
 diff --git a/apps/web/src/music/parse.test.ts b/apps/web/src/music/parse.test.ts
 new file mode 100644
-index 000000000..f0cdb79ae
+index 000000000..40694c3c5
 --- /dev/null
 +++ b/apps/web/src/music/parse.test.ts
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,68 @@
 +import { expect, it } from "vite-plus/test";
 +
 +import { newest, packed, parseFound, parseSong } from "./parse";
++import type { Rhythm } from "./types";
++
++const rhythm = (): Rhythm => ({ period: 0, at: 0, parts: new Float32Array(4) });
 +
 +it("takes the newest loudness, also from a line that arrives in two parts", () => {
 +  const levels = new Float32Array(24);
 +  const quiet = `~${"0".repeat(24)};\r\n`;
-+  const first = newest(`${quiet}~${"z".repeat(10)}`, levels);
++  const first = newest(`${quiet}~${"z".repeat(10)}`, levels, rhythm());
 +  expect(levels[0]).toBe(0);
-+  expect(newest(`${first.rest}${"z".repeat(14)};`, levels).changed).toBe(false);
++  expect(newest(`${first.rest}${"z".repeat(14)};`, levels, rhythm()).changed).toBe(false);
 +  expect([...levels]).toEqual(Array.from({ length: 24 }, () => 1));
 +});
 +
 +it("reports a changed song once", () => {
 +  const levels = new Float32Array(24);
-+  const found = newest("\u001b[2;1H@12;\r\n", levels);
++  const found = newest("\u001b[2;1H@12;\r\n", levels, rhythm());
 +  expect(found.changed).toBe(true);
-+  expect(newest(`${found.rest}\r\n`, levels).changed).toBe(false);
++  expect(newest(`${found.rest}\r\n`, levels, rhythm()).changed).toBe(false);
 +});
 +
 +it("refuses a song file that is half written", () => {
@@ -22871,8 +23768,8 @@ index 000000000..f0cdb79ae
 +
 +it("tells a new list from a new song", () => {
 +  const levels = new Float32Array(24);
-+  expect(newest("!3;\r\n", levels)).toMatchObject({ changed: false, listed: true });
-+  expect(newest("@3;\r\n", levels)).toMatchObject({ changed: true, listed: false });
++  expect(newest("!3;\r\n", levels, rhythm())).toMatchObject({ changed: false, listed: true });
++  expect(newest("@3;\r\n", levels, rhythm())).toMatchObject({ changed: true, listed: false });
 +});
 +
 +it("keeps only whole rows of a list", () => {
@@ -22891,25 +23788,44 @@ index 000000000..f0cdb79ae
 +it("packs words in plain letters", () => {
 +  expect(packed("綺羅")).toBe("57a6576F");
 +});
++
++it("puts the next beat where it is heard, less the time the line was on its way", () => {
++  const levels = new Float32Array(24);
++  const heard = rhythm();
++  newest("*99999900,480,300;^z0z0;", levels, heard, { epoch: 200_000_000, now: 5000 });
++  expect(heard).toMatchObject({ period: 480, at: 5200 });
++  expect([...heard.parts]).toEqual([1, 0, 1, 0]);
++  // another computer's clock says nothing about the way
++  newest("*50000000,480,300;", levels, heard, { epoch: 200_000_000, now: 5000 });
++  expect(heard.at).toBe(5300);
++  newest("*50000000,0,0;", levels, heard);
++  expect(heard.period).toBe(0);
++});
 diff --git a/apps/web/src/music/parse.ts b/apps/web/src/music/parse.ts
 new file mode 100644
-index 000000000..eef4f192a
+index 000000000..d8e3b3715
 --- /dev/null
 +++ b/apps/web/src/music/parse.ts
-@@ -0,0 +1,94 @@
-+import { BANDS, type Found, type Row, type Song } from "./types";
+@@ -0,0 +1,114 @@
++import { BANDS, STEMS, type Found, type Rhythm, type Row, type Song } from "./types";
 +
++/** When it was said, the time between beats, the time until the next one. */
++const BEAT = /\*(\d+),(\d+),(\d+);/g;
++const PARTS = new RegExp(`\\^([0-9a-z]{${STEMS.length}});`, "g");
 +const LINE = new RegExp(`~([0-9a-z]{${BANDS}});`, "g");
 +/** Longer than any line the script writes. */
 +const REST = 60;
 +
 +/**
-+ * Reads what the script wrote since last time: the newest loudness goes into `levels`, `changed` says
++ * Reads what the script wrote since last time: the newest loudness goes into `levels`, the
++ * newest beat and parts into `rhythm`; `changed` says
 + * that the song file is new, `listed` that the list is. A line can be cut in two, so the end is kept for the next turn.
 + */
 +export function newest(
 +  text: string,
 +  levels: Float32Array,
++  rhythm: Rhythm,
++  clock = { epoch: Date.now(), now: performance.now() },
 +): { readonly changed: boolean; readonly listed: boolean; readonly rest: string } {
 +  let last: string | undefined;
 +  let end = 0;
@@ -22919,6 +23835,20 @@ index 000000000..eef4f192a
 +  }
 +  if (last !== undefined) {
 +    for (let band = 0; band < BANDS; band += 1) levels[band] = parseInt(last[band]!, 36) / 35;
++  }
++  const beat = [...text.matchAll(BEAT)].at(-1);
++  if (beat !== undefined) {
++    // how long it was on the way; two computers may not agree on the time, then it is not known
++    const way = (clock.epoch - Number(beat[1])) % 100_000_000;
++    rhythm.period = Number(beat[2]);
++    rhythm.at = clock.now + Number(beat[3]) - (way >= 0 && way < 1500 ? way : 0);
++    end = Math.max(end, beat.index + beat[0].length);
++  }
++  const parts = [...text.matchAll(PARTS)].at(-1);
++  if (parts !== undefined) {
++    for (let part = 0; part < STEMS.length; part += 1)
++      rhythm.parts[part] = parseInt(parts[1]![part]!, 36) / 35;
++    end = Math.max(end, parts.index + parts[0].length);
 +  }
 +  const marks = [...text.matchAll(/[@!]\d+;/g)];
 +  end = Math.max(end, ...marks.map((mark) => mark.index + mark[0].length));
@@ -23114,10 +24044,10 @@ index 000000000..e962af994
 +}
 diff --git a/apps/web/src/music/player.ps1 b/apps/web/src/music/player.ps1
 new file mode 100644
-index 000000000..589c6473a
+index 000000000..c4ea13082
 --- /dev/null
 +++ b/apps/web/src/music/player.ps1
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,765 @@
 +# [cheesecake] written by T3 Code into Scratch; talks to Spotify through Windows' own media controls
 +param([string]$App = 'Spotify', [string]$Dir = $PSScriptRoot)
 +$ErrorActionPreference = 'Stop'
@@ -23162,6 +24092,106 @@ index 000000000..589c6473a
 +  public void ActivateCompleted(IOperation operation) { Ready.Set(); }
 +}
 +
++/// Finds the tempo of the sound and says when the next beat comes, so a dance can be there in time.
++public class Beat {
++  // [cheesecake] one step is 10 ms; it looks back 8 s, for 60 to 200 beats a minute
++  const int Hop = 441, Span = 800, Fast = 30, Slow = 100;
++  readonly double[] onsets = new double[Span], energy = new double[3], before = new double[3];
++  double deep, deeper, dull, mean;
++  int filled;
++  long steps;
++  double last;
++  /// In steps; 0 while no beat is found.
++  public double Period;
++
++  public void Clear() {
++    Array.Clear(onsets, 0, Span);
++    steps = 0; Period = 0; mean = 0;
++  }
++
++  /// True twice a second, when Period and Next are new.
++  public bool Hear(double sample) {
++    deep += (sample - deep) * 0.02;
++    deeper += (deep - deeper) * 0.02;
++    dull += (sample - dull) * 0.25;
++    double middle = dull - deep, high = sample - dull;
++    energy[0] += deeper * deeper * 4; energy[1] += middle * middle; energy[2] += high * high * 4;
++    if (++filled < Hop) return false;
++    filled = 0;
++    double onset = 0;
++    for (int i = 0; i < 3; i++) {
++      double loud = Math.Log10(energy[i] / Hop + 1e-5);
++      onset += Math.Max(0, loud - before[i]) * (i == 0 ? 1.0 : 0.5);
++      before[i] += (loud - before[i]) * (loud > before[i] ? 1 : 0.4);
++      energy[i] = 0;
++    }
++    mean += (onset - mean) * 0.02;
++    onsets[steps % Span] = Math.Min(1.5, Math.Max(0, onset - mean));
++    steps++;
++    if (steps < 300 || steps % 50 != 0) return false;
++    Find();
++    return true;
++  }
++
++  double Ago(double back) {
++    long whole = (long)back;
++    double part = back - whole;
++    return whole + 1 >= Math.Min(steps, Span) ? 0
++      : onsets[(steps - 1 - whole) % Span] * (1 - part) + onsets[(steps - 2 - whole) % Span] * part;
++  }
++
++  double Alike(int lag) {
++    int end = (int)Math.Min(steps, Span);
++    double sum = 0;
++    for (int back = 0; back + lag < end; back++) sum += onsets[(steps - 1 - back) % Span] * onsets[(steps - 1 - back - lag) % Span];
++    return sum / (end - lag);
++  }
++
++  static double Near(double[] alike, int lag) { return Math.Max(alike[lag], Math.Max(alike[lag - 1], alike[lag + 1])); }
++
++  void Find() {
++    var alike = new double[Slow * 2 + 2];
++    for (int lag = Fast * 2 / 3 - 1; lag < alike.Length; lag++) alike[lag] = Alike(lag);
++    double best = 0; int found = 0;
++    for (int lag = Fast; lag <= Slow; lag++) {
++      double octaves = Math.Log(lag / 45.0, 2);
++      // three against four sounds like a tempo too, so what repeats at 4/3 and 2/3 of it counts against it
++      double score = (alike[lag] + Near(alike, 2 * lag) - 0.65 * (Near(alike, (int)Math.Round(lag * 4 / 3.0)) + Near(alike, (int)Math.Round(lag * 2 / 3.0)))) * Math.Exp(-octaves * octaves / 2);
++      // the tempo stays unless another is clearly better
++      if (Period > 0 && Math.Abs(lag - Period) < 1.5) score *= 1.8;
++      if (score > best) { best = score; found = lag; }
++    }
++    double due = Period > 0 ? Next : -1, tempo = Period;
++    Period = 0;
++    if (found == 0) return;
++    double top = 0, sum = 0; int tries = 0;
++    double period = 0, phase = 0;
++    for (double each = found - 1; each <= found + 1.001; each += 0.1) {
++      for (double back = 0; back < each; back += 0.5) {
++        double hits = 0, weight = 1;
++        for (double at = back; at < Span - 2; at += each, weight *= 0.96) hits += weight * (Ago(at) + 0.5 * (Ago(at + 1) + (at >= 1 ? Ago(at - 1) : 0)));
++        sum += hits; tries++;
++        if (due >= 0 && Math.Abs(each - tempo) < 2) {
++          double off = Math.Abs((each - back) - due) % each;
++          if (Math.Min(off, each - off) < 4) hits *= 1.5;
++        }
++        if (hits > top) { top = hits; period = each; phase = back; }
++      }
++    }
++    if (top < 1.5 * sum / tries || top < 0.2) return;
++    Period = period;
++    last = steps - 1 - phase;
++  }
++
++  /// Steps from the newest sound to the next beat.
++  public double Next {
++    get {
++      double since = (steps - 1 - last) % Period;
++      return Period - since;
++    }
++  }
++}
++
 +public static class Ears {
 +  [DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = false)]
 +  static extern void ActivateAudioInterfaceAsync([MarshalAs(UnmanagedType.LPWStr)] string path, ref Guid id, IntPtr options, IDone done, out IOperation operation);
@@ -23171,6 +24201,9 @@ index 000000000..589c6473a
 +  public static readonly ConcurrentQueue<string> Commands = new ConcurrentQueue<string>();
 +  public static volatile string Problem = "";
 +  static volatile int target;
++  static volatile bool fresh;
++  /// Another song has another tempo.
++  public static void Fresh() { fresh = true; }
 +
 +  public static void Read() {
 +    Start(() => {
@@ -23239,6 +24272,7 @@ index 000000000..589c6473a
 +    var capture = (ICapture)service;
 +    client.Start();
 +    var ring = new float[Size];
++    var beat = new Beat();
 +    var samples = new short[0];
 +    int at = 0, idle = 0;
 +    var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -23257,6 +24291,7 @@ index 000000000..589c6473a
 +            if (!silent) Marshal.Copy(data, samples, 0, count);
 +            for (int i = 0; i < count; i += 2) {
 +              ring[at] = silent ? 0 : (samples[i] + samples[i + 1]) / 65536f;
++              if (beat.Hear(ring[at])) Tell(beat);
 +              at = (at + 1) % Size;
 +            }
 +            heard = watch.ElapsedMilliseconds;
@@ -23266,13 +24301,25 @@ index 000000000..589c6473a
 +        }
 +        if (watch.ElapsedMilliseconds < next) continue;
 +        next = watch.ElapsedMilliseconds + FrameMs;
-+        if (watch.ElapsedMilliseconds - heard > 200) Array.Clear(ring, 0, Size);
++        if (fresh || watch.ElapsedMilliseconds - heard > 200) {
++          if (!fresh) Array.Clear(ring, 0, Size);
++          fresh = false;
++          if (beat.Period > 0) { beat.Clear(); Tell(beat); } else beat.Clear();
++        }
 +        string line = Levels(ring, at);
 +        // a few quiet frames let the bars fall, then nothing is sent
 +        idle = line.Trim('0').Length == 0 ? idle + 1 : 0;
 +        if (idle < 4) Console.Out.WriteLine("~" + line + ";");
 +      }
 +    } finally { client.Stop(); }
++  }
++
++  /// A beat is noticed this much after it began, measured on songs with known beats.
++  const int Late = 25;
++  // when this was said, the time between beats and the time until the next one
++  static void Tell(Beat beat) {
++    bool found = beat.Period > 0;
++    Console.Out.WriteLine("*" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 100000000 + "," + (found ? (int)Math.Round(beat.Period * 10) : 0) + "," + (found ? (int)Math.Max(0, beat.Next * 10 - Late) : 0) + ";");
 +  }
 +
 +  static string Levels(float[] ring, int at) {
@@ -23442,8 +24489,11 @@ index 000000000..589c6473a
 +    engine = made;
 +    var thread = new Thread(() => {
 +      string line;
-+      while ((line = made.StandardOutput.ReadLine()) != null)
-+        if (engine == made && line.StartsWith("state ")) State = line.Substring(6);
++      while ((line = made.StandardOutput.ReadLine()) != null) {
++        if (engine != made) continue;
++        if (line.StartsWith("state ")) State = line.Substring(6);
++        else if (line.StartsWith("parts ")) Console.Out.WriteLine("^" + line.Substring(6) + ";");
++      }
 +      if (engine != made) return;
 +      engine = null;
 +      if (!State.StartsWith("error")) State = "error The stem mixer stopped.";
@@ -23555,8 +24605,8 @@ index 000000000..589c6473a
 +# every "Play <name>" button is a row; what stands around it says what it is
 +$buttons = @()
 +function Get-Rows($Parts, [string]$Kind, [bool]$Fresh) {
-+  $script:buttons = @()
-+  $rows = @(); $before = ''; $row = $null
++  $script:buttons = New-Object Collections.Generic.List[object]
++  $rows = New-Object Collections.Generic.List[object]; $before = ''; $row = $null
 +  foreach ($each in $Parts) {
 +    $name = "$($each.Cached.Name)".Trim(); $type = $each.Cached.ControlType
 +    if ($type -eq $kinds::Button -and $name -match '^(Play|Pause) (.+)$') {
@@ -23564,8 +24614,8 @@ index 000000000..589c6473a
 +      $by = ''
 +      if ($before.StartsWith($title)) { $by = ($before.Substring($title.Length) -replace '^\s*(Pinned)?\s*', '').Trim() }
 +      $row = [ordered]@{ id = $rows.Count; name = $title; by = $by; kind = $(if ($Kind -eq 'search') { 'list' } else { 'library' }); playing = $Fresh -and $Matches[1] -eq 'Pause' }
-+      $rows += $row
-+      $script:buttons += $each
++      $rows.Add($row)
++      $script:buttons.Add($each)
 +      if ($rows.Count -ge 60) { break }
 +    }
 +    elseif ($type -eq $kinds::Button) { $before = $name }
@@ -23574,7 +24624,7 @@ index 000000000..589c6473a
 +      elseif ($type -eq $kinds::Hyperlink -and $name -ne $row.name) { $row.by = (@($row.by, $name) | Where-Object { $_ }) -join ', ' }
 +    }
 +  }
-+  $rows
++  $rows.ToArray()
 +}
 +$list = 0
 +function Send-List([string]$Kind, [string]$State, $Rows = @(), [string]$Query = '') {
@@ -23589,7 +24639,11 @@ index 000000000..589c6473a
 +  $grid = $element::FromHandle($window).FindFirst('Descendants', (New-Object Windows.Automation.AndCondition(
 +        (New-Object Windows.Automation.PropertyCondition($element::NameProperty, 'Your Library')),
 +        (New-Object Windows.Automation.PropertyCondition($element::ControlTypeProperty, $kinds::DataGrid)))))
-+  $rows = @(if ($grid) { Get-Rows (Read-Parts $grid) 'playlists' (-not [Front]::Small($window)) })
++  # [cheesecake] only buttons make library rows
++  $rows = @(if ($grid) {
++      $press = New-Object Windows.Automation.PropertyCondition($element::ControlTypeProperty, $kinds::Button)
++      Get-Rows (Read-Parts $grid $press) 'playlists' (-not [Front]::Small($window))
++    })
 +  Send-List 'playlists' $(if ($rows.Count) { 'ready' } else { 'none' }) $rows
 +}
 +$search = $null
@@ -23599,12 +24653,12 @@ index 000000000..589c6473a
 +  Send-List 'search' 'loading' @() $Query
 +  [Front]::Keep($window, 9000, $true)
 +  Start-Process ('spotify:search:' + [Uri]::EscapeDataString($Query))
-+  $script:search = @{ query = $Query; from = $clock.Elapsed.TotalSeconds; count = -1 }
++  $script:search = @{ query = $Query; from = $clock.Elapsed.TotalSeconds; count = -1; since = 0 }
 +}
 +# one look per turn, so the song and the bars go on meanwhile
 +function Step-Search {
 +  $age = $clock.Elapsed.TotalSeconds - $script:search.from
-+  if ($age -lt 0.5) { return }
++  if ($age -lt 0.25) { return }
 +  $window = Get-Window
 +  $rows = @()
 +  if ($window -ne [IntPtr]::Zero) {
@@ -23612,13 +24666,16 @@ index 000000000..589c6473a
 +    $groups = Read-Parts ($element::FromHandle($window)) (New-Object Windows.Automation.PropertyCondition($element::ControlTypeProperty, $kinds::Group))
 +    foreach ($group in $groups) {
 +      if ($group.Cached.Name -match '^Search for (.*) \| Spotify$' -and (& $plain $Matches[1]) -eq (& $plain $script:search.query)) {
-+        $rows = @(Get-Rows (Read-Parts $group) 'search' $true)
++        $wanted = [Windows.Automation.Condition[]]@($kinds::Button, $kinds::Hyperlink, $kinds::DataItem | ForEach-Object {
++            New-Object Windows.Automation.PropertyCondition($element::ControlTypeProperty, $_) })
++        $rows = @(Get-Rows (Read-Parts $group (New-Object Windows.Automation.OrCondition($wanted))) 'search' $true)
 +        break
 +      }
 +    }
 +  }
-+  # the page fills in steps: it is done when two looks find the same
-+  $done = $rows.Count -gt 0 -and $rows.Count -eq $script:search.count
++  # the page fills in steps: it is done when looks 0.4 s apart find the same
++  if ($rows.Count -ne $script:search.count) { $script:search.since = $age }
++  $done = $rows.Count -gt 0 -and $age - $script:search.since -ge 0.4
 +  $new = $rows.Count -gt 0 -and $rows.Count -ne $script:search.count
 +  $script:search.count = $rows.Count
 +  if (-not $done -and $age -lt 10) {
@@ -23638,7 +24695,7 @@ index 000000000..589c6473a
 +[Ears]::Read()
 +$alive = [Diagnostics.Stopwatch]::StartNew()
 +$clock = [Diagnostics.Stopwatch]::StartNew()
-+$rev = 0; $last = ''; $track = ''; $cover = 0; $wantLevels = $false; $found = 0; $lookAt = 0; $wantNext = $false; $next = ''; $nextAt = 0; $from = 0; $guess = $null
++$rev = 0; $last = ''; $track = ''; $cover = 0; $wantLevels = $false; $band = '0'; $found = 0; $lookAt = 0; $wantNext = $false; $next = ''; $nextAt = 0; $from = 0; $guess = $null
 +
 +# without a word from T3 Code for a while the window is gone; a hidden one speaks once a minute
 +while ($alive.Elapsed.TotalSeconds -lt 150) {
@@ -23657,9 +24714,10 @@ index 000000000..589c6473a
 +          $told = $null
 +          [Stems]::Stop()
 +          if ($value -match '^1 (\d{1,3} \d{1,3} \d{1,3} \d{1,3})$') {
-+            if (Test-Path $mixer) { [Stems]::Start($mixer, $App, $Matches[1]) } else { [Stems]::State = 'missing' }
++            if (Test-Path $mixer) { [Stems]::Start($mixer, $App, $Matches[1]); [Stems]::Say("parts $band") } else { [Stems]::State = 'missing' }
 +          }
 +        }
++        'band' { $band = $value; [Stems]::Say("parts $band") }
 +        'mix' { [Stems]::Say("levels $value") }
 +        'open' { Start-Process 'spotify:' }
 +        'toggle' { if ($session) { $null = Wait-Operation $session.TryTogglePlayPauseAsync() ([bool]) } }
@@ -23713,6 +24771,7 @@ index 000000000..589c6473a
 +          $cover = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
 +        } else { $cover = 0 }
 +        $track = $name
++        [Ears]::Fresh()
 +        # the panel follows the song a moment later
 +        $next = ''; $nextAt = $clock.Elapsed.TotalSeconds + 1.5
 +      }
@@ -23749,22 +24808,22 @@ index 000000000..589c6473a
 +    Save-File 'now.json' ([Text.Encoding]::UTF8.GetBytes(($now | ConvertTo-Json -Compress)))
 +    [Console]::Out.WriteLine("@$rev;")
 +  }
-+  for ($i = 0; $i -lt 10 -and [Ears]::Commands.IsEmpty; $i++) { Start-Sleep -Milliseconds 40 }
++  for ($i = 0; $i -lt $(if ($search) { 2 } else { 10 }) -and [Ears]::Commands.IsEmpty; $i++) { Start-Sleep -Milliseconds 40 }
 +}
 +[Front]::End()
 +[Stems]::Stop()
 +[Ears]::Listen(0)
 diff --git a/apps/web/src/music/playerProps.ts b/apps/web/src/music/playerProps.ts
 new file mode 100644
-index 000000000..57c8d4c79
+index 000000000..f246180cf
 --- /dev/null
 +++ b/apps/web/src/music/playerProps.ts
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,30 @@
 +import type { CSSProperties } from "react";
 +import type { PointerEvent } from "react";
 +
 +import type { Zone } from "./store";
-+import type { Found, Levels, Song } from "./types";
++import type { Found, Levels, Rhythm, Song } from "./types";
 +
 +export interface PlayerProps {
 +  /** `null` until the helper has answered. */
@@ -23775,6 +24834,8 @@ index 000000000..57c8d4c79
 +  readonly picture: ImageBitmap | null;
 +  /** The newest loudness, all zero when nothing is heard. The same array every time. */
 +  readonly levels: () => Levels;
++  /** The beat and the parts; the same object every time. */
++  readonly rhythm: () => Rhythm;
 +  /** The playlists or search results that were asked for last. */
 +  readonly found: Found | null;
 +  readonly send: (command: string) => void;
@@ -24041,12 +25102,92 @@ index 000000000..6542711fb
 +  if (zone !== "right" || right === "here") return zone;
 +  return right === "noRoom" || quiet ? "bottom" : null;
 +}
+diff --git a/apps/web/src/music/strike.test.ts b/apps/web/src/music/strike.test.ts
+new file mode 100644
+index 000000000..8ec12b6ab
+--- /dev/null
++++ b/apps/web/src/music/strike.test.ts
+@@ -0,0 +1,31 @@
++import { expect, it } from "vite-plus/test";
++
++import { newStrike, strike } from "./strike";
++
++it("changes pose on each new note, and rests when the part falls silent", () => {
++  const drums = newStrike();
++  const poses = [];
++  for (let time = 0; time < 3000; time += 33) {
++    // a hit every 500 ms that rings out, silent after two seconds
++    const level = time < 2000 ? Math.max(0, 0.9 - (time % 500) / 500) : 0;
++    const was = drums.pose;
++    strike(drums, level, time);
++    if (drums.pose !== was) poses.push([drums.pose, Math.round(time / 500) * 500]);
++  }
++  expect(poses).toEqual([
++    [1, 0],
++    [2, 500],
++    [1, 1000],
++    [2, 1500],
++    [0, expect.any(Number)],
++  ]);
++});
++
++it("does not strike on a held note or a whisper", () => {
++  const voice = newStrike();
++  strike(voice, 0.15, 0);
++  expect(voice.pose).toBe(0);
++  strike(voice, 0.6, 33);
++  for (let time = 66; time < 2000; time += 33) strike(voice, 0.6, time);
++  expect(voice.pose).toBe(1);
++});
+diff --git a/apps/web/src/music/strike.ts b/apps/web/src/music/strike.ts
+new file mode 100644
+index 000000000..55354cebd
+--- /dev/null
++++ b/apps/web/src/music/strike.ts
+@@ -0,0 +1,37 @@
++/** When one part of the music is struck: a drum hit, a plucked note, a sung word. */
++
++/** [cheesecake] below this the part is silent */
++const HEARD = 0.2;
++const GAP_MS = 110;
++/** Without a new note this long, the player puts the instrument down. */
++const REST_MS = 900;
++
++export interface Strike {
++  level: number;
++  floor: number;
++  at: number;
++  heard: number;
++  /** 0 at rest, then the two poses in turn. */
++  pose: 0 | 1 | 2;
++}
++
++export const newStrike = (): Strike => ({
++  level: 0,
++  floor: 0,
++  at: -Infinity,
++  heard: -Infinity,
++  pose: 0,
++});
++
++/** `level` is how loud the part is at `time`, 0 to 1. */
++export function strike(on: Strike, level: number, time: number): void {
++  // the floor follows a fall at once and a rise slowly, so a rise over it is a new note
++  on.floor = Math.min(level, on.floor + (level - on.floor) * 0.25);
++  const rises = level > HEARD && level - on.floor > 0.07 && level > on.level;
++  on.level = level;
++  if (level > HEARD) on.heard = time;
++  if (rises && time - on.at >= GAP_MS) {
++    on.at = time;
++    on.pose = on.pose === 1 ? 2 : 1;
++  } else if (time - on.heard > REST_MS) on.pose = 0;
++}
 diff --git a/apps/web/src/music/types.ts b/apps/web/src/music/types.ts
 new file mode 100644
-index 000000000..3413a61d9
+index 000000000..083f6e8f4
 --- /dev/null
 +++ b/apps/web/src/music/types.ts
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,68 @@
 +/** What the helper on the computer writes down about the song. */
 +export interface Song {
 +  /** Spotify is open and has a song. */
@@ -24102,9 +25243,90 @@ index 000000000..3413a61d9
 +/** Percent of each part of the music. */
 +export type Mix = Readonly<Record<Stem, number>>;
 +
++/** What there is to dance to. */
++export interface Rhythm {
++  /** Milliseconds between beats; 0 while none is found. */
++  period: number;
++  /** `performance.now()` of one of them. */
++  at: number;
++  /** How loud each part is before its slider, 0 to 1, in the order of `STEMS`; only while the mixer runs. */
++  readonly parts: Float32Array;
++}
++
 +/** Loudness of 24 bands, low to high, 0 to 1. */
 +export type Levels = Float32Array;
 +export const BANDS = 24;
+diff --git a/apps/web/src/music/useMoves.ts b/apps/web/src/music/useMoves.ts
+new file mode 100644
+index 000000000..100713a7f
+--- /dev/null
++++ b/apps/web/src/music/useMoves.ts
+@@ -0,0 +1,65 @@
++import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
++
++import { useShown } from "./Disc";
++import { motionOn } from "./sparks";
++
++const FRAME_MS = 1000 / 30;
++
++/** Calls `move` 30 times a second while the song plays and the element can be seen, then `rest` once. */
++export function useMoves<Of extends HTMLElement>(
++  playing: boolean,
++  move: (element: Of, time: number) => void,
++  rest: (element: Of) => void,
++): RefObject<Of | null> {
++  const place = useRef<Of>(null);
++  const shown = useShown(place);
++  const onMove = useEffectEvent(move);
++  const onRest = useEffectEvent(rest);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the element in a loop, only while the song runs in view
++  useEffect(() => {
++    if (!playing || !shown) return undefined;
++    const element = place.current!;
++    const view = element.ownerDocument.defaultView!;
++    let frame = 0;
++    let last = 0;
++    const tick = (time: number) => {
++      // [cheesecake] 4 ms of slack, as in the sound bars
++      if (time - last >= FRAME_MS - 4) {
++        last = time;
++        onMove(element, time);
++      }
++      frame = view.requestAnimationFrame(tick);
++    };
++    const stop = () => {
++      view.cancelAnimationFrame(frame);
++      frame = 0;
++      onRest(element);
++    };
++    // the app can ask for stillness at any time
++    const follow = () => {
++      if (!motionOn()) stop();
++      else if (frame === 0) frame = view.requestAnimationFrame(tick);
++    };
++    const watch = new MutationObserver(follow);
++    watch.observe(element.ownerDocument.documentElement, { attributeFilter: ["data-still"] });
++    follow();
++    return () => {
++      watch.disconnect();
++      stop();
++    };
++  }, [playing, shown]);
++
++  return place;
++}
++
++/** Writes only what changed. */
++export function stand(element: HTMLElement, hop: number, lean: number, press: number): void {
++  const next =
++    hop === 0 && lean === 0 && press === 1
++      ? ""
++      : `translateY(${-hop}px) rotate(${lean}deg) scaleY(${press})`;
++  if (element.dataset.at === next) return;
++  element.dataset.at = next;
++  element.style.transform = next;
++}
 diff --git a/apps/web/src/music/words.test.ts b/apps/web/src/music/words.test.ts
 new file mode 100644
 index 000000000..feb008e54
@@ -28297,7 +29519,7 @@ index 000000000..7a939a770
 +}
 diff --git a/apps/web/src/taiko/TaikoStage.tsx b/apps/web/src/taiko/TaikoStage.tsx
 new file mode 100644
-index 000000000..52958b021
+index 000000000..438358fce
 --- /dev/null
 +++ b/apps/web/src/taiko/TaikoStage.tsx
 @@ -0,0 +1,1069 @@
@@ -28628,11 +29850,11 @@ index 000000000..52958b021
 +  }, [light, reducedMotion, style, sheets]);
 +
 +  const playing = practice !== null || (screen.name === "play" && !paused);
-+  const padHeight = padOn && playing ? pad.height : null;
++  const playedPad = padOn && playing ? pad : null;
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the touchpad, outside React, only while a song runs
 +  useEffect(() => {
 +    const box = view.current;
-+    if (padHeight === null || !box) return undefined;
++    if (playedPad === null || !box) return undefined;
 +    // measured without the old fit, so it cannot lead the hand
 +    kept.current.ground?.setFit(practice === "measure" ? null : fit);
 +    const { left, top, width, height } = box.getBoundingClientRect();
@@ -28640,7 +29862,7 @@ index 000000000..52958b021
 +    const still = (event: WheelEvent) => event.preventDefault();
 +    box.addEventListener("wheel", still, { passive: false });
 +    const stop = watchTrackpad(
-+      (touches) => kept.current.ground?.pads(touches, padHeight, performance.now()),
++      (touches) => kept.current.ground?.pads(touches, playedPad, performance.now()),
 +      () => setPad(null),
 +      { x: left + width / 2, y: top + height / 2 },
 +      readQuiet(),
@@ -28650,7 +29872,7 @@ index 000000000..52958b021
 +      stop();
 +      kept.current.ground?.setFit(null);
 +    };
-+  }, [padHeight, fit, practice]);
++  }, [playedPad, fit, practice]);
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the wallpaper, outside this tree, rests while a song runs
 +  useEffect(() => {
 +    // a paused game in another chat must not wake it
@@ -31763,10 +32985,10 @@ index 000000000..34960cfb8
 +}
 diff --git a/apps/web/src/taiko/ground/TrackpadSetup.tsx b/apps/web/src/taiko/ground/TrackpadSetup.tsx
 new file mode 100644
-index 000000000..55d3b9206
+index 000000000..72119034e
 --- /dev/null
 +++ b/apps/web/src/taiko/ground/TrackpadSetup.tsx
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,205 @@
 +/** Shows where each finger on the touchpad lands on the floor, before the song starts. */
 +import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts";
 +import { T, useGT } from "gt-react";
@@ -31913,9 +33135,12 @@ index 000000000..55d3b9206
 +          </small>
 +        ) : (
 +          <small>
-+            {gt`${{ count: pad.contacts }} fingers at once. Green arrows: flick up, or Space.`}{" "}
++            {gt`${{ count: pad.contacts }} fingers at once. Green arrows: flick a finger forward, or Space.`}{" "}
 +            {pad.quiet && quiet ? (
-+              <T>During songs the pad only plays: no gestures, scrolling or clicks.</T>
++              <T>
++                During songs the pad only plays. If Windows still switches apps, set its 3 and 4
++                finger gestures to "Nothing".
++              </T>
 +            ) : (
 +              <T>Windows' 3 and 4 finger gestures interrupt songs: set them to "Nothing".</T>
 +            )}
@@ -31957,15 +33182,13 @@ index 000000000..55d3b9206
 +          >
 +            {quiet ? gt`Only play: on` : gt`Only play: off`}
 +          </Button>
-+          {pad.quiet && quiet ? null : (
-+            <Button
-+              size="xs"
-+              variant="outline"
-+              onClick={() => void window.desktopBridge?.openTrackpadSettings?.()}
-+            >
-+              <T>Gestures</T>
-+            </Button>
-+          )}
++          <Button
++            size="xs"
++            variant="outline"
++            onClick={() => void window.desktopBridge?.openTrackpadSettings?.()}
++          >
++            <T>Gestures</T>
++          </Button>
 +        </div>
 +      </Box>
 +    </div>
@@ -32287,10 +33510,10 @@ index 000000000..bd9b81908
 +}
 diff --git a/apps/web/src/taiko/ground/engine.ts b/apps/web/src/taiko/ground/engine.ts
 new file mode 100644
-index 000000000..e39a0ab2b
+index 000000000..596877e17
 --- /dev/null
 +++ b/apps/web/src/taiko/ground/engine.ts
-@@ -0,0 +1,763 @@
+@@ -0,0 +1,787 @@
 +/** The lane game while a song runs: its frame loop, input and drawing. The menus are not its own. */
 +import type { DesktopTrackpadTouch } from "@t3tools/contracts";
 +
@@ -32312,6 +33535,7 @@ index 000000000..e39a0ab2b
 +  type GroundSprites,
 +} from "./scene";
 +import { CELLS, FINGER, placeAt, type GroundNote } from "./spread";
++import { Flick } from "./flick";
 +import { cellOf } from "./trackpad";
 +
 +/** Draws every other refresh from 180 Hz up, like the drum game. */
@@ -32332,8 +33556,8 @@ index 000000000..e39a0ab2b
 +/** How long a note is on its way, by speed. */
 +const travelOf = (speed: number) => 2_600 / (1 + speed * 0.42);
 +const SWIPE = 28;
-+/** The same on the touchpad, in millimetres. */
-+const FLICK = 9;
++/** [cheesecake] fingers that flick together are one flick */
++const TOGETHER_MS = 60;
 +
 +const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 +
@@ -32364,6 +33588,8 @@ index 000000000..e39a0ab2b
 +  readonly width: number;
 +  readonly y: number;
 +  swiped: boolean;
++  /** On the touchpad only. */
++  readonly flick: Flick | null;
 +}
 +
 +/** A judgement on the floor: its word and, for a hit, its sparks. */
@@ -32410,6 +33636,7 @@ index 000000000..e39a0ab2b
 +  /** What the pad saw during a blind run, and the one finger on it now. */
 +  private samples: Sample[] = [];
 +  private lone: number | null = null;
++  private flickedAt = -1e9;
 +  private comboAt = -1e9;
 +  private missAt = -1e9;
 +  /** The gauge at the last judgement. */
@@ -32586,15 +33813,24 @@ index 000000000..e39a0ab2b
 +  }
 +
 +  touch(id: number, x: number, y: number, at: number): void {
-+    if (this.ground) this.land(id, this.cellAt(x), FINGER, y, at);
++    if (this.ground) this.land(id, this.cellAt(x), FINGER, y, at, null);
 +  }
 +
 +  drag(id: number, x: number, y: number, at: number): void {
-+    if (this.ground) this.slide(id, this.cellAt(x), y, SWIPE, at);
++    if (!this.ground) return;
++    this.slide(id, this.cellAt(x), at);
++    const finger = this.fingers.get(id);
++    if (!finger || finger.swiped || finger.y - y < SWIPE) return;
++    finger.swiped = true;
++    this.air(at);
 +  }
 +
-+  /** Every finger that is on the touchpad right now, `height` millimetres tall. */
-+  pads(touches: readonly DesktopTrackpadTouch[], height: number, at: number): void {
++  /** Every finger that is on the touchpad right now; `pad` is its size in millimetres. */
++  pads(
++    touches: readonly DesktopTrackpadTouch[],
++    pad: { readonly width: number; readonly height: number },
++    at: number,
++  ): void {
 +    // below zero, so they never meet a mouse or a touch screen
 +    const seen = new Set(touches.map(([id]) => -1 - id));
 +    for (const id of this.fingers.keys()) if (id < 0 && !seen.has(id)) this.lift(id, at);
@@ -32606,9 +33842,16 @@ index 000000000..e39a0ab2b
 +      const id = -1 - number;
 +      const width = blind ? CELLS : fit.finger;
 +      const left = blind ? 0 : cellOf(x, fit) - width / 2;
-+      if (this.fingers.has(id)) this.slide(id, left, y * height, FLICK, at);
-+      else {
-+        this.land(id, left, width, y * height, at);
++      const [across, down] = [x * pad.width, y * pad.height];
++      const finger = this.fingers.get(id);
++      if (finger) {
++        this.slide(id, left, at);
++        if (finger.flick?.move(across, down, at) && at - this.flickedAt > TOGETHER_MS) {
++          this.flickedAt = at;
++          this.air(at);
++        }
++      } else {
++        this.land(id, left, width, down, at, new Flick(across, down, at));
 +        if (blind && !this.paused && !this.pending) {
 +          this.samples.push({ time: this.sound.time(at), x, down: true });
 +        }
@@ -32621,25 +33864,29 @@ index 000000000..e39a0ab2b
 +    return this.sound.time(at) - (this.fit?.late ?? 0);
 +  }
 +
-+  private land(id: number, left: number, width: number, y: number, at: number): void {
++  private land(
++    id: number,
++    left: number,
++    width: number,
++    y: number,
++    at: number,
++    flick: Flick | null,
++  ): void {
 +    if (!this.ground || !this.play || this.paused) return;
 +    if (left < -width || left > CELLS) return;
-+    this.fingers.set(id, { left, width, y, swiped: false });
++    this.fingers.set(id, { left, width, y, swiped: false, flick });
 +    this.sound.hit("ka");
 +    if (this.pending) return;
 +    this.play.press(FIRST_FINGER + id, left, left + width, this.playTime(at));
 +  }
 +
-+  private slide(id: number, left: number, y: number, swipe: number, at: number): void {
++  private slide(id: number, left: number, at: number): void {
 +    const finger = this.fingers.get(id);
 +    if (!finger) return;
 +    finger.left = left;
 +    if (!this.pending) {
 +      this.play?.move(FIRST_FINGER + id, left, left + finger.width, this.playTime(at));
 +    }
-+    if (finger.swiped || finger.y - y < swipe) return;
-+    finger.swiped = true;
-+    this.air(at);
 +  }
 +
 +  lift(id: number, at: number): void {
@@ -33052,6 +34299,60 @@ index 000000000..e39a0ab2b
 +    if (this.toast && now - this.toastAt < 900) {
 +      c.drawImage(this.toast, w - this.toast.width - 10 * dpr, 40 * dpr);
 +    }
++  }
++}
+diff --git a/apps/web/src/taiko/ground/flick.ts b/apps/web/src/taiko/ground/flick.ts
+new file mode 100644
+index 000000000..430d68bf7
+--- /dev/null
++++ b/apps/web/src/taiko/ground/flick.ts
+@@ -0,0 +1,48 @@
++/** Tells a quick push forward on the touchpad from resting, sliding sideways and drifting. */
++
++/** [cheesecake] a flick goes this far (mm) in this time */
++const FAR = 5;
++const WITHIN_MS = 120;
++/** [cheesecake] then the finger has to rest, or come back this far (mm), before the next one */
++const REST_MS = 70;
++const BACK = 2;
++
++interface Spot {
++  readonly x: number;
++  readonly y: number;
++  readonly at: number;
++}
++
++export class Flick {
++  private readonly spots: Spot[] = [];
++  /** The farthest forward since the last flick, while that one still counts. */
++  private done: number | null = null;
++
++  /** `x` and `y` in millimetres from the top left. */
++  constructor(x: number, y: number, at: number) {
++    this.spots.push({ x, y, at });
++  }
++
++  /** Whether the finger flicked forward with this move. The pad is silent while a finger rests. */
++  move(x: number, y: number, at: number): boolean {
++    const { spots } = this;
++    if (this.done !== null) {
++      const rested = at - spots.at(-1)!.at >= REST_MS;
++      if (!rested && y < this.done + BACK) {
++        this.done = Math.min(this.done, y);
++        spots.splice(0, spots.length, { x, y, at });
++        return false;
++      }
++      this.done = null;
++    }
++    // the last older spot stays: the finger was still there when the window began
++    while (spots.length > 1 && spots[1]!.at <= at - WITHIN_MS) spots.shift();
++    spots.push({ x, y, at });
++    const flicked = spots.some((from) => from.y - y >= FAR && from.y - y > Math.abs(from.x - x));
++    if (flicked) {
++      this.done = y;
++      spots.splice(0, spots.length - 1);
++    }
++    return flicked;
 +  }
 +}
 diff --git a/apps/web/src/taiko/ground/ground.test.ts b/apps/web/src/taiko/ground/ground.test.ts
@@ -34020,13 +35321,14 @@ index 000000000..b069d2e17
 +}
 diff --git a/apps/web/src/taiko/ground/trackpad.test.ts b/apps/web/src/taiko/ground/trackpad.test.ts
 new file mode 100644
-index 000000000..c161ade22
+index 000000000..fa835d33f
 --- /dev/null
 +++ b/apps/web/src/taiko/ground/trackpad.test.ts
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,102 @@
 +import { expect, it } from "vite-plus/test";
 +
 +import { fitTo, practiceChart, readFit, type Sample, USUAL_FIT } from "./calibrate";
++import { Flick } from "./flick";
 +import { CELLS, placeAt } from "./spread";
 +import { cellOf } from "./trackpad";
 +
@@ -34094,6 +35396,36 @@ index 000000000..c161ade22
 +  for (const text of [null, "", "{}", "null", JSON.stringify({ ...fit, right: 0.21 })]) {
 +    expect(readFit(text)).toEqual(USUAL_FIT);
 +  }
++});
++
++/** When a finger flicks, from its places every 8 ms; the pad says nothing while it rests. */
++function flicks(path: readonly (readonly [x: number, y: number])[]): number[] {
++  let last = path[0]!;
++  const flick = new Flick(...last, 0);
++  return path.flatMap((spot, step) => {
++    if (spot[0] === last[0] && spot[1] === last[1]) return [];
++    last = spot;
++    return flick.move(...spot, step * 8) ? [step] : [];
++  });
++}
++const go = (steps: number, x: number, y: number, dx: number, dy: number) =>
++  Array.from({ length: steps }, (_, i) => [x + dx * i, y + dy * i] as const);
++
++it("hears each forward flick of a finger that stays down", () => {
++  const rest = go(40, 50, 50, 0, 0);
++  const forward = go(10, 50, 50, 0, -1.2);
++  const back = go(20, 50, 39.2, 0, 0.54);
++  expect(flicks([...rest, ...forward, ...back, ...forward])).toEqual([45, 75]);
++  // two in a row without coming back, with a stop between them
++  expect(flicks([...forward, ...go(15, 50, 39.2, 0, 0), ...go(9, 50, 39.2, 0, -1.2)])).toEqual([
++    5, 30,
++  ]);
++});
++
++it("takes no drift, sideways slide or pull back for a flick", () => {
++  expect(flicks(go(200, 50, 60, 0, -0.2))).toEqual([]);
++  expect(flicks(go(40, 10, 50, 2, -0.8))).toEqual([]);
++  expect(flicks(go(20, 50, 20, 0, 1.5))).toEqual([]);
 +});
 diff --git a/apps/web/src/taiko/ground/trackpad.ts b/apps/web/src/taiko/ground/trackpad.ts
 new file mode 100644

@@ -21,6 +21,7 @@ sys-locale = "0.3"
 ureq = { version = "3", features = ["json"] }
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
+  "UI_Core",
   "UI_Input",
   "Win32_Devices_HumanInterfaceDevice",
   "Win32_Foundation",
@@ -32,6 +33,7 @@ windows = { version = "0.62", features = [
   "Win32_Storage_Xps",
   "Win32_System_Com",
   "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
   "Win32_System_Ole",
   "Win32_System_Power",
   "Win32_System_SystemInformation",

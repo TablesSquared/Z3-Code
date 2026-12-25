@@ -16,12 +16,16 @@ const MS: usize = RATE as usize / 1000;
 /// Sound kept waiting in the output.
 const AHEAD: usize = 70 * MS;
 const JOIN: usize = 1024;
+/// Between two words about the loudness of the stems.
+const TOLD: usize = 30 * MS;
 
 pub enum Word {
     App(String),
     Levels([f32; 4]),
     Level(usize, f32),
     Playing(bool),
+    /// Say how loud each stem is.
+    Parts(bool),
     Quit,
 }
 
@@ -79,6 +83,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
     let file = home.join("volume.txt");
     let mut took = None;
     let mut playing = true;
+    let mut parts = false;
     let mut turn = 0;
     'app: loop {
         // [cheesecake] wait for the app, and for the model the first time
@@ -103,6 +108,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
                 Ok(Word::Levels(l)) => levels = l,
                 Ok(Word::Level(i, l)) => levels[i] = l,
                 Ok(Word::Playing(p)) => playing = p,
+                Ok(Word::Parts(p)) => parts = p,
                 Ok(Word::Quit) | Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -130,6 +136,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
         let mut checked = Instant::now();
         let mut scanned = Instant::now();
         let mut block = Vec::with_capacity(AHEAD);
+        let mut told = play;
 
         loop {
             let mut word = words.recv_timeout(Duration::from_millis(if still { 40 } else { 10 }));
@@ -158,6 +165,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
                     }
                     Ok(Word::Levels(l)) => levels = l,
                     Ok(Word::Level(i, l)) => levels[i] = l,
+                    Ok(Word::Parts(p)) => parts = p,
                     Ok(Word::Playing(p)) => {
                         playing = p;
                         if still == p {
@@ -186,7 +194,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
                 });
             }
             mixer.set(levels);
-            if !mixer.neutral() {
+            if parts || !mixer.neutral() {
                 needed = Instant::now();
             }
 
@@ -350,6 +358,14 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
             play += n;
             if n > 0 {
                 let _ = out.write(&block);
+            }
+            // [cheesecake] said when written, so it arrives about when it is heard
+            if told > play || play - told > AHEAD {
+                told = play.saturating_sub(TOLD);
+            }
+            if parts && play - told >= TOLD {
+                say(&format!("parts {}", mixer.loudness(told..play)));
+                told = play;
             }
         }
     }

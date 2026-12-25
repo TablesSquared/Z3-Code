@@ -22,12 +22,18 @@ pub fn serve(root: &Path, request: &Request<Vec<u8>>) -> Response<Cow<'static, [
         Some((mime, body)) => (200, mime, body),
         None => (404, "text/plain", b"Not found".to_vec()),
     };
+    // [cheesecake] these names carry a hash of their content
+    let keep = if status == 200 && request.uri().path().starts_with("/assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, mime)
         .header(header::CONTENT_SECURITY_POLICY, POLICY)
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::CACHE_CONTROL, keep)
         .body(Cow::Owned(body))
         .expect("static headers are valid")
 }

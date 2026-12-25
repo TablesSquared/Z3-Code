@@ -173,4 +173,4 @@ Checked 2026-12-25 with `cargo metadata --filter-platform x86_64-pc-windows-msvc
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib |
 
-`icon.ico` is the icon of T3 Code (T3 Tools Inc., MIT; `../licenses/t3code.txt`).
+The koi icon (`icon.svg`, `icon.png`, `icon.ico`) was drawn for Z3 Code.

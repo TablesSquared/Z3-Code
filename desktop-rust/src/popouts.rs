@@ -1,5 +1,10 @@
 // [cheesecake] threads in their own windows: empty pages that the main page draws into
-use std::{cell::RefCell, path::PathBuf, rc::Rc, thread};
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+    thread,
+};
 
 use tao::{
     dpi::LogicalSize,
@@ -16,13 +21,18 @@ use wry::{
     WebViewExtWindows,
 };
 
-use crate::{Message, assets, calls, system};
+use crate::{
+    Message, assets, calls,
+    frame::{self, Frame},
+    system,
+};
 
 const SIZE: LogicalSize<f64> = LogicalSize::new(1080.0, 800.0);
 
 struct Popout {
     name: String,
     webview: WebView,
+    frame: Frame,
     window: Rc<Window>,
 }
 
@@ -35,6 +45,7 @@ pub struct Popouts {
     /// The page asked for this window, and may open it once.
     allowed: Rc<RefCell<Option<String>>>,
     look: Rc<RefCell<(f64, Option<Theme>)>>,
+    back: Rc<Cell<[u8; 3]>>,
 }
 
 impl Popouts {
@@ -43,6 +54,7 @@ impl Popouts {
         proxy: EventLoopProxy<Message>,
         dist: PathBuf,
         zoom: f64,
+        back: [u8; 3],
     ) -> Self {
         Self {
             target,
@@ -51,6 +63,7 @@ impl Popouts {
             open: Rc::default(),
             allowed: Rc::default(),
             look: Rc::new(RefCell::new((zoom, None))),
+            back: Rc::new(Cell::new(back)),
         }
     }
 
@@ -84,7 +97,14 @@ impl Popouts {
             .build(&self.target)
             .map_err(|e| e.to_string())?;
         system::ignore_lone_alt(window.hwnd());
+        let id = window.id();
+        let back @ [red, green, blue] = self.back.get();
+        let frame = Frame::new(window.hwnd(), back, false, {
+            let proxy = self.proxy.clone();
+            move |look| drop(proxy.send_event(Message::Frame(id, look)))
+        });
         let window = Rc::new(window);
+        let proxy = self.proxy.clone();
         let titled = window.clone();
         let dist = self.dist.clone();
         let webview = WebViewBuilder::new()
@@ -92,6 +112,15 @@ impl Popouts {
             .with_asynchronous_custom_protocol("zenith".into(), move |_, request, responder| {
                 let dist = dist.clone();
                 thread::spawn(move || responder.respond(assets::serve(&dist, &request)));
+            })
+            .with_ipc_handler(move |request| {
+                let call: serde_json::Value =
+                    serde_json::from_str(request.body()).unwrap_or_default();
+                if call["method"] == "frame"
+                    && let Some(action) = call["args"][0].as_str()
+                {
+                    let _ = proxy.send_event(Message::FrameAct(id, action.to_owned()));
+                }
             })
             .with_document_title_changed_handler(move |title| titled.set_title(&title))
             .with_navigation_handler(|url| {
@@ -108,12 +137,13 @@ impl Popouts {
             .with_permission_handler(crate::permit)
             .with_devtools(true)
             .with_browser_accelerator_keys(false)
-            .with_background_color((10, 10, 10, 255))
+            .with_background_color((red, green, blue, 255))
             .build(&*window)
             .map_err(|e| e.to_string())?;
+        frame.cover();
         webview.zoom(zoom).map_err(|e| e.to_string())?;
         let page = webview.webview();
-        let (proxy, id) = (self.proxy.clone(), window.id());
+        let proxy = self.proxy.clone();
         let closed = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
             let _ = proxy.send_event(Message::Closed(id));
             Ok(())
@@ -124,6 +154,7 @@ impl Popouts {
         self.open.borrow_mut().push(Popout {
             name,
             webview,
+            frame,
             window,
         });
         Ok(page)
@@ -145,6 +176,25 @@ impl Popouts {
             WindowEvent::CloseRequested => drop(popout.webview.evaluate_script("window.close()")),
             WindowEvent::Focused(true) => drop(popout.webview.focus()),
             _ => {}
+        }
+    }
+
+    pub fn eval(&self, id: WindowId, script: &str) {
+        if let Some(popout) = self.open.borrow().iter().find(|p| p.window.id() == id) {
+            let _ = popout.webview.evaluate_script(script);
+        }
+    }
+
+    pub fn act(&self, id: WindowId, action: &str) {
+        if let Some(popout) = self.open.borrow().iter().find(|p| p.window.id() == id) {
+            frame::act(popout.window.hwnd(), action);
+        }
+    }
+
+    pub fn set_back(&self, back: [u8; 3]) {
+        self.back.set(back);
+        for popout in self.open.borrow().iter() {
+            popout.frame.set_back(back);
         }
     }
 

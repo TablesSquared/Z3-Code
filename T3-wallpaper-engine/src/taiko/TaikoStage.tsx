@@ -325,11 +325,11 @@ export default function TaikoStage({
   }, [light, reducedMotion, style, sheets]);
 
   const playing = practice !== null || (screen.name === "play" && !paused);
-  const padHeight = padOn && playing ? pad.height : null;
+  const playedPad = padOn && playing ? pad : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the touchpad, outside React, only while a song runs
   useEffect(() => {
     const box = view.current;
-    if (padHeight === null || !box) return undefined;
+    if (playedPad === null || !box) return undefined;
     // measured without the old fit, so it cannot lead the hand
     kept.current.ground?.setFit(practice === "measure" ? null : fit);
     const { left, top, width, height } = box.getBoundingClientRect();
@@ -337,7 +337,7 @@ export default function TaikoStage({
     const still = (event: WheelEvent) => event.preventDefault();
     box.addEventListener("wheel", still, { passive: false });
     const stop = watchTrackpad(
-      (touches) => kept.current.ground?.pads(touches, padHeight, performance.now()),
+      (touches) => kept.current.ground?.pads(touches, playedPad, performance.now()),
       () => setPad(null),
       { x: left + width / 2, y: top + height / 2 },
       readQuiet(),
@@ -347,7 +347,7 @@ export default function TaikoStage({
       stop();
       kept.current.ground?.setFit(null);
     };
-  }, [padHeight, fit, practice]);
+  }, [playedPad, fit, practice]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the wallpaper, outside this tree, rests while a song runs
   useEffect(() => {
     // a paused game in another chat must not wake it

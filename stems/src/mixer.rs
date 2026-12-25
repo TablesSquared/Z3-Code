@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::model::{FADE, LOOK, OUT, STEP, WINDOW};
 
 const HEARD: usize = 1 << 18;
@@ -101,8 +103,46 @@ impl Mixer {
         }
         out
     }
+
+    /// How loud each stem is there, before its slider: a digit from 0 (-48 dB or less) to z (full).
+    pub fn loudness(&self, frames: Range<usize>) -> String {
+        let count = frames.len().max(1) as f32 * 2.0;
+        let mut sums = [0f32; 4];
+        for at in frames {
+            for (sum, pair) in sums.iter_mut().zip(self.stems[at % KEPT].as_chunks::<2>().0) {
+                *sum += pair[0] * pair[0] + pair[1] * pair[1];
+            }
+        }
+        sums.iter()
+            .map(|sum| {
+                let db = 10.0 * (sum / count + 1e-9).log10();
+                char::from_digit(((db + 48.0) / 48.0 * 35.0).clamp(0.0, 35.0) as u32, 36)
+                    .unwrap_or('0')
+            })
+            .collect()
+    }
 }
 
 pub fn quiet(v: [f32; 2]) -> bool {
     v[0].abs() < 2e-5 && v[1].abs() < 2e-5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_how_loud_each_stem_is_before_its_slider() {
+        let mut mixer = Mixer::new([0.0; 4]);
+        for _ in 0..STEP {
+            mixer.push([0.0; 2]);
+        }
+        let mut found = vec![0.0; 8 * OUT];
+        found[..2 * OUT].fill(1.0);
+        found[4 * OUT..6 * OUT].fill(0.1);
+        while mixer.ready < 1000 {
+            mixer.accept(Some(&found));
+        }
+        assert_eq!(mixer.loudness(mixer.ready - 500..mixer.ready), "z0k0");
+    }
 }

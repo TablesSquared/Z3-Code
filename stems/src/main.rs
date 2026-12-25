@@ -26,7 +26,9 @@ const HELP: &str = "zenith-stems: turn drums, bass, other and vocals of one app 
 
   zenith-stems run [--app NAME|PID] [--levels D B O V] [--device N]
       then type: drums 0 | bass 50 | other 100 | vocals 0 | levels D B O V
-                 playing 0|1 | app NAME|PID | quit
+                 playing 0|1 | app NAME|PID | parts 0|1 | quit
+      with parts 1 it prints \"parts DBOV\" about 30 times a second: how loud
+      each stem is before its slider, from 0 to z
   zenith-stems file IN OUT D B O V   raw 32-bit float, 44.1 kHz, stereo
   zenith-stems restore               stop a running mixer and put the volume back
 
@@ -56,6 +58,7 @@ fn word(line: &str) -> Option<Word> {
         "app" => Word::App(rest.trim().into()),
         "levels" => Word::Levels(levels(rest.split_whitespace())?),
         "playing" => Word::Playing(rest.trim() != "0"),
+        "parts" => Word::Parts(rest.trim() == "1"),
         "quit" => Word::Quit,
         _ => Word::Level(STEMS.iter().position(|s| *s == name)?, level(Some(rest.trim()))?),
     })

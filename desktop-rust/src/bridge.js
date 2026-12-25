@@ -33,6 +33,7 @@
     return btoa(text);
   };
 
+  const serverReady = () => state.bootstraps.some((entry) => entry.bootstrapToken);
   Object.defineProperty(window, "__zenith", {
     value: Object.freeze({
       reply(id, ok, value) {
@@ -41,12 +42,35 @@
         if (ok) entry?.resolve(value);
         else entry?.reject(new Error(value));
       },
-      set: (patch) => Object.assign(state, patch),
+      set(patch) {
+        const was = serverReady();
+        Object.assign(state, patch);
+        // [cheesecake] the page looks for its server every 3 s; this saves the wait
+        if (!was && serverReady()) window.dispatchEvent(new Event("z3-server-ready"));
+      },
       emit,
     }),
   });
 
   const zoomFactor = () => window.devicePixelRatio / state.scale;
+
+  // [cheesecake] the page's color, so the next start opens in it
+  const reportLook = (tries = 5) => {
+    const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+    canvas.fillStyle = getComputedStyle(document.documentElement).backgroundColor;
+    canvas.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data;
+    if (alpha === 255) call("look", [red, green, blue]);
+    // [cheesecake] the page is see-through while its theme loads
+    else if (tries > 1) setTimeout(reportLook, 2000, tries - 1);
+  };
+  window.__splash = {
+    back: state.back,
+    zoom: zoomFactor,
+    ready: () => !state.local || serverReady(),
+    painted: () => call("painted"),
+    look: reportLook,
+  };
 
   // [cheesecake] server and updates
   const updateState = () => ({
@@ -144,7 +168,10 @@
     onWindowFullscreenStateChange: (listener, popout) =>
       popout === undefined ? on("fullscreen")(listener) : () => {},
     getWindowZoomFactor: zoomFactor,
-    setTheme: (theme) => call("setTheme", theme),
+    setTheme: (theme) => {
+      setTimeout(reportLook, 500);
+      return call("setTheme", theme);
+    },
     onMenuAction: on("menuAction"),
     onQuitShortcut: on("quitShortcut"),
     showContextMenu: (items, position) => {

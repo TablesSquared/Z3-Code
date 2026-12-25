@@ -16,7 +16,7 @@ Only the desktop shell is Rust. The interface is about 456,000 lines of TypeScri
 .\build.ps1
 ```
 
-It bundles the server, builds the app and prints where `z3-code.exe` is. Close the app first, and run it again after changing server code. Without the bundle the app runs the server from source: it works, but starts in about 10 s instead of 3.5 s.
+It bundles the server, builds the app and prints where `z3-code.exe` is. Close the app first, and run it again after changing server code. Without the bundle the app runs the server from source: it works, but starts in about 10 s instead of 3 s.
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -43,13 +43,15 @@ Not there:
 - choosing another interface build
 - the flash and flying picture of a SnapShot, and the window's text beside the picture
 
-Named Z3 Code, with its own icon, so it is not mistaken for T3 Code. The data folder keeps its old name. Some messages inside the shared interface still say T3 Code.
+Named Z3 Code, with a koi as its icon, so it is not mistaken for T3 Code. The data folder keeps its old name. Some messages inside the shared interface still say T3 Code.
 
 ## Files
 
 | File | Job |
 |---|---|
 | `main.rs` | window, messages between page and app |
+| `frame.rs`, `frame.js` | no title bar: the window buttons sit in the page's top bar; snapping, resizing and the first koi on screen |
+| `splash.js` | loading screen, until the threads are there |
 | `bridge.js` | `window.desktopBridge`, the interface T3's web code expects |
 | `calls.rs`, `store.rs` | pickers, menus, editors; settings and encrypted sign-ins |
 | `server.rs`, `helper.rs` | start and watch the T3 server; SSH and sign-in through T3's own TypeScript |
