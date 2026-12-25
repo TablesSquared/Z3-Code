@@ -1,0 +1,12 @@
+{
+  "id": "context-storm",
+  "apiVersion": 1,
+  "name": "Context Storm",
+  "version": "1.0.0",
+  "description": "Fly up this chat while Claude fires it back at you",
+  "command": "touhou",
+  "entries": { "popup": "main.js" },
+  "permissions": ["chat"],
+  "styles": true,
+  "tall": true
+}

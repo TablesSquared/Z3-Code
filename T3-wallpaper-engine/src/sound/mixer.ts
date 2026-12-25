@@ -56,7 +56,7 @@ export interface Mixer {
 }
 
 /** Loudness is heard roughly as a square, so half the slider sounds half as loud. */
-const gainOf = ({ volume, muted }: SoundState): number => (muted ? 0 : volume * volume);
+export const gainOf = ({ volume, muted }: SoundState): number => (muted ? 0 : volume * volume);
 
 /** Rounds off what gets too loud instead of cutting it, without any delay. Covers twice full level. */
 function softEdge(): Float32Array<ArrayBuffer> {

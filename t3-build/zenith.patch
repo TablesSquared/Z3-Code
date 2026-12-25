@@ -1,3 +1,22 @@
+diff --git a/apps/server/src/provider/ProviderHostLive.ts b/apps/server/src/provider/ProviderHostLive.ts
+index ee17d4f95..6acc46bee 100644
+--- a/apps/server/src/provider/ProviderHostLive.ts
++++ b/apps/server/src/provider/ProviderHostLive.ts
+@@ -60,7 +60,13 @@ export const layer = Layer.effect(
+       isBaseDirShared: Effect.sync(() => isOtherServerOnBaseDir(config.baseDir, config.stateDir)),
+       ...Option.match(lifecycleEvents, {
+         onNone: () => ({}),
+-        onSome: (events) => ({ awaitServerReady: events.awaitReady }),
++        onSome: (events) => ({
++          // [cheesecake] the desktop window loads right after ready; probes would compete with it
++          awaitServerReady:
++            config.mode === "desktop"
++              ? events.awaitReady.pipe(Effect.andThen(Effect.sleep("3 seconds")))
++              : events.awaitReady,
++        }),
+       }),
+       ...Option.match(portDiscovery, {
+         onNone: () => ({}),
 diff --git a/apps/server/src/rustShell/helper.ts b/apps/server/src/rustShell/helper.ts
 new file mode 100644
 index 000000000..cdcaf35c8
@@ -5793,7 +5812,7 @@ index d0882a5dd..ba90ea450 100644
      <svg {...props} viewBox="15.5309 37 94.3941 56.96" xmlns="http://www.w3.org/2000/svg">
        <path
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 420614dae..d1638f7d2 100644
+index 420614dae..da8fc6fd2 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -373,6 +373,11 @@ import {
@@ -5808,7 +5827,7 @@ index 420614dae..d1638f7d2 100644
  import { useComposerProviderModel } from "./useComposerProviderModel";
  import { useComposerImageGroups } from "./useComposerImageGroups";
  import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
-@@ -2629,6 +2634,46 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2629,6 +2634,47 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
          }
          return;
        }
@@ -5837,7 +5856,7 @@ index 420614dae..d1638f7d2 100644
 +      if (
 +        item.command === "taiko" ||
 +        item.command === "chunithm" ||
-+        item.command === "lilyfall" ||
++        item.command === "mod" ||
 +        item.command === "doom" ||
 +        item.command === "bad-apple"
 +      ) {
@@ -5848,6 +5867,7 @@ index 420614dae..d1638f7d2 100644
 +        if (applied) {
 +          setComposerHighlightedItemId(null);
 +          if (item.command === "bad-apple") openFilm();
++          else if (item.command === "mod") openTaiko(routeThreadRef, `mod:${item.modId!}`);
 +          else openTaiko(routeThreadRef, item.command);
 +        }
 +        return;
@@ -5876,15 +5896,17 @@ index 80eb2b4a9..956fb0180 100644
              <SharedTooltipTrigger
                render={<Badge variant="info" size="sm" />}
 diff --git a/apps/web/src/components/chat/ComposerCommandMenu.tsx b/apps/web/src/components/chat/ComposerCommandMenu.tsx
-index 33450bf24..5b737a7ad 100644
+index 33450bf24..242b5adcc 100644
 --- a/apps/web/src/components/chat/ComposerCommandMenu.tsx
 +++ b/apps/web/src/components/chat/ComposerCommandMenu.tsx
-@@ -54,6 +54,8 @@ export type ComposerCommandItem =
+@@ -54,6 +54,10 @@ export type ComposerCommandItem =
        id: string;
        type: "slash-command";
        command: ComposerSlashCommand;
 +      /** The wallpaper that `look` shows or hides. */
 +      lookId?: string;
++      /** The mod that `mod` opens. */
++      modId?: string;
        label: string;
        description: string;
      }
@@ -6141,26 +6163,26 @@ index 8c1619165..c546f91f4 100644
  
  function findDropTarget(point: { x: number; y: number }): HTMLElement | null {
 diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
-index 49ae364a7..3e664b324 100644
+index 49ae364a7..f45999a49 100644
 --- a/apps/web/src/components/chat/useComposerMenuItems.ts
 +++ b/apps/web/src/components/chat/useComposerMenuItems.ts
-@@ -62,6 +62,8 @@ import {
+@@ -62,6 +62,9 @@ import {
  import { threadOpens } from "~/state/threadOpens";
  import { formatTaskReference, matchTasks } from "../../tasks/taskReference";
  import { useTasksStore } from "../../tasks/tasksStore";
++import { isOn, useMods } from "../../mods/store";
 +import { useTaikoStore } from "../../taiko/store";
 +import { useWallpaper } from "../../wallpaper/looks";
  
  const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
  const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
-@@ -70,6 +72,14 @@ const MODEL_COMMAND_DESCRIPTION = msg("Switch response model for this thread");
+@@ -70,6 +73,13 @@ const MODEL_COMMAND_DESCRIPTION = msg("Switch response model for this thread");
  const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
  const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
  const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 +const KOI_COMMAND_DESCRIPTION = msg("Let one more koi swim in the background");
 +const TAIKO_COMMAND_DESCRIPTION = msg("Play a drum game in the chat window");
 +const CHUNITHM_COMMAND_DESCRIPTION = msg("Play a lane game in the chat window");
-+const LILYFALL_COMMAND_DESCRIPTION = msg("Play falling lily pads in the chat window");
 +const DOOM_COMMAND_DESCRIPTION = msg("Play the original Doom in the chat window");
 +const SPOTIFY_COMMAND_DESCRIPTION = msg("Show or hide a player for Spotify");
 +const BAD_APPLE_COMMAND_DESCRIPTION = msg("Play Bad Apple!! as text in the chat window");
@@ -6168,7 +6190,7 @@ index 49ae364a7..3e664b324 100644
  const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
  const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
    [];
-@@ -126,9 +136,11 @@ export function useComposerMenuItems({
+@@ -126,9 +136,13 @@ export function useComposerMenuItems({
    };
  }) {
    const gt = useGT();
@@ -6177,10 +6199,12 @@ index 49ae364a7..3e664b324 100644
    // Thread mentions rank by recency as of when the composer mounted.
    const [now] = useState(() => Date.now());
 +  const extrasEnabled = useTaikoStore((state) => state.enabled);
++  const mods = useMods((state) => state.mods);
++  const modChoices = useMods((state) => state.choices);
    const composerTriggerKind = composerTrigger?.kind ?? null;
    const pathTriggerQuery = composerTrigger?.kind === "path" ? composerTrigger.query : "";
    const pullRequestTriggerQuery =
-@@ -333,6 +345,80 @@ export function useComposerMenuItems({
+@@ -333,6 +347,87 @@ export function useComposerMenuItems({
                },
              ] as const)
            : []),
@@ -6206,13 +6230,6 @@ index 49ae364a7..3e664b324 100644
 +                command: "chunithm",
 +                label: "/chunithm",
 +                description: messages(CHUNITHM_COMMAND_DESCRIPTION),
-+              },
-+              {
-+                id: "slash:lilyfall",
-+                type: "slash-command",
-+                command: "lilyfall",
-+                label: "/lilyfall",
-+                description: messages(LILYFALL_COMMAND_DESCRIPTION),
 +              },
 +              {
 +                id: "slash:doom",
@@ -6244,6 +6261,20 @@ index 49ae364a7..3e664b324 100644
 +              },
 +            ] as const)
 +          : []),
++        ...mods.flatMap((mod) =>
++          isOn(mod, modChoices)
++            ? [
++                {
++                  id: `slash:mod:${mod.id}`,
++                  type: "slash-command" as const,
++                  command: "mod" as const,
++                  modId: mod.id,
++                  label: `/${mod.command}`,
++                  description: mod.description || mod.name,
++                },
++              ]
++            : [],
++        ),
 +        ...looks.flatMap(({ id, name, command }) =>
 +          command === undefined
 +            ? []
@@ -7197,7 +7228,7 @@ index 64a81e20a..e11b84ed6 100644
    { days: 1, label: msg("Past 24h"), command: "usage.period.day" },
    { days: 7, label: msg("7 days"), command: "usage.period.week" },
 diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
-index 5c9d5f61a..248782006 100644
+index 5c9d5f61a..0aa5a0fa4 100644
 --- a/apps/web/src/composer-logic.ts
 +++ b/apps/web/src/composer-logic.ts
 @@ -43,7 +43,21 @@ export function detectComposerTrigger(
@@ -7215,7 +7246,7 @@ index 5c9d5f61a..248782006 100644
 +  | "look"
 +  | "taiko"
 +  | "chunithm"
-+  | "lilyfall"
++  | "mod"
 +  | "doom"
 +  | "spotify"
 +  | "bad-apple"
@@ -16194,74 +16225,164 @@ index 000000000..938450c6e
 +        : whole,
 +  );
 +}
-diff --git a/apps/web/src/lilyfall/LilyfallStage.tsx b/apps/web/src/lilyfall/LilyfallStage.tsx
+diff --git a/apps/web/src/mods/ModSettings.tsx b/apps/web/src/mods/ModSettings.tsx
 new file mode 100644
-index 000000000..8fd326a33
+index 000000000..5fd97ba37
 --- /dev/null
-+++ b/apps/web/src/lilyfall/LilyfallStage.tsx
-@@ -0,0 +1,343 @@
++++ b/apps/web/src/mods/ModSettings.tsx
+@@ -0,0 +1,85 @@
++import { T, useGT } from "gt-react";
++import { useState } from "react";
++
++import { Button } from "../components/ui/button";
++import { Switch } from "../components/ui/switch";
++import { useFolders } from "../wallpaper/folderWallpapers";
++import type { Permission } from "./format";
++import { isOn, openModsFolder, scanMods, setModOn, useMods } from "./store";
++
++/** Every mod with its switch, and the folder where new ones go. */
++export function ModSettings() {
++  const gt = useGT();
++  const { mods, broken, choices } = useMods();
++  const hasFolder = useFolders((state) => state.target !== null);
++  const [problem, setProblem] = useState<string | null>(null);
++  const run = (work: () => Promise<void>) =>
++    void work().then(
++      () => setProblem(null),
++      (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
++    );
++  const wants: Record<Permission, string> = {
++    replies: gt`can hold back new replies while it is open`,
++    chat: gt`reads the chat it is opened in`,
++  };
++  return (
++    <div className="flex flex-col gap-2 text-sm">
++      <div className="flex items-center gap-2">
++        <span className="flex-1">
++          <T>Mods</T>
++        </span>
++        <Button size="xs" variant="ghost" onClick={() => run(scanMods)}>
++          <T>Refresh</T>
++        </Button>
++        {hasFolder && (
++          <Button size="xs" variant="outline" onClick={() => run(openModsFolder)}>
++            <T>Open mods folder</T>
++          </Button>
++        )}
++      </div>
++      {problem !== null && (
++        <p role="alert" className="text-xs text-destructive">
++          {problem}
++        </p>
++      )}
++      <ul className="flex flex-col gap-2">
++        {mods.map((mod) => (
++          <li key={mod.id} className="flex items-center gap-3">
++            <div className="min-w-0 flex-1">
++              <p className="truncate">
++                {mod.name} <span className="text-xs text-muted-foreground">/{mod.command}</span>
++              </p>
++              <p className="text-xs text-muted-foreground">
++                {[
++                  mod.description,
++                  mod.version,
++                  mod.folder === null ? gt`comes with the app` : gt`from your folder`,
++                  ...mod.permissions.map((permission) => wants[permission]),
++                ]
++                  .filter((part) => part !== "")
++                  .join(" · ")}
++              </p>
++            </div>
++            <Switch
++              aria-label={mod.name}
++              checked={isOn(mod, choices)}
++              onCheckedChange={(on) => setModOn(mod, on)}
++            />
++          </li>
++        ))}
++        {broken.map(({ folder, reason }) => (
++          <li key={folder}>
++            <p className="truncate">{folder}</p>
++            <p className="text-xs text-destructive">{reason}</p>
++          </li>
++        ))}
++      </ul>
++      <p className="text-xs text-muted-foreground">
++        <T>
++          A mod runs in a sealed frame: no network, no files, no accounts. One you add yourself
++          starts switched off.
++        </T>
++      </p>
++    </div>
++  );
++}
+diff --git a/apps/web/src/mods/ModStage.tsx b/apps/web/src/mods/ModStage.tsx
+new file mode 100644
+index 000000000..219e8d3ab
+--- /dev/null
++++ b/apps/web/src/mods/ModStage.tsx
+@@ -0,0 +1,307 @@
 +/**
-+ * /lilyfall: a falling-petal puzzle on a koi pond. It borrows the look and the place of the drum
-+ * game's stage; closing it stops the frame loop and the sound.
++ * The popup of a mod. The mod's script runs in a sandboxed frame without an origin, so it reaches
++ * the app only through the messages handled here.
 + */
 +import "../taiko/taiko.css";
 +
 +import type { ScopedThreadRef } from "@t3tools/contracts";
 +import { T, useGT } from "gt-react";
 +import { XIcon } from "lucide-react";
-+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
++import {
++  useEffect,
++  useEffectEvent,
++  useLayoutEffect,
++  useRef,
++  useState,
++  type CSSProperties,
++} from "react";
 +
 +import { Button } from "../components/ui/button";
 +import { useMediaQuery } from "../hooks/useMediaQuery";
-+import { useStableCallback } from "../hooks/useStableCallback";
 +import { useTheme } from "../hooks/useTheme";
-+import { observeResize } from "../lib/observeResize";
++import { gainOf, useSound } from "../sound/mixer";
 +import { VolumeControl } from "../sound/VolumeControl";
++import { readThreadMessages } from "./chat";
 +import { endEvil, evilEarn, startEvil } from "../taiko/evil";
 +import { Card, EvilToggle } from "../taiko/StageParts";
 +import { closeTaiko, setTaikoPlaying, useTaikoStore } from "../taiko/store";
 +import { TaikoStyleControl, TaikoWidthControl } from "../taiko/TaikoSettings";
 +import { useQuietPanels } from "../taiko/useQuietPanels";
 +import { GlassPane } from "../wallpaper/GlassPane";
-+import { Engine, type Labels, type Look } from "./engine";
-+import { LilySound } from "./sound";
++import { useWallpaper } from "../wallpaper/looks";
++import { pageOf } from "./frame/page";
++import { readSave, writeSave } from "./saves";
++import { readScript, type Mod } from "./store";
 +
-+const BEST_KEY = "t3code:lilyfall:v1";
 +const SHRINK_MS = 400;
++const PING_MS = 4000;
++/** Focus passes through the page on its way from the frame to a control. */
++const FOCUS_MS = 60;
++const MOST_POINTS = 100_000;
++const COLORS = [
++  "--background",
++  "--foreground",
++  "--popover",
++  "--popover-foreground",
++  "--primary",
++  "--primary-foreground",
++  "--muted-foreground",
++  "--border",
++  "--ring",
++];
 +
-+type Screen =
-+  | { readonly name: "start" }
-+  | { readonly name: "play" }
-+  | { readonly name: "paused" }
-+  | {
-+      readonly name: "over";
-+      readonly score: number;
-+      readonly best: number;
-+      readonly freed: number;
-+    };
++type Problem = "missing" | "error" | "stuck" | "left";
 +
-+function readBest(): number {
-+  try {
-+    const best = Number(window.localStorage.getItem(BEST_KEY));
-+    return Number.isFinite(best) ? best : 0;
-+  } catch {
-+    return 0;
-+  }
-+}
-+
-+function saveBest(best: number): void {
-+  try {
-+    window.localStorage.setItem(BEST_KEY, String(best));
-+  } catch {
-+    // The score still holds while the game is open.
-+  }
-+}
-+
-+export default function LilyfallStage({
++export default function ModStage({
++  mod,
 +  threadRef,
 +  away,
 +  onClosed,
 +}: {
++  mod: Mod;
 +  threadRef: ScopedThreadRef;
 +  away: boolean;
 +  onClosed: () => void;
@@ -16272,1929 +16393,873 @@ index 000000000..8fd326a33
 +  const style = useTaikoStore((state) => state.style);
 +  const wide = useTaikoStore((state) => state.wide);
 +  const evil = useTaikoStore((state) => state.evil);
-+  const [screen, setScreen] = useState<Screen>({ name: "start" });
++  const wallpaper = useWallpaper((state) => state.activeId);
++  const volume = useSound(gainOf);
++  const [page] = useState(() => pageOf(light));
++  const [run, setRun] = useState(0);
++  const [problem, setProblem] = useState<{ kind: Problem; text?: string } | null>(null);
++  const [playing, setPlaying] = useState(false);
++  const [sounding, setSounding] = useState(false);
 +  const root = useRef<HTMLElement>(null);
-+  const view = useRef<HTMLDivElement>(null);
-+  const canvas = useRef<HTMLCanvasElement>(null);
-+  const game = useRef<Engine | null>(null);
++  const frame = useRef<HTMLIFrameElement>(null);
++  const loads = useRef(0);
++  const answered = useRef(true);
 +  const closing = useRef(false);
-+  const holding = evil && !away;
-+  const name = gt({ context: "name of a falling-petal puzzle game" })`Lilyfall`;
++  const mayHold = mod.permissions.includes("replies");
++  const holding = mayHold && evil && !away && problem === null;
 +  useQuietPanels(threadRef, !away);
 +
-+  const labels: Labels = {
-+    score: gt`Score`,
-+    best: gt`Best`,
-+    level: gt`Level`,
-+    next: gt`Next`,
-+    koi: gt({ context: "meter that fills until the koi fish can be released" })`Koi`,
-+    ready: gt`Koi! (C)`,
-+    freed: gt({ context: "count of reply characters shown so far" })`Freed`,
-+    rate: gt`1 point = 1 character`,
-+  };
-+  const look = (): Look => ({
-+    style,
-+    light,
-+    reducedMotion,
-+    color: getComputedStyle(view.current!).color,
-+  });
-+
-+  const scored = useStableCallback((gained: number) => {
-+    if (holding) evilEarn(gained);
-+  });
-+  const over = useStableCallback((score: number, before: number) => {
-+    const best = Math.max(before, score);
-+    saveBest(best);
-+    setScreen({ name: "over", score, best, freed: game.current?.earned ?? 0 });
-+  });
-+
-+  const make = useEffectEvent(() => {
-+    const sound = new LilySound();
-+    const made = new Engine(canvas.current!, sound, { scored, over }, labels, look());
-+    made.setBest(readBest());
-+    return { made, sound };
-+  });
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the frame loop, the sound and the resize watch for as long as the stage is up
-+  useLayoutEffect(() => {
-+    const element = view.current!;
-+    const { made, sound } = make();
-+    game.current = made;
-+    const stop = observeResize(element, () =>
-+      made.resize(element.clientWidth, element.clientHeight, window.devicePixelRatio || 1),
++  const post = (z3: string, value?: unknown) =>
++    frame.current?.contentWindow?.postMessage({ z3, value }, "*");
++  const look = () => {
++    const computed = getComputedStyle(root.current!);
++    const colors = Object.fromEntries(
++      COLORS.map((name) => [name, computed.getPropertyValue(name).trim()]),
 +    );
-+    return () => {
-+      stop();
-+      made.destroy();
-+      sound.close();
-+      game.current = null;
-+    };
-+  }, []);
-+
-+  const applyLook = useEffectEvent(() => game.current?.setLook(look()));
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the canvas is drawn outside React and must hear of a new style, theme or motion setting
-+  useLayoutEffect(() => {
-+    applyLook();
-+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- read inside the effect event
-+  }, [style, light, reducedMotion]);
-+
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replies are held back while the game is open, and each point shows one character
-+  useEffect(() => {
-+    game.current?.setEvil(holding);
-+    if (!holding) return undefined;
-+    startEvil(true);
-+    return endEvil;
-+  }, [holding]);
-+
-+  const playing = screen.name === "play" && !away;
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the wallpaper, outside this tree, rests while a game runs
-+  useEffect(() => {
-+    // a paused game in another chat must not wake it
-+    if (!playing) return undefined;
-+    setTaikoPlaying(true);
-+    return () => setTaikoPlaying(false);
-+  }, [playing]);
-+
-+  const focus = () => root.current?.focus({ preventScroll: true });
-+  const start = () => {
-+    focus();
-+    game.current?.setBest(readBest());
-+    game.current?.start();
-+    setScreen({ name: "play" });
++    return { light, reducedMotion, style, holding, colors };
 +  };
-+  const pause = () => {
-+    if (screen.name !== "play") return;
-+    game.current?.pause();
-+    setScreen({ name: "paused" });
++  const stop = (kind: Problem, text?: string) => {
++    setPlaying(false);
++    setSounding(false);
++    setProblem({ kind, ...(text !== undefined && { text }) });
 +  };
-+  const resume = () => {
-+    focus();
-+    game.current?.run();
-+    setScreen({ name: "play" });
++  const again = () => {
++    loads.current = 0;
++    answered.current = true;
++    setProblem(null);
++    setRun((count) => count + 1);
 +  };
 +  const close = () => {
 +    if (closing.current) return;
 +    closing.current = true;
-+    game.current?.destroy();
++    post("pause");
 +    if (root.current) root.current.dataset.closing = "";
 +    const done = () => {
-+      closeTaiko(threadRef, "lilyfall");
++      closeTaiko(threadRef, `mod:${mod.id}`);
 +      onClosed();
 +    };
 +    if (reducedMotion) done();
 +    else window.setTimeout(done, SHRINK_MS);
 +  };
 +
-+  const visited = useEffectEvent((here: boolean) => {
-+    if (closing.current) return;
-+    if (here) focus();
-+    else pause();
++  const begin = useEffectEvent(async () => {
++    const page = frame.current;
++    const code = await readScript(mod);
++    if (code === null) {
++      stop("missing");
++      return;
++    }
++    if (page === null || frame.current !== page) return;
++    const chat = mod.permissions.includes("chat") ? readThreadMessages(threadRef) : [];
++    post("start", { code, chat, saved: readSave(mod.id), look: look(), volume });
++    if (!away) page.focus({ preventScroll: true });
 +  });
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the game pauses while another chat is on screen and takes the keys back after
-+  useLayoutEffect(() => {
-+    // oxlint-disable-next-line react/set-state-in-effect -- the engine, outside React, stops here and the card says so
-+    visited(!away);
-+  }, [away]);
 +
-+  const holdsFocus = (target: EventTarget | null) =>
-+    target instanceof Element &&
++  const holdsFocus = (target: Element | null) =>
++    target !== null &&
 +    (root.current?.contains(target) === true ||
 +      target.closest('[data-slot="popover-popup"]') !== null);
++  const pauseIfLeft = () => {
++    if (!document.hasFocus() || !holdsFocus(document.activeElement)) post("pause");
++  };
 +
-+  const onKey = useEffectEvent((event: KeyboardEvent) => {
-+    const engine = game.current;
-+    const active = root.current?.ownerDocument.activeElement;
-+    if (!engine || closing.current || !active || !root.current?.contains(active)) return;
-+    if (event.metaKey || event.ctrlKey || event.altKey) return;
-+    const { code, repeat } = event;
-+    // Escape elsewhere stops the running agent, so every key the game uses stops here
-+    const take = (act?: () => void) => {
-+      event.preventDefault();
-+      event.stopPropagation();
-+      if (!repeat) act?.();
-+    };
-+    const onButton = active.closest("button, input") !== null;
-+    const enter = code === "Enter" || code === "NumpadEnter";
-+    const pauseKey = code === "Escape" || code === "KeyP";
-+    if (screen.name === "play") {
-+      if (pauseKey) take(pause);
-+      else if (code === "ArrowLeft") take(() => engine.press(-1));
-+      else if (code === "ArrowRight") take(() => engine.press(1));
-+      else if (code === "ArrowDown") take(() => engine.setSoft(true));
-+      else if (code === "ArrowUp" || code === "KeyX") take(() => engine.turn(1));
-+      else if (code === "KeyZ") take(() => engine.turn(-1));
-+      else if (code === "Space") take(() => engine.drop());
-+      else if (code === "KeyC" || code === "ShiftLeft" || code === "ShiftRight") {
-+        take(() => engine.koi());
-+      }
-+      return;
++  const hear = useEffectEvent((event: MessageEvent) => {
++    if (event.source === null || event.source !== frame.current?.contentWindow) return;
++    const { z3, value } = event.data as { z3?: unknown; value?: unknown };
++    if (z3 === "hello") void begin();
++    else if (z3 === "pong") answered.current = true;
++    else if (z3 === "blur") window.setTimeout(pauseIfLeft, FOCUS_MS);
++    else if (z3 === "save") writeSave(mod.id, value);
++    else if (z3 === "playing") setPlaying(value === true);
++    else if (z3 === "sound") setSounding(true);
++    else if (z3 === "close") close();
++    else if (z3 === "error") stop("error", String(value).slice(0, 300));
++    else if (z3 === "earn" && holding && typeof value === "number" && value > 0) {
++      evilEarn(Math.min(MOST_POINTS, Math.floor(value)));
 +    }
-+    if (screen.name === "paused") {
-+      if (pauseKey) take(resume);
-+      else if (code === "KeyR") take(start);
-+      else if (enter && !onButton) take(resume);
-+      return;
-+    }
-+    if (code === "Escape") take(close);
-+    else if (enter && !onButton) take(start);
-+    // a hard drop still being pressed must not scroll or start anything
-+    else if (code === "Space" && !onButton) take();
 +  });
-+  const onKeyUp = useEffectEvent(({ code }: KeyboardEvent) => {
-+    if (code === "ArrowLeft") game.current?.release(-1);
-+    else if (code === "ArrowRight") game.current?.release(1);
-+    else if (code === "ArrowDown") game.current?.setSoft(false);
-+  });
-+  const onAway = useEffectEvent(() => pause());
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listeners: the keys while the stage has focus, and pausing when the window goes away
-+  useEffect(() => {
-+    const keydown = (event: KeyboardEvent) => onKey(event);
-+    const keyup = (event: KeyboardEvent) => onKeyUp(event);
-+    const blurred = () => onAway();
-+    const hidden = () => {
-+      if (document.hidden) onAway();
-+    };
-+    window.addEventListener("keydown", keydown, true);
-+    window.addEventListener("keyup", keyup, true);
-+    window.addEventListener("blur", blurred);
-+    document.addEventListener("visibilitychange", hidden);
-+    return () => {
-+      window.removeEventListener("keydown", keydown, true);
-+      window.removeEventListener("keyup", keyup, true);
-+      window.removeEventListener("blur", blurred);
-+      document.removeEventListener("visibilitychange", hidden);
-+    };
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the frame talks to the app by window messages
++  useLayoutEffect(() => {
++    const listener = (event: MessageEvent) => hear(event);
++    window.addEventListener("message", listener);
++    return () => window.removeEventListener("message", listener);
 +  }, []);
++
++  const dress = useEffectEvent(() => post("look", look()));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the frame draws outside this tree and must hear of a new look
++  useEffect(() => {
++    dress();
++    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- read inside the effect event
++  }, [light, reducedMotion, style, holding, wallpaper]);
++  const tune = useEffectEvent(() => post("volume", volume));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- same for the volume
++  useEffect(() => {
++    tune();
++    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- read inside the effect event
++  }, [volume]);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replies are held back while the mod is open, and each point shows one character
++  useEffect(() => {
++    if (!holding) return undefined;
++    startEvil(true);
++    return endEvil;
++  }, [holding]);
++
++  const busy = playing && !away;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the wallpaper, outside this tree, rests while a mod is busy
++  useEffect(() => {
++    if (!busy) return undefined;
++    setTaikoPlaying(true);
++    return () => setTaikoPlaying(false);
++  }, [busy]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sidebar shows the volume while anything has sound open
++  useEffect(() => {
++    if (!sounding) return undefined;
++    useSound.setState(({ open }) => ({ open: open + 1 }));
++    return () => useSound.setState(({ open }) => ({ open: open - 1 }));
++  }, [sounding]);
++
++  const visited = useEffectEvent((here: boolean) => {
++    if (closing.current) return;
++    if (here) frame.current?.focus({ preventScroll: true });
++    else post("pause");
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a mod pauses while another chat is on screen and takes the keys back after
++  useLayoutEffect(() => visited(!away), [away]);
++
++  const check = useEffectEvent(() => {
++    if (document.hidden) {
++      answered.current = true;
++      return;
++    }
++    if (!answered.current) {
++      stop("stuck");
++      return;
++    }
++    answered.current = false;
++    post("ping");
++  });
++  const watched = !away && problem === null;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a mod in an endless loop answers no message
++  useEffect(() => {
++    if (!watched) return undefined;
++    answered.current = true;
++    const timer = window.setInterval(() => check(), PING_MS);
++    return () => window.clearInterval(timer);
++  }, [watched]);
++
++  const problems: Record<Problem, string> = {
++    missing: gt`Its script cannot be read.`,
++    error: gt`It ran into an error.`,
++    stuck: gt`It does not answer any more. A stuck mod also stops the other open ones.`,
++    left: gt`It tried to open another page.`,
++  };
 +
 +  return (
 +    <section
 +      ref={root}
-+      tabIndex={-1}
 +      // keeps the app from sending typed keys to the message box
 +      role="application"
-+      aria-label={gt`Lilyfall puzzle game`}
++      aria-label={mod.name}
 +      data-taiko-stage
 +      data-wide={wide || undefined}
-+      onBlur={(event) => {
-+        if (!holdsFocus(event.relatedTarget)) pause();
++      style={mod.tall ? ({ "--taiko-height": "100%" } as CSSProperties) : undefined}
++      onBlur={() => window.setTimeout(pauseIfLeft, FOCUS_MS)}
++      onKeyDown={(event) => {
++        // [cheesecake] a game key pressed after using the bar goes to the mod
++        const { code, key, shiftKey, ctrlKey, metaKey, altKey, target } = event;
++        const isBarKey = key === "Tab" || key === "Enter" || key === " ";
++        if (problem !== null || ctrlKey || metaKey || altKey || isBarKey) return;
++        if (event.defaultPrevented || !root.current?.contains(target as Node)) return;
++        event.preventDefault();
++        event.stopPropagation();
++        frame.current?.focus({ preventScroll: true });
++        post("key", { code, key, shiftKey });
 +      }}
 +    >
 +      <div data-taiko-panel>
 +        <GlassPane part="box" />
 +        <div data-taiko-corner className="static! @container items-center justify-end p-1">
-+          <p className="me-auto min-w-0 truncate ps-2 font-semibold @max-[360px]:hidden">{name}</p>
-+          <EvilToggle />
-+          <TaikoStyleControl />
++          <p className="me-auto min-w-0 truncate ps-2 font-semibold @max-[360px]:hidden">
++            {mod.name}
++          </p>
++          {mayHold && <EvilToggle />}
++          {mod.styles && <TaikoStyleControl />}
 +          <span className="contents @max-[300px]:hidden">
 +            <TaikoWidthControl />
 +          </span>
 +          <VolumeControl />
-+          <Button size="icon-sm" variant="ghost" aria-label={gt`Close the game`} onClick={close}>
++          <Button
++            size="icon-sm"
++            variant="ghost"
++            aria-label={gt`Close ${{ name: mod.name }}`}
++            onClick={close}
++          >
 +            <XIcon aria-hidden />
 +          </Button>
 +        </div>
-+        <div data-taiko-view ref={view}>
-+          <canvas ref={canvas} aria-hidden />
-+          {screen.name === "start" ? (
-+            <Card title={name}>
-+              <p>
-+                <T>Fill a row to wash it away.</T>
-+                <br />
-+                <T>A flower takes its color patch with it.</T>
-+                <br />
-+                <T>Arrows, Space to drop, C for the koi.</T>
-+              </p>
-+              <Button size="sm" onClick={start}>
-+                <T>Start (Enter)</T>
++        <div data-taiko-view>
++          {problem === null ? (
++            <iframe
++              key={run}
++              ref={frame}
++              title={mod.name}
++              sandbox="allow-scripts"
++              allow="autoplay"
++              srcDoc={page}
++              className="absolute inset-0 size-full border-0 outline-none"
++              onLoad={() => {
++                loads.current += 1;
++                if (loads.current > 1) stop("left");
++              }}
++            />
++          ) : (
++            <Card title={gt`${{ name: mod.name }} stopped`}>
++              <p>{problems[problem.kind]}</p>
++              {problem.text !== undefined && (
++                <p className="max-w-full wrap-anywhere text-muted-foreground">{problem.text}</p>
++              )}
++              <Button size="sm" onClick={again}>
++                <T>Start again</T>
 +              </Button>
 +            </Card>
-+          ) : screen.name === "paused" ? (
-+            <Card title={gt`Paused`}>
-+              <Button size="sm" className="w-full" onClick={resume}>
-+                <T>Resume (Esc)</T>
-+              </Button>
-+              <Button size="sm" className="w-full" variant="outline" onClick={start}>
-+                <T>Restart (R)</T>
-+              </Button>
-+              <Button size="sm" className="w-full" variant="ghost" onClick={close}>
-+                <T>Leave</T>
-+              </Button>
-+            </Card>
-+          ) : screen.name === "over" ? (
-+            <Card title={gt`The pond is full`}>
-+              <p role="status" className="text-2xl font-semibold tabular-nums">
-+                {screen.score}
-+              </p>
-+              <p className="text-muted-foreground">
-+                {gt`Best: ${{ best: screen.best }}`}
-+                {holding ? (
-+                  <>
-+                    <br />
-+                    {gt`Characters freed: ${{ count: screen.freed }}`}
-+                  </>
-+                ) : null}
-+              </p>
-+              <Button size="sm" onClick={start}>
-+                <T>Play again</T>
-+              </Button>
-+            </Card>
-+          ) : null}
++          )}
 +        </div>
 +      </div>
 +    </section>
 +  );
 +}
-diff --git a/apps/web/src/lilyfall/art.ts b/apps/web/src/lilyfall/art.ts
+diff --git a/apps/web/src/mods/chat.ts b/apps/web/src/mods/chat.ts
 new file mode 100644
-index 000000000..8bb1b1fbc
+index 000000000..2d6c322fd
 --- /dev/null
-+++ b/apps/web/src/lilyfall/art.ts
-@@ -0,0 +1,242 @@
-+/** The pictures of Lilyfall: lily pads and petals, the pond they fall into and the koi. */
-+import { asciiSprite, blank, dot, type Cell } from "../taiko/ascii";
-+import type { TaikoStyle } from "../taiko/store";
++++ b/apps/web/src/mods/chat.ts
+@@ -0,0 +1,19 @@
++import type { ScopedThreadRef } from "@t3tools/contracts";
 +
-+export interface Tone {
-+  readonly fill: string;
-+  readonly shade: string;
-+  readonly glint: string;
++import { appAtomRegistry } from "../rpc/atomRegistry";
++import { environmentThreadDetails } from "../state/threads";
++
++const MOST_MESSAGES = 60;
++const MOST_CHARACTERS = 2000;
++
++/** The plain text of a chat's latest messages, for a mod that may read it. */
++export function readThreadMessages(threadRef: ScopedThreadRef) {
++  const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef));
++  return (thread?.projection.messages ?? [])
++    .flatMap(({ role, text }) =>
++      (role === "user" || role === "assistant") && text.trim() !== ""
++        ? [{ role, text: text.slice(0, MOST_CHARACTERS) }]
++        : [],
++    )
++    .slice(-MOST_MESSAGES);
 +}
-+
-+/** Coral, amber, jade, sky, iris and rose. */
-+export const TONES: readonly Tone[] = [
-+  { fill: "#f4704f", shade: "#b83a28", glint: "#ffc2a8" },
-+  { fill: "#f2ad24", shade: "#a96a00", glint: "#ffe39a" },
-+  { fill: "#38b879", shade: "#14744a", glint: "#b4f0cd" },
-+  { fill: "#32a8cc", shade: "#0f6788", glint: "#b0e9f8" },
-+  { fill: "#8f76e8", shade: "#533bb0", glint: "#d6ccff" },
-+  { fill: "#e5599f", shade: "#a11d66", glint: "#ffc0de" },
-+];
-+
-+type Paint = CanvasRenderingContext2D;
-+const TAU = Math.PI * 2;
-+
-+function oval(c: Paint, x: number, y: number, rx: number, ry: number, angle: number, fill: string) {
-+  c.fillStyle = fill;
-+  c.beginPath();
-+  c.ellipse(x, y, rx, ry, angle, 0, TAU);
-+  c.fill();
-+}
-+
-+/** The body of a cell in a 100 × 100 box, each color with a mark of its own. */
-+function pad(c: Paint, color: number): void {
-+  const { fill, shade, glint } = TONES[color]!;
-+  const body = c.createRadialGradient(36, 32, 4, 50, 50, 70);
-+  body.addColorStop(0, glint);
-+  body.addColorStop(0.4, fill);
-+  body.addColorStop(1, shade);
-+  c.fillStyle = body;
-+  c.beginPath();
-+  c.roundRect(4, 4, 92, 92, 34);
-+  c.fill();
-+  c.strokeStyle = glint;
-+  c.fillStyle = shade;
-+  c.lineWidth = 7;
-+  c.lineCap = "round";
-+  c.beginPath();
-+  if (color === 0) {
-+    // lily pad: a notch and veins
-+    c.moveTo(50, 50);
-+    c.lineTo(76, 2);
-+    c.lineTo(100, 26);
-+    c.closePath();
-+    c.fill();
-+    c.beginPath();
-+    for (const angle of [1.1, 2.4, 3.7]) {
-+      c.moveTo(50, 52);
-+      c.lineTo(50 + Math.cos(angle) * 30, 52 + Math.sin(angle) * 30);
-+    }
-+    c.stroke();
-+  } else if (color === 1) {
-+    // ripple rings
-+    c.arc(50, 50, 27, 0, TAU);
-+    c.stroke();
-+    dot(c, 50, 50, 8);
-+  } else if (color === 2) {
-+    // leaf with a midrib
-+    c.moveTo(24, 76);
-+    c.lineTo(74, 26);
-+    c.moveTo(42, 58);
-+    c.lineTo(42, 34);
-+    c.moveTo(56, 44);
-+    c.lineTo(78, 46);
-+    c.stroke();
-+  } else if (color === 3) {
-+    // two waves
-+    for (const y of [40, 64]) {
-+      c.moveTo(20, y);
-+      c.bezierCurveTo(36, y - 18, 46, y + 14, 56, y);
-+      c.bezierCurveTo(64, y - 10, 72, y - 10, 80, y - 2);
-+    }
-+    c.stroke();
-+  } else if (color === 4) {
-+    // three petals
-+    for (const angle of [-Math.PI / 2, Math.PI / 6, (Math.PI * 5) / 6]) {
-+      oval(c, 50 + Math.cos(angle) * 18, 52 + Math.sin(angle) * 18, 20, 10, angle, glint);
-+    }
-+  } else {
-+    // four seeds
-+    c.fillStyle = glint;
-+    for (const [x, y] of [
-+      [34, 34],
-+      [66, 34],
-+      [34, 66],
-+      [66, 66],
-+    ] as const)
-+      dot(c, x, y, 9);
-+  }
-+}
-+
-+function flower(c: Paint): void {
-+  for (let i = 0; i < 5; i += 1) {
-+    const angle = -Math.PI / 2 + (i * TAU) / 5;
-+    const x = 50 + Math.cos(angle) * 24;
-+    const y = 52 + Math.sin(angle) * 24;
-+    oval(c, x, y, 25, 18, angle, "#5a2244");
-+    oval(c, x, y, 21, 14, angle, "#fff6f8");
-+  }
-+  c.fillStyle = "#8a4b00";
-+  dot(c, 50, 52, 16);
-+  c.fillStyle = "#ffd42a";
-+  dot(c, 50, 52, 12);
-+}
-+
-+/** Lifts the dim ground between the dots toward a color, so dot art does not read muddy. */
-+function tint(c: Paint, color: string, width: number, height: number, alpha: number): void {
-+  c.save();
-+  c.globalCompositeOperation = "source-atop";
-+  c.globalAlpha = alpha;
-+  c.fillStyle = color;
-+  c.fillRect(0, 0, width, height);
-+  c.restore();
-+}
-+
-+export function lilySprite(
-+  size: number,
-+  color: number,
-+  bloom: boolean,
-+  style: TaikoStyle,
-+  light: boolean,
-+): HTMLCanvasElement {
-+  if (style === "blocks") {
-+    const canvas = blank(size, size);
-+    const c = canvas.getContext("2d")!;
-+    c.scale(size / 100, size / 100);
-+    pad(c, color);
-+    if (bloom) flower(c);
-+    return canvas;
-+  }
-+  const pitch = Math.max(3, Math.round(size / 9));
-+  const cell: Cell = { w: pitch, h: pitch * 2 };
-+  const dots = asciiSprite(size, size, cell, 100, 100, (c) => pad(c, color), { light });
-+  const canvas = blank(size, size);
-+  const c = canvas.getContext("2d")!;
-+  c.drawImage(dots, 0, 0, size, size);
-+  tint(c, TONES[color]!.fill, size, size, 0.3);
-+  if (!bloom) return canvas;
-+  // [cheesecake] a ring of round dots stays a flower at any size, a sampled one turns to mush
-+  c.scale(size / 100, size / 100);
-+  c.fillStyle = "#4a1838";
-+  dot(c, 50, 50, 42);
-+  for (let i = 0; i < 5; i += 1) {
-+    const angle = -Math.PI / 2 + (i * TAU) / 5;
-+    c.fillStyle = "#fff6f8";
-+    dot(c, 50 + Math.cos(angle) * 27, 50 + Math.sin(angle) * 27, 14.5);
-+  }
-+  c.fillStyle = "#ffcc1f";
-+  dot(c, 50, 50, 14);
-+  return canvas;
-+}
-+
-+/** The still water of the well: depth, faint ripples and a few specks. */
-+export function pondSprite(cell: number, columns: number, rows: number, light: boolean) {
-+  const width = cell * columns;
-+  const height = cell * rows;
-+  const canvas = blank(width, height);
-+  const c = canvas.getContext("2d")!;
-+  const water = c.createLinearGradient(0, 0, 0, height);
-+  water.addColorStop(0, light ? "#e4f6f3" : "#0d2c36");
-+  water.addColorStop(1, light ? "#bfe1e8" : "#0b1830");
-+  c.fillStyle = water;
-+  c.fillRect(0, 0, width, height);
-+  c.strokeStyle = light ? "rgb(20 110 130 / 0.16)" : "rgb(140 220 230 / 0.11)";
-+  c.lineWidth = Math.max(1, cell * 0.07);
-+  // [cheesecake] fixed spots, so a resize does not shuffle the pond
-+  for (const [x, y, r] of [
-+    [0.22, 0.14, 1.5],
-+    [0.78, 0.33, 2.2],
-+    [0.3, 0.57, 2.6],
-+    [0.72, 0.78, 1.7],
-+    [0.14, 0.9, 1.3],
-+  ] as const) {
-+    for (let ring = 1; ring <= 3; ring += 1) {
-+      c.beginPath();
-+      c.ellipse(x * width, y * height, r * cell * ring * 0.55, r * cell * ring * 0.24, 0, 0, TAU);
-+      c.stroke();
-+    }
-+  }
-+  c.fillStyle = light ? "rgb(20 110 130 / 0.22)" : "rgb(160 225 235 / 0.2)";
-+  for (let y = 1; y < rows; y += 1) {
-+    for (let x = 1; x < columns; x += 1) {
-+      dot(c, x * cell, y * cell, Math.max(0.7, cell * 0.04));
-+    }
-+  }
-+  return canvas;
-+}
-+
-+function fish(c: Paint, tail: number): void {
-+  c.fillStyle = "#ff7a3d";
-+  c.beginPath();
-+  c.moveTo(42, 50);
-+  c.quadraticCurveTo(14, 40, 4, 16 + tail);
-+  c.quadraticCurveTo(22, 50 + tail, 4, 84 + tail);
-+  c.quadraticCurveTo(14, 60, 42, 50);
-+  c.fill();
-+  oval(c, 80, 24, 17, 8, -0.7, "#ff7a3d");
-+  oval(c, 80, 76, 17, 8, 0.7, "#ff7a3d");
-+  oval(c, 96, 50, 68, 29, 0, "#c2461c");
-+  oval(c, 96, 50, 64, 25, 0, "#fff3e6");
-+  oval(c, 122, 45, 21, 17, 0.3, "#ff5a2a");
-+  oval(c, 82, 56, 20, 18, -0.4, "#ff5a2a");
-+  oval(c, 56, 45, 14, 13, 0, "#2b2b3a");
-+  c.fillStyle = "#14141f";
-+  dot(c, 144, 42, 5);
-+  dot(c, 144, 60, 4);
-+}
-+
-+/** Head to the right. Two of these make the tail swim. */
-+export function koiSprite(
-+  height: number,
-+  tail: number,
-+  style: TaikoStyle,
-+  light: boolean,
-+): HTMLCanvasElement {
-+  const width = Math.round(height * 1.66);
-+  if (style === "blocks") {
-+    const canvas = blank(width, height);
-+    const c = canvas.getContext("2d")!;
-+    c.scale(width / 166, height / 100);
-+    fish(c, tail);
-+    return canvas;
-+  }
-+  const pitch = Math.max(3, Math.round(height / 17));
-+  const cell = { w: pitch, h: pitch * 2 };
-+  const art = asciiSprite(width, height, cell, 166, 100, (c) => fish(c, tail), { light });
-+  // [cheesecake] the white belly goes grey between the dots, so the plain fish shows through them
-+  const c = art.getContext("2d")!;
-+  c.globalCompositeOperation = "source-atop";
-+  c.globalAlpha = 0.6;
-+  c.scale(art.width / 166, art.height / 100);
-+  fish(c, tail);
-+  return art;
-+}
-diff --git a/apps/web/src/lilyfall/engine.ts b/apps/web/src/lilyfall/engine.ts
+diff --git a/apps/web/src/mods/format.test.ts b/apps/web/src/mods/format.test.ts
 new file mode 100644
-index 000000000..0323119d2
+index 000000000..ec6a03dbe
 --- /dev/null
-+++ b/apps/web/src/lilyfall/engine.ts
-@@ -0,0 +1,759 @@
-+/**
-+ * Runs a game of Lilyfall on one canvas: gravity, held keys and the washing animations. The frame
-+ * loop only goes while something can move.
-+ */
-+import { dot, MONO, textSprite } from "../taiko/ascii";
-+import type { TaikoStyle } from "../taiko/store";
-+import { koiSprite, lilySprite, pondSprite, TONES } from "./art";
-+import {
-+  COLUMNS,
-+  createGame,
-+  fall,
-+  fallMs,
-+  ghostY,
-+  hardDrop,
-+  KOI_FULL,
-+  lock,
-+  move,
-+  releaseKoi,
-+  rotate,
-+  ROWS,
-+  spotsOf,
-+  type Board,
-+  type Fall,
-+  type Game,
-+  type LilyEvent,
-+  type Piece,
-+  type Placed,
-+  type Turn,
-+} from "./logic";
-+import type { LilySound } from "./sound";
-+
-+export interface Labels {
-+  readonly score: string;
-+  readonly best: string;
-+  readonly level: string;
-+  readonly next: string;
-+  readonly koi: string;
-+  readonly ready: string;
-+  readonly freed: string;
-+  readonly rate: string;
-+}
-+
-+export interface Look {
-+  readonly style: TaikoStyle;
-+  readonly light: boolean;
-+  readonly reducedMotion: boolean;
-+  /** The panel's text color. */
-+  readonly color: string;
-+}
-+
-+export interface Hooks {
-+  /** The score rose by this much. */
-+  readonly scored: (gained: number) => void;
-+  readonly over: (score: number, best: number) => void;
-+}
-+
-+const FRAME_MS = 1000 / 60;
-+const REPEAT_WAIT_MS = 150;
-+const REPEAT_MS = 40;
-+const SOFT_MS = 45;
-+const LOCK_MS = 450;
-+const LOCK_RESETS = 12;
-+const BURST_MS = 190;
-+const SINK_MS = 190;
-+const KOI_MS = 1000;
-+const MOST_PARTICLES = 240;
-+const GLYPHS = ["✿", "❀", "*", "o", "•", "~"];
-+const PAD = 6;
-+const GAP = 10;
-+
-+/** One stretch of animation: the board it shows, and what is special about it. */
-+type Phase =
-+  | { readonly kind: "burst"; readonly board: Board; readonly rows: readonly number[] }
-+  | { readonly kind: "sink"; readonly board: Board; readonly falls: readonly Fall[] }
-+  | { readonly kind: "koi"; readonly board: Board; readonly eaten: readonly Placed[] };
-+
-+interface Step {
-+  readonly phase: Phase;
-+  readonly ms: number;
-+  /** Once, as it starts. */
-+  readonly start?: () => void;
-+}
-+
-+interface Particle {
-+  x: number;
-+  y: number;
-+  vx: number;
-+  vy: number;
-+  age: number;
-+  readonly life: number;
-+  readonly sway: number;
-+  readonly image: HTMLCanvasElement;
-+}
-+
-+interface Popup {
-+  age: number;
-+  readonly x: number;
-+  readonly y: number;
-+  readonly image: HTMLCanvasElement;
-+}
-+
-+/** Everything in device pixels. */
-+interface Layout {
-+  readonly dpr: number;
-+  readonly width: number;
-+  readonly height: number;
-+  readonly cell: number;
-+  readonly wellX: number;
-+  readonly wellY: number;
-+  readonly hudX: number;
-+  readonly hudW: number;
-+}
-+
-+const without = (board: Board, cells: readonly Placed[]): Board => {
-+  const next = [...board];
-+  for (const { x, y } of cells) next[y * COLUMNS + x] = null;
-+  return next;
-+};
-+
-+export class Engine {
-+  private readonly context: CanvasRenderingContext2D;
-+  private game: Game;
-+  private best = 0;
-+  private running = false;
-+  private started = false;
-+  private evil = false;
-+  private freed = 0;
-+  private layout: Layout | null = null;
-+  private pond: HTMLCanvasElement | null = null;
-+  private readonly sprites = new Map<string, HTMLCanvasElement>();
-+  private readonly glyphs = new Map<string, HTMLCanvasElement>();
-+  private koiFrames: readonly HTMLCanvasElement[] = [];
-+  private frame = 0;
-+  private last = 0;
-+  private dirty = true;
-+  private gravity = 0;
-+  private locking = 0;
-+  private resets = 0;
-+  private held = 0;
-+  private heldFor = 0;
-+  private soft = false;
-+  private steps: Step[] = [];
-+  private stepAge = 0;
-+  private particles: Particle[] = [];
-+  private popups: Popup[] = [];
-+  private pulse = 0;
-+
-+  constructor(
-+    private readonly canvas: HTMLCanvasElement,
-+    private readonly sound: LilySound,
-+    private readonly hooks: Hooks,
-+    private readonly labels: Labels,
-+    private look: Look,
-+    private readonly random: () => number = Math.random,
-+  ) {
-+    this.context = canvas.getContext("2d")!;
-+    this.game = createGame(random);
-+  }
-+
-+  setLook(look: Look): void {
-+    this.look = look;
-+    this.build();
-+    this.redraw();
-+  }
-+
-+  setBest(best: number): void {
-+    this.best = best;
-+    this.redraw();
-+  }
-+
-+  setEvil(evil: boolean): void {
-+    this.evil = evil;
-+    this.redraw();
-+  }
-+
-+  /** How many characters this run has paid for. */
-+  get earned(): number {
-+    return this.freed;
-+  }
-+
-+  resize(width: number, height: number, dpr: number): void {
-+    if (width < 40 || height < 40) return;
-+    const compact = width < 440;
-+    const hud = compact ? 76 : 0;
-+    const rough = Math.floor((height - PAD * 2) / ROWS);
-+    const hudW = compact ? hud : Math.round(Math.min(200, Math.max(120, rough * 6)));
-+    const css = Math.min(rough, Math.floor((width - PAD * 2 - GAP - hudW) / COLUMNS));
-+    const cell = Math.max(4, Math.floor(css * dpr));
-+    const w = Math.round(width * dpr);
-+    const h = Math.round(height * dpr);
-+    const total = cell * COLUMNS + Math.round((GAP + hudW) * dpr);
-+    const wellX = Math.round((w - total) / 2);
-+    this.layout = {
-+      dpr,
-+      width: w,
-+      height: h,
-+      cell,
-+      wellX,
-+      wellY: Math.round((h - cell * ROWS) / 2),
-+      hudX: wellX + cell * COLUMNS + Math.round(GAP * dpr),
-+      hudW: Math.round(hudW * dpr),
-+    };
-+    this.canvas.width = w;
-+    this.canvas.height = h;
-+    this.canvas.style.width = `${width}px`;
-+    this.canvas.style.height = `${height}px`;
-+    this.particles = [];
-+    this.popups = [];
-+    this.build();
-+    this.redraw();
-+  }
-+
-+  start(): void {
-+    this.started = true;
-+    this.game = createGame(this.random);
-+    this.freed = 0;
-+    this.steps = [];
-+    this.particles = [];
-+    this.popups = [];
-+    this.gravity = this.locking = this.resets = this.held = 0;
-+    this.soft = false;
-+    this.run();
-+  }
-+
-+  run(): void {
-+    this.running = true;
-+    this.redraw();
-+  }
-+
-+  pause(): void {
-+    this.running = false;
-+    this.held = 0;
-+    this.soft = false;
-+    this.stopLoop();
-+    this.sound.rest();
-+    this.draw();
-+  }
-+
-+  destroy(): void {
-+    this.running = false;
-+    this.steps = [];
-+    this.particles = [];
-+    this.popups = [];
-+    this.stopLoop();
-+  }
-+
-+  private get playable(): boolean {
-+    return this.running && !this.game.over && this.steps.length === 0;
-+  }
-+
-+  /** The game is lost and its last wash is done, so only petals still move. */
-+  private get ending(): boolean {
-+    return this.game.over && this.steps.length === 0;
-+  }
-+
-+  /** Left is -1. Repeats while held. */
-+  press(dx: -1 | 1): void {
-+    if (!this.running) return;
-+    this.held = dx;
-+    this.heldFor = -REPEAT_WAIT_MS;
-+    this.shift(dx);
-+  }
-+
-+  release(dx: -1 | 1): void {
-+    if (this.held === dx) this.held = 0;
-+  }
-+
-+  setSoft(soft: boolean): void {
-+    if (soft && !this.soft) this.gravity = Infinity;
-+    this.soft = soft && this.running;
-+  }
-+
-+  turn(way: 1 | -1): void {
-+    if (!this.playable) return;
-+    if (this.apply(rotate(this.game, way))) this.sound.turn();
-+  }
-+
-+  drop(): void {
-+    if (this.playable) this.settle(hardDrop(this.game, this.random));
-+  }
-+
-+  koi(): void {
-+    if (!this.playable) return;
-+    const turn = releaseKoi(this.game);
-+    if (turn) this.settle(turn);
-+  }
-+
-+  private shift(dx: number): void {
-+    if (this.playable) this.apply(move(this.game, dx));
-+  }
-+
-+  private apply(moved: Game | null): boolean {
-+    if (!moved) return false;
-+    this.game = moved;
-+    if (this.resets < LOCK_RESETS && this.locking > 0) {
-+      this.locking = 0;
-+      this.resets += 1;
-+    }
-+    this.redraw();
-+    return true;
-+  }
-+
-+  private settle({ game, events }: Turn): void {
-+    const before = this.game.score;
-+    let board = this.game.board;
-+    this.game = game;
-+    this.gravity = this.locking = this.resets = 0;
-+    const quick = this.look.reducedMotion;
-+    for (const event of events) board = this.show(event, board, quick);
-+    const gained = game.score - before;
-+    if (gained > 0) {
-+      if (this.evil) this.freed += gained;
-+      this.hooks.scored(gained);
-+    }
-+    this.redraw();
-+    if (this.steps.length === 0) this.finish();
-+    else this.steps[0]!.start?.();
-+  }
-+
-+  /** Queues what an event looks and sounds like, and gives the board after it. */
-+  private show(event: LilyEvent, board: Board, quick: boolean): Board {
-+    switch (event.type) {
-+      case "placed":
-+        this.sound.place();
-+        return event.board;
-+      case "washed": {
-+        const bare = without(board, event.cells);
-+        const { chain, points, cells } = event;
-+        this.steps.push({
-+          phase: { kind: "burst", board: bare, rows: event.rows },
-+          ms: quick ? 90 : BURST_MS,
-+          start: () => {
-+            this.sound.wash(chain, 0.05);
-+            this.burst(cells);
-+            this.popup(chain > 1 ? `+${points}  x${chain}` : `+${points}`, event.rows[0]!, chain);
-+          },
-+        });
-+        this.steps.push({
-+          phase: { kind: "sink", board: event.board, falls: event.falls },
-+          ms: quick ? 60 : SINK_MS,
-+        });
-+        return event.board;
-+      }
-+      case "koi":
-+        this.steps.push({
-+          phase: { kind: "koi", board, eaten: event.cells },
-+          ms: quick ? 120 : KOI_MS,
-+          start: () => {
-+            this.sound.koi();
-+            this.popup(`+${event.points}`, ROWS - 3, 2);
-+          },
-+        });
-+        this.steps.push({
-+          phase: { kind: "sink", board: event.board, falls: event.falls },
-+          ms: quick ? 60 : SINK_MS,
-+        });
-+        return event.board;
-+      case "level":
-+        this.sound.level();
-+        return board;
-+      case "over":
-+        return board;
-+    }
-+  }
-+
-+  private finish(): void {
-+    if (!this.game.over || !this.running) return;
-+    this.running = false;
-+    this.sound.over();
-+    const { score } = this.game;
-+    const before = this.best;
-+    this.best = Math.max(before, score);
-+    this.hooks.over(score, before);
-+    this.redraw();
-+  }
-+
-+  private redraw(): void {
-+    this.dirty = true;
-+    this.wake();
-+  }
-+
-+  private wake(): void {
-+    if (this.frame !== 0 || this.layout === null) return;
-+    this.last = performance.now();
-+    this.frame = requestAnimationFrame(this.tick);
-+  }
-+
-+  private stopLoop(): void {
-+    cancelAnimationFrame(this.frame);
-+    this.frame = 0;
-+  }
-+
-+  private readonly tick = (now: number): void => {
-+    this.frame = 0;
-+    const passed = now - this.last;
-+    // [cheesecake] a fast screen calls more often than the game needs
-+    if (passed < FRAME_MS - 2 && !this.dirty) {
-+      this.frame = requestAnimationFrame(this.tick);
-+      return;
-+    }
-+    const ms = Math.min(50, Math.max(0, passed));
-+    this.last = now;
-+    this.advance(ms);
-+    if (this.dirty) this.draw();
-+    const moving =
-+      this.running || (this.ending && (this.particles.length > 0 || this.popups.length > 0));
-+    if (moving && this.frame === 0) this.frame = requestAnimationFrame(this.tick);
-+  };
-+
-+  private advance(ms: number): void {
-+    // [cheesecake] a pause freezes the washing too
-+    if (!this.running && !this.ending) return;
-+    if (this.particles.length > 0 || this.popups.length > 0) {
-+      this.drift(ms);
-+      this.dirty = true;
-+    }
-+    const step = this.steps[0];
-+    if (step) {
-+      this.stepAge += ms;
-+      this.dirty = true;
-+      if (this.stepAge < step.ms) return;
-+      this.stepAge = 0;
-+      this.steps.shift();
-+      if (this.steps.length === 0) this.finish();
-+      else this.steps[0]!.start?.();
-+      return;
-+    }
-+    if (!this.running) return;
-+    if (this.game.meter >= KOI_FULL && !this.look.reducedMotion) {
-+      const pulse = Math.floor(performance.now() / 120);
-+      if (pulse !== this.pulse) {
-+        this.pulse = pulse;
-+        this.dirty = true;
-+      }
-+    }
-+    if (this.held !== 0) {
-+      this.heldFor += ms;
-+      while (this.heldFor >= REPEAT_MS) {
-+        this.heldFor -= REPEAT_MS;
-+        this.shift(this.held);
-+      }
-+    }
-+    const lower = fall(this.game);
-+    if (!lower) {
-+      this.gravity = 0;
-+      this.locking += ms;
-+      if (this.locking >= LOCK_MS) this.settle(lock(this.game, this.random));
-+      return;
-+    }
-+    const every = this.soft ? Math.min(SOFT_MS, fallMs(this.game.level)) : fallMs(this.game.level);
-+    this.gravity = Math.min(this.gravity + ms, every);
-+    if (this.gravity < every) return;
-+    this.gravity = 0;
-+    this.locking = 0;
-+    this.game = lower;
-+    this.dirty = true;
-+  }
-+
-+  private drift(ms: number): void {
-+    const { cell } = this.layout!;
-+    const s = ms / 1000;
-+    this.particles = this.particles.filter((p) => {
-+      p.age += ms;
-+      p.vy += cell * 7 * s;
-+      p.vx *= 1 - 1.6 * s;
-+      p.x += (p.vx + Math.sin(p.age / 140 + p.sway) * cell * 2) * s;
-+      p.y += p.vy * s;
-+      return p.age < p.life;
-+    });
-+    this.popups = this.popups.filter((p) => (p.age += ms) < 1200);
-+  }
-+
-+  private burst(cells: readonly Placed[]): void {
-+    const layout = this.layout;
-+    if (!layout || this.look.reducedMotion) return;
-+    const { cell, wellX, wellY } = layout;
-+    const each = cells.length > 40 ? 2 : 3;
-+    for (const { x, y, color } of cells) {
-+      for (let i = 0; i < each && this.particles.length < MOST_PARTICLES; i += 1) {
-+        this.particles.push({
-+          x: wellX + (x + 0.5) * cell,
-+          y: wellY + (y + 0.5) * cell,
-+          vx: (Math.random() - 0.5) * cell * 9,
-+          vy: -Math.random() * cell * 6,
-+          age: 0,
-+          life: 600 + Math.random() * 600,
-+          sway: Math.random() * 6,
-+          image: this.glyph(color, Math.floor(Math.random() * GLYPHS.length)),
-+        });
-+      }
-+    }
-+  }
-+
-+  private glyph(color: number, shape: number): HTMLCanvasElement {
-+    const key = `${color}:${shape}`;
-+    let made = this.glyphs.get(key);
-+    if (!made) {
-+      const { fill, shade, glint } = TONES[color]!;
-+      const size = Math.max(11 * this.layout!.dpr, this.layout!.cell * 0.85);
-+      made = this.look.light
-+        ? textSprite(GLYPHS[shape]!, size, shade)
-+        : textSprite(GLYPHS[shape]!, size, shape % 2 ? glint : fill);
-+      this.glyphs.set(key, made);
-+    }
-+    return made;
-+  }
-+
-+  private popup(text: string, row: number, chain: number): void {
-+    const layout = this.layout;
-+    if (!layout) return;
-+    const { cell, dpr, wellX, wellY } = layout;
-+    const size = Math.max(13 * dpr, cell * (0.9 + Math.min(4, chain - 1) * 0.22));
-+    this.popups.push({
-+      age: 0,
-+      x: wellX + (cell * COLUMNS) / 2,
-+      // [cheesecake] each step of a chain stands clear of the one before
-+      y: wellY + Math.max(2, row - 1 - (chain - 1) * 2) * cell,
-+      image: textSprite(text, size, chain > 1 ? "#ffd84a" : "#ffffff", "#10222b", cell * COLUMNS),
-+    });
-+  }
-+
-+  private build(): void {
-+    const layout = this.layout;
-+    this.sprites.clear();
-+    this.glyphs.clear();
-+    if (!layout) return;
-+    const { style, light } = this.look;
-+    this.pond = pondSprite(layout.cell, COLUMNS, ROWS, light);
-+    this.koiFrames = [-9, 9].map((tail) => koiSprite(layout.cell * 3, tail, style, light));
-+  }
-+
-+  private lily(size: number, color: number, bloom: boolean): HTMLCanvasElement {
-+    const key = `${size}:${color}:${bloom}`;
-+    let made = this.sprites.get(key);
-+    if (!made) {
-+      made = lilySprite(size, color, bloom, this.look.style, this.look.light);
-+      this.sprites.set(key, made);
-+    }
-+    return made;
-+  }
-+
-+  private draw(): void {
-+    const { layout, context: c, game } = this;
-+    if (!layout || !this.pond) return;
-+    this.dirty = false;
-+    const { cell, wellX, wellY, width, height, dpr } = layout;
-+    c.clearRect(0, 0, width, height);
-+    c.drawImage(this.pond, wellX, wellY);
-+    const step = this.steps[0];
-+    const done = step ? Math.min(1, this.stepAge / step.ms) : 0;
-+    c.save();
-+    c.beginPath();
-+    c.rect(wellX, wellY, cell * COLUMNS, cell * ROWS);
-+    c.clip();
-+    this.drawBoard(step?.phase ?? null, done);
-+    if (!step && this.started && !game.over) this.drawPiece();
-+    c.restore();
-+    c.strokeStyle = this.look.light ? "#4f9aa8" : "#3d8794";
-+    c.lineWidth = Math.max(1, Math.round(1.5 * dpr));
-+    c.beginPath();
-+    c.roundRect(wellX - 1, wellY - 1, cell * COLUMNS + 2, cell * ROWS + 2, 4 * dpr);
-+    c.stroke();
-+    this.drawHud();
-+    for (const p of this.particles) {
-+      c.globalAlpha = Math.min(1, (1 - p.age / p.life) * 2);
-+      c.drawImage(p.image, p.x - p.image.width / 2, p.y - p.image.height / 2);
-+    }
-+    for (const p of this.popups) {
-+      const rise = this.look.reducedMotion ? 0 : Math.min(1, p.age / 1200) * cell * 2;
-+      c.globalAlpha = Math.min(1, (1200 - p.age) / 300);
-+      c.drawImage(p.image, p.x - p.image.width / 2, p.y - rise - p.image.height / 2);
-+    }
-+    c.globalAlpha = 1;
-+  }
-+
-+  private drawBoard(phase: Phase | null, done: number): void {
-+    const { context: c } = this;
-+    const { cell, wellX, wellY } = this.layout!;
-+    const board = phase?.board ?? this.game.board;
-+    const from = new Map(
-+      phase?.kind === "sink" ? phase.falls.map((f) => [f.to * COLUMNS + f.x, f.from]) : [],
-+    );
-+    // the koi's head, from left of the well to past its right edge
-+    const head = phase?.kind === "koi" ? done * (COLUMNS + 6) - 0.5 : 0;
-+    const eaten = new Set(phase?.kind === "koi" ? phase.eaten.map((l) => l.y * COLUMNS + l.x) : []);
-+    for (let at = 0; at < board.length; at += 1) {
-+      const lily = board[at];
-+      if (!lily) continue;
-+      const x = at % COLUMNS;
-+      if (eaten.has(at) && x < head - 0.5) continue;
-+      let y = Math.floor(at / COLUMNS);
-+      const start = from.get(at);
-+      if (start !== undefined) y = start + (y - start) * done * done;
-+      c.drawImage(this.lily(cell, lily.color, lily.bloom), wellX + x * cell, wellY + y * cell);
-+    }
-+    if (phase?.kind === "burst") {
-+      c.globalAlpha = (1 - done) * 0.7;
-+      c.fillStyle = "#ffffff";
-+      for (const row of phase.rows) c.fillRect(wellX, wellY + row * cell, cell * COLUMNS, cell);
-+      c.globalAlpha = 1;
-+    }
-+    if (phase?.kind === "koi") {
-+      const image = this.koiFrames[Math.floor(this.stepAge / 110) % 2]!;
-+      const bob = Math.sin(done * Math.PI * 4) * cell * 0.25;
-+      c.drawImage(
-+        image,
-+        wellX + head * cell - image.width * 0.85,
-+        wellY + (ROWS - 1) * cell - image.height / 2 + bob,
-+      );
-+    }
-+  }
-+
-+  private drawPiece(): void {
-+    const { context: c, game } = this;
-+    const { cell, wellX, wellY, dpr } = this.layout!;
-+    const { piece } = game;
-+    const down = ghostY(game) - piece.y;
-+    const spots = spotsOf(piece);
-+    const tone = TONES[piece.color]!;
-+    c.strokeStyle = this.look.light ? tone.shade : tone.glint;
-+    c.lineWidth = Math.max(1.5, 1.5 * dpr);
-+    const inset = c.lineWidth;
-+    if (down > 0) {
-+      for (const [x, y] of spots) {
-+        c.beginPath();
-+        c.roundRect(
-+          wellX + x * cell + inset,
-+          wellY + (y + down) * cell + inset,
-+          cell - inset * 2,
-+          cell - inset * 2,
-+          cell * 0.3,
-+        );
-+        c.stroke();
-+      }
-+    }
-+    spots.forEach(([x, y], i) => {
-+      c.drawImage(
-+        this.lily(cell, piece.color, i === piece.bloom),
-+        wellX + x * cell,
-+        wellY + y * cell,
-+      );
-+    });
-+  }
-+
-+  private text(
-+    text: string,
-+    x: number,
-+    y: number,
-+    px: number,
-+    color: string,
-+    weight = 700,
-+  ): number {
-+    const { context: c } = this;
-+    const { dpr, hudW } = this.layout!;
-+    c.font = `${weight} ${Math.round(px * dpr)}px ${MONO}`;
-+    c.textBaseline = "top";
-+    c.fillStyle = color;
-+    c.fillText(text, x, y, hudW);
-+    return Math.round(px * dpr * 1.25);
-+  }
-+
-+  /** A number with its name over it, or beside it where the stage is short. */
-+  private drawHud(): void {
-+    const { context: c, game, labels, look } = this;
-+    const { cell, dpr, hudX: x, hudW, wellY } = this.layout!;
-+    const ink = look.color;
-+    const soft = look.light ? "#4a5a63" : "#a3bcc4";
-+    const px = (css: number) => Math.round(css * dpr);
-+    const tall = cell * ROWS;
-+    const roomy = tall >= px(380);
-+    const short = tall < px(280);
-+    const gap = px(roomy ? 10 : short ? 2 : 4);
-+    let y = wellY;
-+    const stat = (name: string, value: number, size: number) => {
-+      y += this.text(name, x, y, 11, soft, 400);
-+      y += this.text(String(value), x, y, size, ink) + gap;
-+    };
-+    const big = hudW > px(100) ? 26 : 19;
-+    stat(labels.score, game.score, roomy ? big : 16);
-+    const best = Math.max(this.best, game.score);
-+    if (short) {
-+      y += this.text(`${labels.best} ${best}`, x, y, 11, soft, 400);
-+      y += this.text(`${labels.level} ${game.level}`, x, y, 11, soft, 400) + gap;
-+    } else {
-+      stat(labels.best, best, roomy ? 15 : 13);
-+      stat(labels.level, game.level, roomy ? 15 : 13);
-+    }
-+    y += this.text(labels.next, x, y, 11, soft, 400) + px(2);
-+    const mini = Math.max(px(6), Math.min(px(14), Math.floor(cell * 0.6)));
-+    for (const piece of game.next.slice(0, short ? 2 : 3)) {
-+      y += this.preview(piece, x, y, mini) + Math.round(mini * 0.6);
-+    }
-+    y += gap;
-+    const full = game.meter >= KOI_FULL;
-+    y += this.text(full ? labels.ready : labels.koi, x, y, 11, full ? this.gold() : soft) + px(2);
-+    const bar = px(8);
-+    c.save();
-+    c.fillStyle = look.light ? "#d4e6ea" : "#15333f";
-+    c.beginPath();
-+    c.roundRect(x, y, hudW, bar, bar / 2);
-+    c.fill();
-+    if (game.meter > 0) {
-+      if (full) {
-+        c.shadowColor = "#ffb020";
-+        c.shadowBlur = px(look.reducedMotion ? 8 : 6 + (this.pulse % 6) * 1.5);
-+      }
-+      const fill = c.createLinearGradient(x, 0, x + hudW, 0);
-+      fill.addColorStop(0, "#f4704f");
-+      fill.addColorStop(1, "#ffc62e");
-+      c.fillStyle = fill;
-+      c.beginPath();
-+      c.roundRect(x, y, Math.max(bar, (hudW * game.meter) / KOI_FULL), bar, bar / 2);
-+      c.fill();
-+    }
-+    c.restore();
-+    y += bar + gap;
-+    if (!this.evil) return;
-+    const evil = look.light ? "#b3261e" : "#ff8a80";
-+    y += this.text(`${labels.freed} ${this.freed}`, x, y, 11, evil);
-+    // the rate needs two short lines where the column is narrow
-+    c.font = `400 ${px(11)}px ${MONO}`;
-+    let line = "";
-+    for (const word of labels.rate.split(" ")) {
-+      const longer = line === "" ? word : `${line} ${word}`;
-+      if (line !== "" && c.measureText(longer).width > hudW) {
-+        y += this.text(line, x, y, 11, evil, 400);
-+        line = word;
-+      } else line = longer;
-+    }
-+    this.text(line, x, y, 11, evil, 400);
-+  }
-+
-+  private gold(): string {
-+    return this.look.light ? "#8a5a00" : "#ffd23f";
-+  }
-+
-+  private preview(piece: Piece, x: number, y: number, mini: number): number {
-+    const xs = piece.cells.map(([cx]) => cx);
-+    const ys = piece.cells.map(([, cy]) => cy);
-+    const left = Math.min(...xs);
-+    const top = Math.min(...ys);
-+    piece.cells.forEach(([cx, cy], i) => {
-+      const px = x + (cx - left) * mini;
-+      const py = y + (cy - top) * mini;
-+      if (mini < 14 * this.layout!.dpr && this.look.style === "ascii") {
-+        // too small for dot art: one plain dot, a white heart for the flower
-+        this.context.fillStyle = TONES[piece.color]!.fill;
-+        dot(this.context, px + mini / 2, py + mini / 2, mini * 0.46);
-+        if (i === piece.bloom) {
-+          this.context.fillStyle = "#fff6f8";
-+          dot(this.context, px + mini / 2, py + mini / 2, mini * 0.22);
-+        }
-+        return;
-+      }
-+      this.context.drawImage(this.lily(mini, piece.color, i === piece.bloom), px, py);
-+    });
-+    return (Math.max(...ys) - top + 1) * mini;
-+  }
-+}
-diff --git a/apps/web/src/lilyfall/logic.test.ts b/apps/web/src/lilyfall/logic.test.ts
-new file mode 100644
-index 000000000..9398a615b
---- /dev/null
-+++ b/apps/web/src/lilyfall/logic.test.ts
-@@ -0,0 +1,119 @@
++++ b/apps/web/src/mods/format.test.ts
+@@ -0,0 +1,47 @@
 +import { describe, expect, it } from "vite-plus/test";
 +
-+import {
-+  COLUMNS,
-+  createGame,
-+  emptyBoard,
-+  KOI_FULL,
-+  lock,
-+  releaseKoi,
-+  rotate,
-+  ROWS,
-+  type Board,
-+  type Game,
-+  type LilyEvent,
-+  type Piece,
-+} from "./logic";
++import { FOLDER_GUIDE, parseManifest } from "./format";
 +
-+/** The bottom rows: a digit is a color, an upper-case letter A to F a flower of color 0 to 5. */
-+function boardOf(...rows: string[]): Board {
-+  const board = [...emptyBoard()];
-+  rows.forEach((line, i) => {
-+    [...line].forEach((mark, x) => {
-+      if (mark === ".") return;
-+      const flower = "ABCDEF".indexOf(mark);
-+      board[(ROWS - rows.length + i) * COLUMNS + x] = {
-+        color: flower >= 0 ? flower : Number(mark),
-+        bloom: flower >= 0,
-+      };
++const good = {
++  id: "hello",
++  apiVersion: 1,
++  name: "Hello",
++  version: "1.0.0",
++  command: "hello",
++  entries: { popup: "main.js" },
++};
++const parse = (change: object) => parseManifest(JSON.stringify({ ...good, ...change }));
++
++describe("parseManifest", () => {
++  it("fills in what may be left out", () => {
++    expect(parse({})).toEqual({
++      id: "hello",
++      name: "Hello",
++      version: "1.0.0",
++      description: "",
++      command: "hello",
++      popup: "main.js",
++      permissions: [],
++      styles: false,
++      tall: false,
 +    });
 +  });
-+  return board;
-+}
-+
-+/** An upright pair that fills column 11 of the last two rows. */
-+const pair: Piece = {
-+  size: 2,
-+  cells: [
-+    [1, 0],
-+    [1, 1],
-+  ],
-+  color: 5,
-+  bloom: 0,
-+  x: 10,
-+  y: ROWS - 2,
-+};
-+const single = (x: number, y: number, color = 5): Piece => ({
-+  size: 2,
-+  cells: [[0, 0]],
-+  color,
-+  bloom: -1,
-+  x,
-+  y,
-+});
-+const gameWith = (board: Board, piece: Piece): Game => ({
-+  ...createGame(() => 0.5),
-+  board,
-+  piece,
-+});
-+const washes = (events: readonly LilyEvent[]) =>
-+  events.flatMap((e) => (e.type === "washed" ? [e] : []));
-+
-+describe("lilyfall", () => {
-+  it("washes a full row and sinks what was above", () => {
-+    const board = boardOf("2..........", "12121212121.");
-+    const { game, events } = lock(gameWith(board, single(11, ROWS - 1, 2)), () => 0.5);
-+    expect(washes(events)).toMatchObject([{ rows: [ROWS - 1], chain: 1, points: 170 }]);
-+    expect(game.score).toBe(175);
-+    expect(game.board[(ROWS - 1) * COLUMNS]).toMatchObject({ color: 2 });
-+    expect(game.meter).toBe(12);
++  it.each([
++    [{ apiVersion: 2 }, "apiVersion"],
++    [{ id: "../up" }, "id"],
++    [{ command: "taiko" }, "command"],
++    [{ command: "a b" }, "command"],
++    [{ entries: { popup: "../main.js" } }, "entries.popup"],
++    [{ entries: undefined }, "entries.popup"],
++    [{ permissions: ["replies", "files"] }, "files"],
++  ])("refuses %j", (change, reason) => {
++    expect(parse(change)).toContain(reason);
 +  });
-+
-+  it("lets a flower take the cells of its color that touch it", () => {
-+    const board = boardOf("33.........", "3..........", "D2121212121.");
-+    const { game, events } = lock(gameWith(board, single(11, ROWS - 1)), () => 0.5);
-+    expect(washes(events)[0]!.cells).toHaveLength(12 + 3);
-+    expect(game.board.every((lily) => lily === null)).toBe(true);
++  it("refuses what is not JSON", () => {
++    expect(parseManifest("{")).toContain("JSON");
 +  });
-+
-+  it("counts a second step of a chain twice", () => {
-+    const board = boardOf("5...........", ".21212121212", "43434343434.");
-+    const { events } = lock(gameWith(board, single(11, ROWS - 1)), () => 0.5);
-+    expect(washes(events).map(({ chain }) => chain)).toEqual([1, 2]);
-+    expect(washes(events)[1]!.points).toBe((12 * 10 + 50) * 2);
-+  });
-+
-+  it("kicks off the wall when a turn does not fit", () => {
-+    const upright: Piece = {
-+      size: 3,
-+      cells: [
-+        [1, 0],
-+        [1, 1],
-+        [1, 2],
-+      ],
-+      color: 0,
-+      bloom: 0,
-+      x: -1,
-+      y: 4,
-+    };
-+    const turned = rotate(gameWith(emptyBoard(), upright), 1)!;
-+    expect(turned.piece.x).toBe(0);
-+  });
-+
-+  it("lets the koi eat the two lowest rows once the meter is full", () => {
-+    const board = boardOf("1..........", "2..........", "3.3........");
-+    const game = gameWith(board, single(5, 0));
-+    expect(releaseKoi(game)).toBeNull();
-+    const turn = releaseKoi({ ...game, meter: KOI_FULL })!;
-+    expect(turn.game.score).toBe(15);
-+    expect(turn.game.meter).toBe(0);
-+    expect(turn.game.board[(ROWS - 1) * COLUMNS]).toMatchObject({ color: 1 });
-+  });
-+
-+  it("ends when a new piece has no room", () => {
-+    const column = Array.from({ length: ROWS - 1 }, () => ".....12.....");
-+    const { game, events } = lock(gameWith(boardOf(...column), pair), () => 0.5);
-+    expect(game.over).toBe(true);
-+    expect(events.at(-1)).toEqual({ type: "over" });
++  it("takes the example of the guide", () => {
++    const example = /```json\n([\s\S]*?)```/.exec(FOLDER_GUIDE)![1]!;
++    expect(parseManifest(example)).toMatchObject({ id: "hello" });
 +  });
 +});
-diff --git a/apps/web/src/lilyfall/logic.ts b/apps/web/src/lilyfall/logic.ts
+diff --git a/apps/web/src/mods/format.ts b/apps/web/src/mods/format.ts
 new file mode 100644
-index 000000000..d0440e374
+index 000000000..49eccef6f
 --- /dev/null
-+++ b/apps/web/src/lilyfall/logic.ts
-@@ -0,0 +1,398 @@
-+/** The rules of Lilyfall, pure: whatever is random is passed in. */
++++ b/apps/web/src/mods/format.ts
+@@ -0,0 +1,132 @@
++/** What a mod's `plugin.json` may say. The first fields are those of T3 Code's own plugin draft. */
++export const MODS_FOLDER = "mods";
++export const MANIFEST_FILE = "plugin.json";
++export const API_VERSION = 1;
 +
-+export const COLUMNS = 12;
-+export const ROWS = 18;
-+export const COLORS = 6;
-+export const KOI_FULL = 40;
-+const KOI_ROWS = 2;
-+const ROWS_PER_LEVEL = 8;
-+const AHEAD = 3;
++/**
++ * `replies`: may hold new replies back and show them as points are won.
++ * `chat`: gets the text of the chat it was opened in.
++ */
++export const PERMISSIONS = ["replies", "chat"] as const;
++export type Permission = (typeof PERMISSIONS)[number];
 +
-+export type Random = () => number;
-+export type Spot = readonly [x: number, y: number];
-+
-+export interface Lily {
-+  readonly color: number;
-+  readonly bloom: boolean;
++export interface Manifest {
++  readonly id: string;
++  readonly name: string;
++  readonly version: string;
++  readonly description: string;
++  /** Typed in the message box, without the slash. */
++  readonly command: string;
++  /** The script that runs in the popup. */
++  readonly popup: string;
++  readonly permissions: readonly Permission[];
++  /** Draws in both game styles, so its bar has the ASCII / Blocks switch. */
++  readonly styles: boolean;
++  /** Fills the chat's height instead of leaving the last messages in view. */
++  readonly tall: boolean;
 +}
 +
-+/** Row by row from the top. */
-+export type Board = readonly (Lily | null)[];
++const ID = /^[a-z][a-z0-9.-]{0,60}$/;
++const FILE = /^[\w-][\w.-]*\.js$/;
++const COMMAND =
++  /^(?!(?:koi|look|taiko|chunithm|doom|spotify|bad-apple|sidekick|model|side|btw|clear|fork)$)[a-z][a-z0-9-]{1,30}$/;
 +
-+export interface Placed extends Lily {
-+  readonly x: number;
-+  readonly y: number;
-+}
++const isRecord = (value: unknown): value is Record<string, unknown> =>
++  typeof value === "object" && value !== null && !Array.isArray(value);
++const isPermission = (value: unknown): value is Permission =>
++  (PERMISSIONS as readonly unknown[]).includes(value);
 +
-+export interface Fall {
-+  readonly x: number;
-+  readonly from: number;
-+  readonly to: number;
-+}
-+
-+export interface Piece {
-+  /** Side of the square box it turns in. */
-+  readonly size: number;
-+  readonly cells: readonly Spot[];
-+  readonly color: number;
-+  /** Which of the cells is the flower. */
-+  readonly bloom: number;
-+  readonly x: number;
-+  readonly y: number;
-+}
-+
-+export interface Game {
-+  readonly board: Board;
-+  readonly piece: Piece;
-+  readonly next: readonly Piece[];
-+  readonly score: number;
-+  readonly rows: number;
-+  readonly level: number;
-+  /** Cells taken since the koi last swam, up to `KOI_FULL`. */
-+  readonly meter: number;
-+  readonly over: boolean;
-+}
-+
-+export type LilyEvent =
-+  | { readonly type: "placed"; readonly cells: readonly Placed[]; readonly board: Board }
-+  | {
-+      readonly type: "washed";
-+      readonly cells: readonly Placed[];
-+      readonly rows: readonly number[];
-+      readonly chain: number;
-+      readonly points: number;
-+      readonly falls: readonly Fall[];
-+      /** After the loose cells have sunk. */
-+      readonly board: Board;
-+    }
-+  | {
-+      readonly type: "koi";
-+      readonly cells: readonly Placed[];
-+      readonly points: number;
-+      readonly falls: readonly Fall[];
-+      readonly board: Board;
-+    }
-+  | { readonly type: "level"; readonly level: number }
-+  | { readonly type: "over" };
-+
-+export interface Turn {
-+  readonly game: Game;
-+  readonly events: readonly LilyEvent[];
-+}
-+
-+interface Shape {
-+  readonly size: number;
-+  readonly weight: number;
-+  readonly cells: readonly Spot[];
-+}
-+
-+// [cheesecake] straight 2, straight 3, corner, then the five-cell P, U, W, V and plus
-+const SHAPES: readonly Shape[] = [
-+  {
-+    size: 2,
-+    weight: 20,
-+    cells: [
-+      [0, 0],
-+      [1, 0],
-+    ],
-+  },
-+  {
-+    size: 3,
-+    weight: 22,
-+    cells: [
-+      [0, 1],
-+      [1, 1],
-+      [2, 1],
-+    ],
-+  },
-+  {
-+    size: 2,
-+    weight: 26,
-+    cells: [
-+      [0, 0],
-+      [0, 1],
-+      [1, 1],
-+    ],
-+  },
-+  {
-+    size: 3,
-+    weight: 5,
-+    cells: [
-+      [0, 0],
-+      [1, 0],
-+      [0, 1],
-+      [1, 1],
-+      [0, 2],
-+    ],
-+  },
-+  {
-+    size: 3,
-+    weight: 4,
-+    cells: [
-+      [0, 0],
-+      [2, 0],
-+      [0, 1],
-+      [1, 1],
-+      [2, 1],
-+    ],
-+  },
-+  {
-+    size: 3,
-+    weight: 3,
-+    cells: [
-+      [0, 0],
-+      [0, 1],
-+      [1, 1],
-+      [1, 2],
-+      [2, 2],
-+    ],
-+  },
-+  {
-+    size: 3,
-+    weight: 3,
-+    cells: [
-+      [0, 0],
-+      [0, 1],
-+      [0, 2],
-+      [1, 2],
-+      [2, 2],
-+    ],
-+  },
-+  {
-+    size: 3,
-+    weight: 1,
-+    cells: [
-+      [1, 0],
-+      [0, 1],
-+      [1, 1],
-+      [2, 1],
-+      [1, 2],
-+    ],
-+  },
-+];
-+const WEIGHT = SHAPES.reduce((sum, { weight }) => sum + weight, 0);
-+const KICKS: readonly Spot[] = [
-+  [0, 0],
-+  [-1, 0],
-+  [1, 0],
-+  [0, -1],
-+  [-1, -1],
-+  [1, -1],
-+  [-2, 0],
-+  [2, 0],
-+];
-+
-+export const emptyBoard = (): Board => Array<Lily | null>(COLUMNS * ROWS).fill(null);
-+
-+export const fallMs = (level: number): number => Math.max(90, 800 * 0.86 ** (level - 1));
-+
-+const pick = (random: Random, count: number) => Math.min(count - 1, Math.floor(random() * count));
-+
-+/** A piece at the top of the well, its highest cell in the first row. */
-+function atTop(piece: Omit<Piece, "x" | "y">): Piece {
++/** The manifest, or what is wrong with it. */
++export function parseManifest(text: string): Manifest | string {
++  let value: unknown;
++  try {
++    value = JSON.parse(text);
++  } catch {
++    return `${MANIFEST_FILE} is not valid JSON`;
++  }
++  if (!isRecord(value)) return `${MANIFEST_FILE} is not an object`;
++  const { id, name, version, description = "", command, entries, permissions = [] } = value;
++  if (value.apiVersion !== API_VERSION) return `apiVersion must be ${API_VERSION}`;
++  if (typeof id !== "string" || !ID.test(id)) return "id must be lowercase letters, digits, . or -";
++  if (typeof name !== "string" || name.trim() === "") return "name is missing";
++  if (typeof version !== "string" || version === "") return "version is missing";
++  if (typeof description !== "string") return "description must be text";
++  if (typeof command !== "string" || !COMMAND.test(command)) {
++    return "command is missing, taken or has other characters than a-z, 0-9 and -";
++  }
++  const popup = isRecord(entries) ? entries.popup : undefined;
++  if (typeof popup !== "string" || !FILE.test(popup)) {
++    return "entries.popup must name a .js file in the mod's folder";
++  }
++  if (!Array.isArray(permissions)) return "permissions must be a list";
++  const unknown = permissions.find((permission) => !isPermission(permission));
++  if (unknown !== undefined) return `unknown permission: ${String(unknown)}`;
 +  return {
-+    ...piece,
-+    x: Math.floor((COLUMNS - piece.size) / 2),
-+    y: -Math.min(...piece.cells.map(([, y]) => y)),
++    id,
++    name: name.trim().slice(0, 60),
++    version: version.slice(0, 20),
++    description: description.slice(0, 200),
++    command,
++    popup,
++    permissions: permissions.filter(isPermission),
++    styles: value.styles === true,
++    tall: value.tall === true,
 +  };
 +}
 +
-+export function randomPiece(random: Random): Piece {
-+  let left = random() * WEIGHT;
-+  const shape = SHAPES.find(({ weight }) => (left -= weight) < 0) ?? SHAPES[0]!;
-+  return atTop({
-+    size: shape.size,
-+    cells: shape.cells,
-+    color: pick(random, COLORS),
-+    bloom: pick(random, shape.cells.length),
++export const FOLDER_GUIDE = `# Mods
++
++Each folder in here is one mod: a \`plugin.json\` and one script. Nothing has to be built or
++restarted. After adding a mod, press Refresh under Mods in the settings and turn it on. After
++changing its script, close the popup and open it again.
++
++\`\`\`json
++{
++  "id": "hello",
++  "apiVersion": 1,
++  "name": "Hello",
++  "version": "1.0.0",
++  "description": "Says hello in the chat window",
++  "command": "hello",
++  "entries": { "popup": "main.js" },
++  "permissions": []
++}
++\`\`\`
++
++\`\`\`js
++// main.js
++let count = z3.saved?.count ?? 0;
++const button = document.createElement("button");
++button.className = "z3-button";
++button.textContent = "Clicked " + count;
++button.onclick = () => {
++  count += 1;
++  button.textContent = "Clicked " + count;
++  z3.save({ count });
++};
++z3.root.append(button);
++\`\`\`
++
++The script runs in a sealed frame: it cannot see your chats, files, accounts or other mods, and its
++network requests are blocked. It has this:
++
++| Name | What it does |
++|---|---|
++| \`z3.root\` | The element to draw in |
++| \`z3.look\` | \`light\`, \`reducedMotion\`, \`style\` (\`ascii\` or \`blocks\`), \`holding\` |
++| \`z3.on("look", f)\` | Calls \`f\` when any of these change |
++| \`z3.on("pause", f)\` | Calls \`f\` when the user looks elsewhere |
++| \`z3.saved\`, \`z3.save(value)\` | What the mod keeps, up to 100 KB as JSON |
++| \`z3.sound()\` | \`{ context, out }\` for Web Audio; follows the app's volume |
++| \`z3.playing(true)\` | Lets the wallpaper rest while the mod is busy |
++| \`z3.chat\` | This chat's messages when it was opened, the newest last, as \`{ role, text }\` with the role \`user\` or \`assistant\`; needs the \`chat\` permission, otherwise empty |
++| \`z3.earn(points)\` | Shows that many characters of held replies; needs the \`replies\` permission |
++| \`z3.close()\` | Closes the popup |
++
++Pictures and sounds go into the script as \`data:\` addresses. A script can be up to 1 MB. Colors:
++\`var(--foreground)\`, \`--muted-foreground\`, \`--border\`, \`--popover\`, \`--primary\`. Classes:
++\`z3-card\`, \`z3-button\` (with \`data-kind="outline"\` or \`"ghost"\`). \`"styles": true\` in
++\`plugin.json\` adds the ASCII / Blocks switch, \`"tall": true\` gives the popup the chat's full height.
++
++A mod with the id of one that comes with the app takes its place.
++`;
+diff --git a/apps/web/src/mods/frame/kit.css b/apps/web/src/mods/frame/kit.css
+new file mode 100644
+index 000000000..0cd3ad8b4
+--- /dev/null
++++ b/apps/web/src/mods/frame/kit.css
+@@ -0,0 +1,104 @@
++*,
++*::before,
++*::after {
++  box-sizing: border-box;
++}
++
++html,
++body,
++#root {
++  height: 100%;
++  margin: 0;
++}
++
++body {
++  overflow: hidden;
++  background: transparent;
++  color: var(--foreground);
++  font:
++    12px/1.35 Consolas,
++    "Cascadia Mono",
++    "DejaVu Sans Mono",
++    ui-monospace,
++    monospace;
++}
++
++#root {
++  position: relative;
++  outline: none;
++}
++
++.z3-card {
++  position: absolute;
++  inset: 0;
++  display: grid;
++  place-items: center;
++  overflow: auto;
++  padding: 8px;
++  background: color-mix(in srgb, var(--background) 55%, transparent);
++}
++
++.z3-card > div {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  align-items: center;
++  width: 100%;
++  max-width: 18rem;
++  padding: 12px;
++  border: 1px solid var(--border);
++  border-radius: 16px;
++  background: var(--popover);
++  color: var(--popover-foreground);
++  text-align: center;
++  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
++}
++
++.z3-card h2 {
++  margin: 0;
++  font-size: 16px;
++  font-weight: 600;
++}
++
++.z3-card p {
++  margin: 0;
++}
++
++.z3-button {
++  min-height: 28px;
++  padding: 0 10px;
++  border: 1px solid transparent;
++  border-radius: 8px;
++  background: var(--primary);
++  color: var(--primary-foreground);
++  font: inherit;
++  font-weight: 500;
++  cursor: pointer;
++}
++
++.z3-button[data-kind] {
++  background: transparent;
++  color: inherit;
++}
++
++.z3-button[data-kind="outline"] {
++  border-color: var(--border);
++}
++
++.z3-button:hover {
++  opacity: 0.9;
++}
++
++.z3-button[data-kind]:hover {
++  background: color-mix(in srgb, currentcolor 8%, transparent);
++  opacity: 1;
++}
++
++.z3-button:active {
++  scale: 0.97;
++}
++
++.z3-button:focus-visible {
++  outline: 2px solid var(--ring);
++  outline-offset: 2px;
++}
+diff --git a/apps/web/src/mods/frame/kit.js b/apps/web/src/mods/frame/kit.js
+new file mode 100644
+index 000000000..31dca53d9
+--- /dev/null
++++ b/apps/web/src/mods/frame/kit.js
+@@ -0,0 +1,88 @@
++// [cheesecake] runs in the mod's frame before the mod, which only gets `z3`
++{
++  const tell = (type, value) => parent.postMessage({ z3: type, value }, "*");
++  const listeners = { look: [], pause: [] };
++  const call = (type) => {
++    for (const listener of listeners[type]) listener();
++  };
++  let look = {};
++  let volume = 0;
++  let sound = null;
++  let started = false;
++
++  const dress = ({ colors, ...rest }) => {
++    look = Object.freeze(rest);
++    const { style } = document.documentElement;
++    style.colorScheme = rest.light ? "light" : "dark";
++    for (const [name, color] of Object.entries(colors)) style.setProperty(name, color);
++  };
++
++  const start = ({ code, saved, chat, look: first, volume: level }) => {
++    started = true;
++    volume = level;
++    dress(first);
++    globalThis.z3 = Object.freeze({
++      root: document.getElementById("root"),
++      saved,
++      chat,
++      get look() {
++        return look;
++      },
++      on: (type, listener) => listeners[type].push(listener),
++      save: (value) => tell("save", value),
++      playing: (on) => tell("playing", on === true),
++      earn: (points) => tell("earn", points),
++      close: () => tell("close"),
++      sound: () => {
++        if (sound) return sound;
++        const context = new AudioContext({ latencyHint: "interactive" });
++        const out = context.createGain();
++        out.gain.value = volume;
++        // many sounds at once must not crackle
++        const limiter = context.createDynamicsCompressor();
++        limiter.threshold.value = -6;
++        limiter.ratio.value = 12;
++        limiter.attack.value = 0.002;
++        out.connect(limiter).connect(context.destination);
++        tell("sound");
++        sound = Object.freeze({ context, out });
++        return sound;
++      },
++    });
++    const script = document.createElement("script");
++    script.type = "module";
++    script.textContent = `${code}\n;`;
++    document.body.append(script);
++  };
++
++  addEventListener("message", ({ source, data }) => {
++    if (source !== parent) return;
++    if (data.z3 === "start" && !started) start(data.value);
++    else if (data.z3 === "look") {
++      dress(data.value);
++      call("look");
++    } else if (data.z3 === "pause") call("pause");
++    else if (data.z3 === "ping") tell("pong");
++    else if (data.z3 === "volume") {
++      volume = data.value;
++      sound?.out.gain.setTargetAtTime(volume, sound.context.currentTime, 0.03);
++    } else if (data.z3 === "key") {
++      // a key pressed while the bar above the frame had the focus
++      (document.activeElement ?? document.body).dispatchEvent(
++        new KeyboardEvent("keydown", { ...data.value, bubbles: true, cancelable: true }),
++      );
++    }
 +  });
-+}
-+
-+export function createGame(random: Random): Game {
-+  return {
-+    board: emptyBoard(),
-+    piece: randomPiece(random),
-+    next: Array.from({ length: AHEAD }, () => randomPiece(random)),
-+    score: 0,
-+    rows: 0,
-+    level: 1,
-+    meter: 0,
-+    over: false,
-+  };
-+}
-+
-+export const spotsOf = ({ cells, x, y }: Piece): Spot[] =>
-+  cells.map(([cx, cy]) => [cx + x, cy + y]);
-+
-+function fits(board: Board, piece: Piece): boolean {
-+  return spotsOf(piece).every(
-+    ([x, y]) => x >= 0 && x < COLUMNS && y >= 0 && y < ROWS && board[y * COLUMNS + x] === null,
++  addEventListener("error", ({ message }) => {
++    // the browser's own notice, not a fault
++    if (!message.startsWith("ResizeObserver loop")) tell("error", message);
++  });
++  addEventListener("unhandledrejection", ({ reason }) =>
++    tell("error", String(reason?.message ?? reason)),
 +  );
++  addEventListener("blur", () => tell("blur"));
++  document.addEventListener("visibilitychange", () => {
++    if (document.hidden) call("pause");
++  });
++  tell("hello");
 +}
+diff --git a/apps/web/src/mods/frame/page.ts b/apps/web/src/mods/frame/page.ts
+new file mode 100644
+index 000000000..c3588d95c
+--- /dev/null
++++ b/apps/web/src/mods/frame/page.ts
+@@ -0,0 +1,18 @@
++import css from "./kit.css?raw";
++import kit from "./kit.js?raw";
 +
-+function tryPiece(game: Game, piece: Piece): Game | null {
-+  return !game.over && fits(game.board, piece) ? { ...game, piece } : null;
-+}
++const POLICY = [
++  "default-src 'none'",
++  "script-src 'unsafe-inline' 'wasm-unsafe-eval'",
++  "style-src 'unsafe-inline'",
++  "img-src data: blob:",
++  "media-src data: blob:",
++  "font-src data:",
++  "worker-src blob:",
++  "form-action 'none'",
++  "base-uri 'none'",
++].join("; ");
 +
-+export const move = (game: Game, dx: number): Game | null =>
-+  tryPiece(game, { ...game.piece, x: game.piece.x + dx });
++/** The page of every mod. The mod's script comes later by message, so it needs no escaping. */
++export const pageOf = (light: boolean): string =>
++  `<!doctype html><html style="color-scheme:${light ? "light" : "dark"}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>${css}</style></head><body><div id="root" tabindex="-1"></div><script>${kit}</script></body></html>`;
+diff --git a/apps/web/src/mods/saves.ts b/apps/web/src/mods/saves.ts
+new file mode 100644
+index 000000000..01a1fa38b
+--- /dev/null
++++ b/apps/web/src/mods/saves.ts
+@@ -0,0 +1,24 @@
++/** What each mod keeps. A mod only ever gets its own. */
++const MOST_CHARACTERS = 100_000;
++const keyOf = (id: string) => `t3code:mod:${id}`;
 +
-+/** One row down, or `null` on the ground. */
-+export const fall = (game: Game): Game | null =>
-+  tryPiece(game, { ...game.piece, y: game.piece.y + 1 });
-+
-+/** 1 is clockwise. Tries small kicks sideways and up when the box is blocked. */
-+export function rotate(game: Game, turn: 1 | -1): Game | null {
-+  const { piece } = game;
-+  const last = piece.size - 1;
-+  const cells = piece.cells.map(([x, y]): Spot => (turn === 1 ? [last - y, x] : [y, last - x]));
-+  for (const [dx, dy] of KICKS) {
-+    const turned = tryPiece(game, { ...piece, cells, x: piece.x + dx, y: piece.y + dy });
-+    if (turned) return turned;
++export function readSave(id: string): unknown {
++  try {
++    const saved = window.localStorage.getItem(keyOf(id));
++    if (saved !== null) return JSON.parse(saved);
++    // [cheesecake] best score from before Lilyfall was a mod
++    const best = id === "lilyfall" ? window.localStorage.getItem("t3code:lilyfall:v1") : null;
++    return best === null ? null : { best: Number(best) || 0 };
++  } catch {
++    return null;
 +  }
-+  return null;
 +}
 +
-+export function ghostY({ board, piece }: Game): number {
-+  let { y } = piece;
-+  while (fits(board, { ...piece, y: y + 1 })) y += 1;
-+  return y;
-+}
-+
-+/** Lets every cell sink to the bottom of its column. */
-+function sink(board: Board): { readonly board: Board; readonly falls: readonly Fall[] } {
-+  const next = [...emptyBoard()];
-+  const falls: Fall[] = [];
-+  for (let x = 0; x < COLUMNS; x += 1) {
-+    let to = ROWS - 1;
-+    for (let from = ROWS - 1; from >= 0; from -= 1) {
-+      const lily = board[from * COLUMNS + x]!;
-+      if (lily === null) continue;
-+      next[to * COLUMNS + x] = lily;
-+      if (to !== from) falls.push({ x, from, to });
-+      to -= 1;
-+    }
++export function writeSave(id: string, value: unknown): void {
++  try {
++    const text = JSON.stringify(value) ?? "null";
++    if (text.length <= MOST_CHARACTERS) window.localStorage.setItem(keyOf(id), text);
++  } catch {
++    // The mod still has it while it is open.
 +  }
-+  return { board: next, falls };
++}
+diff --git a/apps/web/src/mods/store.ts b/apps/web/src/mods/store.ts
+new file mode 100644
+index 000000000..5a619f72d
+--- /dev/null
++++ b/apps/web/src/mods/store.ts
+@@ -0,0 +1,152 @@
++/** Which mods there are and which are on. In the main bundle; a mod's script loads when it opens. */
++import { create } from "zustand";
++
++import { useTaikoStore } from "../taiko/store";
++import {
++  listFiles,
++  listFolders,
++  openFolder,
++  readText,
++  useFolders,
++} from "../wallpaper/folderWallpapers";
++import { FOLDER_GUIDE, MANIFEST_FILE, MODS_FOLDER, parseManifest, type Manifest } from "./format";
++
++const CHOICES_KEY = "t3code:mods:v1";
++const MOST_MODS = 60;
++
++export interface Mod extends Manifest {
++  /** Its folder in Scratch, `null` for one that comes with the app. */
++  readonly folder: string | null;
 +}
 +
-+function lift(board: Board, at: Iterable<number>): { cells: Placed[]; board: (Lily | null)[] } {
-+  const next = [...board];
-+  const cells: Placed[] = [];
-+  for (const index of at) {
-+    const lily = next[index];
-+    if (!lily) continue;
-+    cells.push({ ...lily, x: index % COLUMNS, y: Math.floor(index / COLUMNS) });
-+    next[index] = null;
++/** `false` for off, or the permissions the user turned it on with. */
++type Choice = false | readonly string[];
++
++interface ModsState {
++  readonly mods: readonly Mod[];
++  /** Folders that cannot be used, and why. */
++  readonly broken: readonly { readonly folder: string; readonly reason: string }[];
++  readonly choices: Readonly<Record<string, Choice>>;
++}
++
++function readChoices(): ModsState["choices"] {
++  try {
++    const saved: unknown = JSON.parse(window.localStorage.getItem(CHOICES_KEY) ?? "{}");
++    if (typeof saved !== "object" || saved === null) return {};
++    return Object.fromEntries(
++      Object.entries(saved).filter(([, choice]) => choice === false || Array.isArray(choice)),
++    );
++  } catch {
++    return {};
 +  }
-+  return { cells, board: next };
 +}
 +
-+/** The washed rows, and whatever their flowers reach through cells of their own color. */
-+function taken(board: Board, rows: readonly number[]): Set<number> {
-+  const all = new Set<number>();
-+  for (const row of rows) for (let x = 0; x < COLUMNS; x += 1) all.add(row * COLUMNS + x);
-+  for (const start of Array.from(all)) {
-+    const flower = board[start]!;
-+    if (!flower.bloom) continue;
-+    const seen = new Set([start]);
-+    for (const at of seen) {
-+      const x = at % COLUMNS;
-+      for (const [near, inside] of [
-+        [at - 1, x > 0],
-+        [at + 1, x < COLUMNS - 1],
-+        [at - COLUMNS, at >= COLUMNS],
-+        [at + COLUMNS, at < COLUMNS * (ROWS - 1)],
-+      ] as const) {
-+        if (inside && board[near]?.color === flower.color) seen.add(near);
++export const useMods = create<ModsState>(() => ({
++  mods: [],
++  broken: [],
++  choices: readChoices(),
++}));
++
++const choiceKey = ({ id, folder }: Mod) => (folder === null ? id : `folder:${id}`);
++
++/** One from the folder starts off, and goes off again when it wants more than before. */
++export function isOn(mod: Mod, choices: ModsState["choices"]): boolean {
++  const choice = choices[choiceKey(mod)];
++  if (choice === undefined) return mod.folder === null;
++  return choice !== false && mod.permissions.every((permission) => choice.includes(permission));
++}
++
++export function setModOn(mod: Mod, on: boolean): void {
++  const choices = {
++    ...useMods.getState().choices,
++    [choiceKey(mod)]: on ? mod.permissions : (false as const),
++  };
++  useMods.setState({ choices });
++  closeStopped();
++  try {
++    window.localStorage.setItem(CHOICES_KEY, JSON.stringify(choices));
++  } catch {
++    // The choice still holds until the window closes.
++  }
++}
++
++/** Popups of mods that are off or gone. */
++function closeStopped(): void {
++  const { mods, choices } = useMods.getState();
++  const running = new Set(mods.filter((mod) => isOn(mod, choices)).map(({ id }) => `mod:${id}`));
++  const { games } = useTaikoStore.getState();
++  const kept = Object.entries(games).filter(
++    ([, { game }]) => !game.startsWith("mod:") || running.has(game),
++  );
++  if (kept.length < Object.keys(games).length) {
++    useTaikoStore.setState({ games: Object.fromEntries(kept) });
++  }
++}
++
++async function readShipped(path: string): Promise<string | null> {
++  const response = await fetch(`/${MODS_FOLDER}/${path}`).catch(() => null);
++  return response?.ok ? response.text() : null;
++}
++
++async function shippedMods(): Promise<Mod[]> {
++  const names: unknown = JSON.parse((await readShipped("index.json")) ?? "[]");
++  if (!Array.isArray(names)) return [];
++  const found = await Promise.all(
++    names.map(async (name) => {
++      const manifest = parseManifest((await readShipped(`${name}/${MANIFEST_FILE}`)) ?? "");
++      return typeof manifest === "string" ? [] : [{ ...manifest, folder: null }];
++    }),
++  );
++  return found.flat();
++}
++
++let scanning: Promise<void> | null = null;
++
++export function scanMods(): Promise<void> {
++  scanning ??= (async () => {
++    const { target } = useFolders.getState();
++    const shipped = shippedMods().catch((): Mod[] => []);
++    const folders = target === null ? [] : ((await listFolders(target, MODS_FOLDER)) ?? []);
++    const texts = await Promise.all(
++      folders.slice(0, MOST_MODS).map(async (folder) => {
++        const path = `${MODS_FOLDER}/${folder}`;
++        const files = (await listFiles(target!, path)) ?? [];
++        const text = files.includes(MANIFEST_FILE)
++          ? await readText(target!, `${path}/${MANIFEST_FILE}`)
++          : null;
++        return { folder, text };
++      }),
++    );
++    const mods = new Map((await shipped).map((mod) => [mod.id, mod]));
++    const broken: { folder: string; reason: string }[] = [];
++    const taken = new Set<string>();
++    for (const { folder, text } of texts) {
++      const manifest = text === null ? `${MANIFEST_FILE} is missing` : parseManifest(text);
++      if (typeof manifest === "string") broken.push({ folder, reason: manifest });
++      else if (taken.has(manifest.id)) broken.push({ folder, reason: "id is used twice" });
++      else {
++        taken.add(manifest.id);
++        mods.set(manifest.id, { ...manifest, folder });
 +      }
 +    }
-+    for (const at of seen) all.add(at);
-+  }
-+  return all;
-+}
-+
-+const fullRows = (board: Board): number[] =>
-+  Array.from({ length: ROWS }, (_, row) => row).filter((row) =>
-+    board.slice(row * COLUMNS, (row + 1) * COLUMNS).every((lily) => lily !== null),
-+  );
-+
-+/** Washes full rows, again and again as the sinking cells fill new ones. */
-+function settle(game: Game, events: LilyEvent[]): Game {
-+  let { board, score, rows, meter } = game;
-+  for (let chain = 1; ; chain += 1) {
-+    const full = fullRows(board);
-+    if (full.length === 0) break;
-+    const lifted = lift(board, taken(board, full));
-+    const sunk = sink(lifted.board);
-+    const points = (lifted.cells.length * 10 + full.length * 50) * chain;
-+    board = sunk.board;
-+    score += points;
-+    rows += full.length;
-+    meter = Math.min(KOI_FULL, meter + lifted.cells.length);
-+    events.push({
-+      type: "washed",
-+      cells: lifted.cells,
-+      rows: full,
-+      chain,
-+      points,
-+      falls: sunk.falls,
-+      board,
-+    });
-+  }
-+  const level = 1 + Math.floor(rows / ROWS_PER_LEVEL);
-+  if (level > game.level) events.push({ type: "level", level });
-+  return { ...game, board, score, rows, meter, level };
-+}
-+
-+/** Puts the falling piece down where it is and brings the next one in. */
-+export function lock(game: Game, random: Random): Turn {
-+  if (game.over) return { game, events: [] };
-+  const { piece } = game;
-+  const board = [...game.board];
-+  const cells = spotsOf(piece).map(([x, y], i): Placed => {
-+    const lily = { color: piece.color, bloom: i === piece.bloom };
-+    board[y * COLUMNS + x] = lily;
-+    return { ...lily, x, y };
++    useMods.setState({ mods: [...mods.values()], broken });
++    closeStopped();
++  })().finally(() => {
++    scanning = null;
 +  });
-+  const events: LilyEvent[] = [{ type: "placed", cells, board }];
-+  const settled = settle({ ...game, board, score: game.score + 5 }, events);
-+  const [coming, ...waiting] = settled.next;
-+  const over = !fits(settled.board, coming!);
-+  if (over) events.push({ type: "over" });
-+  return {
-+    game: { ...settled, piece: coming!, next: [...waiting, randomPiece(random)], over },
-+    events,
-+  };
++  return scanning;
 +}
 +
-+export function hardDrop(game: Game, random: Random): Turn {
-+  if (game.over) return { game, events: [] };
-+  const y = ghostY(game);
-+  const rows = y - game.piece.y;
-+  return lock({ ...game, score: game.score + rows, piece: { ...game.piece, y } }, random);
++/** Read each time it opens, so a changed script needs no restart. */
++export function readScript({ id, folder, popup }: Mod): Promise<string | null> {
++  if (folder === null) return readShipped(`${id}/${popup}`);
++  const { target } = useFolders.getState();
++  return target === null
++    ? Promise.resolve(null)
++    : readText(target, `${MODS_FOLDER}/${folder}/${popup}`);
 +}
 +
-+/** The koi eats the lowest rows. `null` while the meter is not full or there is nothing to eat. */
-+export function releaseKoi(game: Game): Turn | null {
-+  if (game.over || game.meter < KOI_FULL) return null;
-+  const from = COLUMNS * (ROWS - KOI_ROWS);
-+  const low = Array.from({ length: COLUMNS * KOI_ROWS }, (_, i) => from + i);
-+  const lifted = lift(game.board, low);
-+  if (lifted.cells.length === 0) return null;
-+  const sunk = sink(lifted.board);
-+  const points = lifted.cells.length * 5;
-+  const events: LilyEvent[] = [
-+    { type: "koi", cells: lifted.cells, points, falls: sunk.falls, board: sunk.board },
-+  ];
-+  const settled = settle(
-+    { ...game, board: sunk.board, score: game.score + points, meter: 0 },
-+    events,
-+  );
-+  if (fits(settled.board, settled.piece)) return { game: settled, events };
-+  // [cheesecake] a cell sank into the falling piece, so it starts again from the top
-+  const piece = atTop(settled.piece);
-+  const over = !fits(settled.board, piece);
-+  if (over) events.push({ type: "over" });
-+  return { game: { ...settled, piece, over }, events };
-+}
-diff --git a/apps/web/src/lilyfall/sound.ts b/apps/web/src/lilyfall/sound.ts
-new file mode 100644
-index 000000000..203c89549
---- /dev/null
-+++ b/apps/web/src/lilyfall/sound.ts
-@@ -0,0 +1,105 @@
-+/** Small plucks on a pentatonic scale and a splash. No music. */
-+import { openMixer, type Mixer } from "../sound/mixer";
-+
-+const SCALE = [262, 294, 330, 392, 440];
-+
-+const noteAt = (step: number): number =>
-+  SCALE[step % SCALE.length]! * 2 ** Math.min(2, Math.floor(step / SCALE.length));
-+
-+export class LilySound {
-+  private mixer: Mixer | null = null;
-+  private noise: AudioBuffer | null = null;
-+  private closed = false;
-+
-+  private open(): Mixer | null {
-+    if (this.closed) return null;
-+    this.mixer ??= openMixer();
-+    if (this.mixer.context.state === "suspended") {
-+      void this.mixer.context.resume().catch(() => {});
-+    }
-+    return this.mixer;
-+  }
-+
-+  private pluck(step: number, delay = 0, loud = 0.22, long = 0.28): OscillatorNode | null {
-+    const mixer = this.open();
-+    if (!mixer) return null;
-+    const { context } = mixer;
-+    const at = context.currentTime + delay;
-+    const tone = context.createOscillator();
-+    const gain = context.createGain();
-+    tone.type = "triangle";
-+    tone.frequency.value = noteAt(step);
-+    gain.gain.setValueAtTime(0, at);
-+    gain.gain.linearRampToValueAtTime(loud, at + 0.006);
-+    gain.gain.exponentialRampToValueAtTime(0.001, at + long);
-+    tone.connect(gain).connect(mixer.effects);
-+    tone.start(at);
-+    tone.stop(at + long + 0.02);
-+    return tone;
-+  }
-+
-+  private splash(): void {
-+    const mixer = this.open();
-+    if (!mixer) return;
-+    const { context } = mixer;
-+    if (!this.noise) {
-+      this.noise = context.createBuffer(1, context.sampleRate * 0.5, context.sampleRate);
-+      const data = this.noise.getChannelData(0);
-+      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-+    }
-+    const at = context.currentTime;
-+    const source = context.createBufferSource();
-+    const band = context.createBiquadFilter();
-+    const gain = context.createGain();
-+    source.buffer = this.noise;
-+    band.type = "bandpass";
-+    band.frequency.setValueAtTime(2600, at);
-+    band.frequency.exponentialRampToValueAtTime(420, at + 0.4);
-+    gain.gain.setValueAtTime(0.22, at);
-+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
-+    source.connect(band).connect(gain).connect(mixer.effects);
-+    source.start(at);
-+  }
-+
-+  turn(): void {
-+    this.pluck(7, 0, 0.05, 0.08);
-+  }
-+
-+  place(): void {
-+    this.pluck(0, 0, 0.16, 0.16);
-+  }
-+
-+  wash(chain: number, delay: number): void {
-+    this.splash();
-+    for (let i = 0; i < 3; i += 1) this.pluck(chain + i * 2, delay + i * 0.07);
-+  }
-+
-+  koi(): void {
-+    this.splash();
-+    for (let i = 0; i < 7; i += 1) this.pluck(i + 2, i * 0.09, 0.16, 0.35);
-+  }
-+
-+  level(): void {
-+    this.pluck(7, 0.15);
-+    this.pluck(10, 0.28, 0.22, 0.5);
-+  }
-+
-+  over(): void {
-+    const last = [7, 5, 3, 0].map((step, i) => this.pluck(step, i * 0.18, 0.2, 0.5)).at(-1);
-+    // [cheesecake] the audio thread rests once the last note has rung out
-+    if (last) last.onended = () => this.rest();
-+  }
-+
-+  /** Lets the audio thread rest while nothing plays; the next sound wakes it. */
-+  rest(): void {
-+    if (this.mixer?.context.state === "running") {
-+      void this.mixer.context.suspend().catch(() => {});
-+    }
-+  }
-+
-+  close(): void {
-+    this.closed = true;
-+    this.mixer?.close();
-+    this.mixer = null;
-+  }
++export async function openModsFolder(): Promise<void> {
++  const { target } = useFolders.getState();
++  if (target !== null) await openFolder(target, MODS_FOLDER, { "README.md": FOLDER_GUIDE });
 +}
 diff --git a/apps/web/src/motion.css b/apps/web/src/motion.css
 new file mode 100644
@@ -28241,7 +27306,7 @@ index 000000000..763dd273a
 +}
 diff --git a/apps/web/src/sound/mixer.ts b/apps/web/src/sound/mixer.ts
 new file mode 100644
-index 000000000..472a843c7
+index 000000000..3f840dce1
 --- /dev/null
 +++ b/apps/web/src/sound/mixer.ts
 @@ -0,0 +1,116 @@
@@ -28303,7 +27368,7 @@ index 000000000..472a843c7
 +}
 +
 +/** Loudness is heard roughly as a square, so half the slider sounds half as loud. */
-+const gainOf = ({ volume, muted }: SoundState): number => (muted ? 0 : volume * volume);
++export const gainOf = ({ volume, muted }: SoundState): number => (muted ? 0 : volume * volume);
 +
 +/** Rounds off what gets too loud instead of cutting it, without any delay. Covers twice full level. */
 +function softEdge(): Float32Array<ArrayBuffer> {
@@ -28709,10 +27774,10 @@ index 000000000..6cca57857
 +}
 diff --git a/apps/web/src/taiko/GameHost.tsx b/apps/web/src/taiko/GameHost.tsx
 new file mode 100644
-index 000000000..871294062
+index 000000000..6cac9be25
 --- /dev/null
 +++ b/apps/web/src/taiko/GameHost.tsx
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,121 @@
 +/**
 + * Games live here, beside the chats, each in an element of its own. The chat a game was opened in
 + * takes that element in; in any other chat the game stays as it is, paused, until you come back.
@@ -28722,17 +27787,29 @@ index 000000000..871294062
 +import { createPortal } from "react-dom";
 +import { create } from "zustand";
 +
++import { useMods } from "../mods/store";
 +import { gameKey, useTaikoStore, type ChatGame, type OpenGame } from "./store";
 +
 +const TaikoStage = lazy(() => import("./TaikoStage"));
 +const DoomStage = lazy(() => import("../doom/DoomStage"));
-+const LilyfallStage = lazy(() => import("../lilyfall/LilyfallStage"));
++const ModStage = lazy(() => import("../mods/ModStage"));
 +
 +interface Slot {
 +  readonly element: HTMLElement;
 +  readonly onClosed: () => void;
 +}
 +const useSlots = create<Readonly<Record<string, Slot>>>(() => ({}));
++
++/** A frame that leaves the page starts over, so mods of other chats wait in here. */
++const parked = document.createElement("div");
++parked.hidden = true;
++
++function move(element: Element, into: HTMLElement): void {
++  if (!parked.isConnected) document.body.append(parked);
++  if (element.isConnected && into.isConnected && "moveBefore" in into) {
++    (into as { moveBefore: (node: Element, before: null) => void }).moveBefore(element, null);
++  } else into.append(element);
++}
 +
 +/** The place in a chat where its game shows. */
 +export function GameSlot({
@@ -28753,6 +27830,8 @@ index 000000000..871294062
 +    const slot = { element: place.current!, onClosed };
 +    useSlots.setState({ [key]: slot });
 +    return () => {
++      // [cheesecake] now, while the chat is still on the page
++      for (const mod of slot.element.querySelectorAll(":scope > [data-mod]")) move(mod, parked);
 +      if (useSlots.getState()[key] !== slot) return;
 +      const { [key]: _gone, ...rest } = useSlots.getState();
 +      useSlots.setState(rest, true);
@@ -28772,9 +27851,13 @@ index 000000000..871294062
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the game's element into the chat that is on screen
 +  useLayoutEffect(() => {
 +    if (place === undefined) return;
-+    place.append(element);
-+    return () => element.remove();
++    move(element, place);
++    return () => {
++      if (element.dataset.mod === undefined) element.remove();
++    };
 +  }, [element, place]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a closed game's element is not React's to remove
++  useLayoutEffect(() => () => element.remove(), [element]);
 +  return null;
 +}
 +
@@ -28783,8 +27866,10 @@ index 000000000..871294062
 +  const [element] = useState(() => {
 +    const made = document.createElement("div");
 +    made.style.display = "contents";
++    if (game.game.startsWith("mod:")) made.dataset.mod = "";
 +    return made;
 +  });
++  const mod = useMods((state) => state.mods.find(({ id: own }) => `mod:${own}` === game.game));
 +  const place = slot?.element;
 +  const shared = {
 +    threadRef: game.threadRef,
@@ -28796,12 +27881,12 @@ index 000000000..871294062
 +      <Attach element={element} place={place} />
 +      {createPortal(
 +        <Suspense fallback={null}>
-+          {game.game === "lilyfall" ? (
-+            <LilyfallStage {...shared} />
-+          ) : game.game === "doom" ? (
++          {game.game === "doom" ? (
 +            <DoomStage {...shared} />
-+          ) : (
++          ) : game.game === "taiko" || game.game === "chunithm" ? (
 +            <TaikoStage {...shared} game={game.game} />
++          ) : mod === undefined ? null : (
++            <ModStage {...shared} mod={mod} />
 +          )}
 +        </Suspense>,
 +        element,
@@ -29364,10 +28449,10 @@ index 000000000..a4c5297c8
 +}
 diff --git a/apps/web/src/taiko/TaikoSettings.tsx b/apps/web/src/taiko/TaikoSettings.tsx
 new file mode 100644
-index 000000000..7a939a770
+index 000000000..32ba19394
 --- /dev/null
 +++ b/apps/web/src/taiko/TaikoSettings.tsx
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,146 @@
 +/** The controls of the hidden game outside its stage. In the main bundle, so kept small. */
 +import { T, useGT } from "gt-react";
 +import { Maximize2Icon, Minimize2Icon, SkullIcon } from "lucide-react";
@@ -29509,10 +28594,7 @@ index 000000000..7a939a770
 +        </>
 +      )}
 +      <p className="text-xs text-muted-foreground">
-+        <T>
-+          Adds /taiko, /chunithm, /lilyfall, /doom, /bad-apple, /sidekick and /spotify to the
-+          message box.
-+        </T>
++        <T>Adds /taiko, /chunithm, /doom, /bad-apple, /sidekick and /spotify to the message box.</T>
 +      </p>
 +    </div>
 +  );
@@ -38095,10 +37177,10 @@ index 000000000..d7dba7848
 +}
 diff --git a/apps/web/src/taiko/store.ts b/apps/web/src/taiko/store.ts
 new file mode 100644
-index 000000000..ce005c9f8
+index 000000000..24b7ed3a0
 --- /dev/null
 +++ b/apps/web/src/taiko/store.ts
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,148 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts";
 +import { create } from "zustand";
 +
@@ -38109,10 +37191,10 @@ index 000000000..ce005c9f8
 +const COVER_KEY = "t3code:surprise-me:cover";
 +const EVIL_KEY = "t3code:surprise-me:evil";
 +
-+/** The drum game, the one where notes come down the lanes of a floor, falling lily pads, or Doom. */
-+export type ChatGame = "taiko" | "chunithm" | "lilyfall" | "doom";
++/** The drum game, the one where notes come down the lanes of a floor, Doom, or the popup of a mod. */
++export type ChatGame = "taiko" | "chunithm" | "doom" | `mod:${string}`;
 +/** The games that play songs. */
-+export type SongGame = Exclude<ChatGame, "lilyfall" | "doom">;
++export type SongGame = Exclude<ChatGame, "doom" | `mod:${string}`>;
 +
 +/** Colored dots, or the same picture as fine square pixels. */
 +export type TaikoStyle = "ascii" | "blocks";
@@ -38236,7 +37318,11 @@ index 000000000..ce005c9f8
 +}
 +
 +export function setTaikoEnabled(enabled: boolean): void {
-+  useTaikoStore.setState(enabled ? { enabled } : { enabled, games: {} });
++  // mods have switches of their own
++  const mods = Object.entries(useTaikoStore.getState().games).filter(([, { game }]) =>
++    game.startsWith("mod:"),
++  );
++  useTaikoStore.setState(enabled ? { enabled } : { enabled, games: Object.fromEntries(mods) });
 +  try {
 +    window.localStorage.setItem(STORAGE_KEY, enabled ? "on" : "off");
 +  } catch {
@@ -40796,10 +39882,10 @@ index 000000000..3814ca8c9
 +}
 diff --git a/apps/web/src/wallpaper/WallpaperBackdrop.tsx b/apps/web/src/wallpaper/WallpaperBackdrop.tsx
 new file mode 100644
-index 000000000..077994c97
+index 000000000..9546c6929
 --- /dev/null
 +++ b/apps/web/src/wallpaper/WallpaperBackdrop.tsx
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,302 @@
 +import "./wallpaper.css";
 +
 +import { useAtomValue } from "@effect/atom-react";
@@ -40818,6 +39904,7 @@ index 000000000..077994c97
 +import { LookPicture, LookShade, useLookImage } from "./LookPicture";
 +import { calmTransitions } from "../lib/calmTransitions";
 +import { DEFAULT_ACCENT, isPond, paneOf, readableOn, useWallpaper, type Look } from "./looks";
++import { scanMods } from "../mods/store";
 +import { useTaikoStore } from "../taiko/store";
 +import { isOpenSpace } from "./openSpace";
 +import { SceneView, type SceneSink } from "./SceneView";
@@ -40891,6 +39978,7 @@ index 000000000..077994c97
 +      if (Date.now() - last < SCAN_REST_MS) return;
 +      last = Date.now();
 +      void scanFolders().catch(() => {});
++      void scanMods().catch(() => {});
 +    };
 +    scan();
 +    window.addEventListener("focus", scan);
@@ -41173,10 +40261,10 @@ index 000000000..d8503e772
 +}
 diff --git a/apps/web/src/wallpaper/WallpaperSettings.tsx b/apps/web/src/wallpaper/WallpaperSettings.tsx
 new file mode 100644
-index 000000000..3a013ee5c
+index 000000000..3e7e052ca
 --- /dev/null
 +++ b/apps/web/src/wallpaper/WallpaperSettings.tsx
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,732 @@
 +import { T, useGT } from "gt-react";
 +import { CopyIcon, FolderOpenIcon, PlusIcon, Trash2Icon } from "lucide-react";
 +import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -41195,6 +40283,7 @@ index 000000000..3a013ee5c
 +import { Textarea } from "../components/ui/textarea";
 +import { useTheme } from "../hooks/useTheme";
 +import { ClaudeBarSetting } from "../claudeBar/ClaudeBarSetting";
++import { ModSettings } from "../mods/ModSettings";
 +import { TaikoSetting } from "../taiko/TaikoSettings";
 +import { IMAGE_TYPES, type ImageProblem } from "../lib/imageLibrary";
 +import { cn } from "../lib/utils";
@@ -41807,6 +40896,7 @@ index 000000000..3a013ee5c
 +        </div>
 +        {look.scene === undefined ? null : <SceneRateField />}
 +        <TaikoSetting />
++        <ModSettings />
 +        <ClaudeBarSetting />
 +        <RendererField />
 +        {look.scene === "koi" ? (
@@ -41896,6 +40986,7 @@ index 000000000..3a013ee5c
 +        {active === undefined ? (
 +          <>
 +            <TaikoSetting />
++            <ModSettings />
 +            <ClaudeBarSetting />
 +            <RendererField />
 +          </>

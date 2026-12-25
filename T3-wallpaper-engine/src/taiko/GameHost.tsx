@@ -7,17 +7,29 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState, type CSSProperties }
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 
+import { useMods } from "../mods/store";
 import { gameKey, useTaikoStore, type ChatGame, type OpenGame } from "./store";
 
 const TaikoStage = lazy(() => import("./TaikoStage"));
 const DoomStage = lazy(() => import("../doom/DoomStage"));
-const LilyfallStage = lazy(() => import("../lilyfall/LilyfallStage"));
+const ModStage = lazy(() => import("../mods/ModStage"));
 
 interface Slot {
   readonly element: HTMLElement;
   readonly onClosed: () => void;
 }
 const useSlots = create<Readonly<Record<string, Slot>>>(() => ({}));
+
+/** A frame that leaves the page starts over, so mods of other chats wait in here. */
+const parked = document.createElement("div");
+parked.hidden = true;
+
+function move(element: Element, into: HTMLElement): void {
+  if (!parked.isConnected) document.body.append(parked);
+  if (element.isConnected && into.isConnected && "moveBefore" in into) {
+    (into as { moveBefore: (node: Element, before: null) => void }).moveBefore(element, null);
+  } else into.append(element);
+}
 
 /** The place in a chat where its game shows. */
 export function GameSlot({
@@ -38,6 +50,8 @@ export function GameSlot({
     const slot = { element: place.current!, onClosed };
     useSlots.setState({ [key]: slot });
     return () => {
+      // [cheesecake] now, while the chat is still on the page
+      for (const mod of slot.element.querySelectorAll(":scope > [data-mod]")) move(mod, parked);
       if (useSlots.getState()[key] !== slot) return;
       const { [key]: _gone, ...rest } = useSlots.getState();
       useSlots.setState(rest, true);
@@ -57,9 +71,13 @@ function Attach({ element, place }: { element: HTMLElement; place: HTMLElement |
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the game's element into the chat that is on screen
   useLayoutEffect(() => {
     if (place === undefined) return;
-    place.append(element);
-    return () => element.remove();
+    move(element, place);
+    return () => {
+      if (element.dataset.mod === undefined) element.remove();
+    };
   }, [element, place]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a closed game's element is not React's to remove
+  useLayoutEffect(() => () => element.remove(), [element]);
   return null;
 }
 
@@ -68,8 +86,10 @@ function HostedGame({ id, game }: { id: string; game: OpenGame }) {
   const [element] = useState(() => {
     const made = document.createElement("div");
     made.style.display = "contents";
+    if (game.game.startsWith("mod:")) made.dataset.mod = "";
     return made;
   });
+  const mod = useMods((state) => state.mods.find(({ id: own }) => `mod:${own}` === game.game));
   const place = slot?.element;
   const shared = {
     threadRef: game.threadRef,
@@ -81,12 +101,12 @@ function HostedGame({ id, game }: { id: string; game: OpenGame }) {
       <Attach element={element} place={place} />
       {createPortal(
         <Suspense fallback={null}>
-          {game.game === "lilyfall" ? (
-            <LilyfallStage {...shared} />
-          ) : game.game === "doom" ? (
+          {game.game === "doom" ? (
             <DoomStage {...shared} />
-          ) : (
+          ) : game.game === "taiko" || game.game === "chunithm" ? (
             <TaikoStage {...shared} game={game.game} />
+          ) : mod === undefined ? null : (
+            <ModStage {...shared} mod={mod} />
           )}
         </Suspense>,
         element,

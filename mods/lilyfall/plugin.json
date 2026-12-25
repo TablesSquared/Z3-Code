@@ -1,0 +1,11 @@
+{
+  "id": "lilyfall",
+  "apiVersion": 1,
+  "name": "Tetris",
+  "version": "1.0.0",
+  "description": "Play pond-themed Tetris in the chat window",
+  "command": "tetris",
+  "entries": { "popup": "main.js" },
+  "permissions": ["replies"],
+  "styles": true
+}
