@@ -1,0 +1,331 @@
+/* Loaded with the game's chunk, so none of it exists before the command. */
+
+/* The stage takes its share of the chat column; the timeline above gets what is left. */
+[data-taiko-stage] {
+  position: relative;
+  flex: 0 0 var(--taiko-height, max(76%, calc(var(--taiko-composer) + 270px)));
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  transition: flex-basis 400ms cubic-bezier(0.32, 0.72, 0, 1);
+
+  @starting-style {
+    flex-basis: 0%;
+  }
+}
+
+[data-taiko-stage][data-closing] {
+  flex-basis: 0%;
+}
+
+[data-taiko-panel] {
+  position: absolute;
+  /* same side space and width limit as .chat-composer-lane, so it lines up with the message box */
+  --taiko-side: 0.75rem;
+  inset-block: 2px calc(var(--taiko-composer) + 10px);
+  inset-inline-start: calc(
+    env(safe-area-inset-left) + var(--taiko-side) + var(--chat-lane-inset-start, 0px)
+  );
+  inset-inline-end: calc(
+    env(safe-area-inset-right) + var(--taiko-side) + var(--chat-lane-inset-end, 0px)
+  );
+  max-width: var(--chat-content-max-width);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+@media (min-width: 640px) {
+  [data-taiko-panel] {
+    --taiko-side: 3rem;
+  }
+}
+
+[data-taiko-stage][data-wide] > [data-taiko-panel] {
+  --taiko-side: 8px;
+  max-width: none;
+}
+
+/* Over a wallpaper the pane shows through, with enough tint to read on. */
+html[data-look] [data-taiko-panel] {
+  background: color-mix(in srgb, var(--look-panel, #0c0e0f) 78%, transparent);
+}
+
+[data-taiko-view] {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-taiko-view] > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+[data-taiko-view] > [data-taiko-floor] {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+[data-taiko-view] > [data-taiko-floor][hidden] {
+  display: none;
+}
+
+[data-taiko-art] {
+  image-rendering: pixelated;
+}
+
+[data-taiko-corner] {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+}
+
+[data-taiko-menu] {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+/* keeps the first line clear of the volume and close buttons */
+[data-taiko-menu] > :first-child {
+  padding-right: 66px;
+}
+
+[data-taiko-bubble] {
+  flex: none;
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+[data-taiko-search] {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  border-bottom: 1px dashed var(--muted-foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+[data-taiko-search]:focus {
+  border-bottom: 2px solid #f0663c;
+}
+
+/* The picture stands to the right of the songs. */
+[data-taiko-songs] {
+  container-type: size;
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  align-items: center;
+  min-height: 0;
+}
+
+[data-taiko-cover] {
+  position: relative;
+  flex: none;
+  order: 1;
+  width: min(36cqw, 100cqh, 340px);
+  aspect-ratio: 1;
+  cursor: pointer;
+  outline: none;
+}
+
+[data-taiko-cover] > [data-taiko-verdict] {
+  font-size: 18px;
+  font-weight: 900;
+  color: #6b93c9;
+}
+
+[data-taiko-verdict][data-cleared] {
+  color: #e8911c;
+}
+
+[data-taiko-rank] {
+  width: 96px;
+  height: 106px;
+  image-rendering: pixelated;
+}
+
+[data-taiko-tally] {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0 14px;
+}
+
+[data-taiko-tally] dd {
+  font-weight: 700;
+  text-align: right;
+}
+
+[data-taiko-paused] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(10 8 8 / 0.6);
+  color: #fff6e6;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+[data-taiko-paused] > [data-taiko-box] {
+  min-width: 17rem;
+  background: rgb(14 11 11 / 0.92);
+}
+
+[data-taiko-paused] p {
+  margin-bottom: 6px;
+  color: #ffd23f;
+}
+
+[data-taiko-choice] {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+  white-space: pre;
+}
+
+[data-taiko-choice][data-chosen] {
+  background: #f0492f;
+  color: #fff;
+}
+
+[data-taiko-keys] {
+  display: flex;
+  flex: none;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px 4px;
+}
+
+[data-taiko-cap] {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 0 6px;
+  outline: none;
+}
+
+[data-taiko-cap="don"] {
+  color: #e8482c;
+}
+
+[data-taiko-cap="ka"] {
+  color: #1f98bd;
+}
+
+[data-taiko-cap] > span {
+  font-weight: 900;
+  line-height: 1.05;
+  white-space: pre;
+}
+
+[data-taiko-cap] small {
+  min-width: 6ch;
+  font-weight: 700;
+  text-align: left;
+}
+
+[data-taiko-cap]:focus-visible,
+[data-taiko-level]:focus-visible,
+[data-taiko-cover]:focus-visible,
+[data-taiko-choice]:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+[data-taiko-cap][data-lit] {
+  color: #fff;
+  transform: translateY(2px);
+}
+
+[data-taiko-cap="don"][data-lit] {
+  background: #f0492f;
+}
+
+[data-taiko-cap="ka"][data-lit] {
+  background: #24a8d0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-taiko-stage] {
+    transition: none;
+  }
+
+  [data-taiko-level][data-chosen],
+  [data-taiko-cap][data-lit] {
+    transform: none;
+  }
+}
+
+[data-taiko-setup] > [data-taiko-box] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(38rem, 92%);
+}
+
+[data-taiko-setup] p {
+  margin: 0;
+}
+
+[data-taiko-setup] small {
+  font-weight: 400;
+}
+
+/* the floor, with a line every four cells */
+[data-taiko-strip] {
+  display: grid;
+  gap: 3px;
+  padding: 3px 0;
+  background: repeating-linear-gradient(90deg, rgb(170 160 255 / 0.5) 0 1px, transparent 1px 25%);
+}
+
+[data-taiko-strip] > div {
+  overflow: hidden;
+  position: relative;
+  height: 30px;
+}
+
+[data-taiko-strip] span {
+  background: rgb(14 11 11);
+  position: absolute;
+  inset-block: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(170 160 255 / 0.45);
+  border-radius: 5px;
+}
+
+[data-taiko-strip] span[data-down] {
+  background: #ffd23f;
+  color: #1a1212;
+}

@@ -1,0 +1,243 @@
+@keyframes look-in {
+  from {
+    opacity: 0;
+    filter: blur(18px);
+    transform: scale(1.06);
+  }
+}
+
+@keyframes look-out {
+  to {
+    opacity: 0;
+    filter: blur(18px);
+    transform: scale(1.06);
+  }
+}
+
+[data-look-layer="entering"] {
+  animation: look-in 1000ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-look-layer="leaving"] {
+  animation: look-out 700ms ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-look-layer] {
+    animation-duration: 1ms;
+  }
+}
+
+/* The page turns clear so the look shows; what holds text or floats keeps a panel. */
+html[data-look] {
+  --look-panel: #fbfbfa;
+  --background: transparent !important;
+  --app-chrome-background: transparent !important;
+  --sidebar-stage-fade: transparent !important;
+}
+
+html.dark[data-look] {
+  --look-panel: #0c0e0f;
+}
+
+html[data-look] :is(body, #root, [data-workspace-area="conversation"], [data-chat-header]) {
+  background: transparent !important;
+}
+
+html[data-look] :is([data-app-sidebar], [data-slot="sidebar-inner"]) {
+  --background: transparent !important;
+  --sidebar: transparent !important;
+}
+
+html[data-look] [data-slot="sidebar-container"] {
+  background: transparent !important;
+}
+
+/* The panel itself is a GlassPane inside; its host only has to be clear. */
+html[data-look] :is([data-look-host], [data-thread-details-card], [data-slot="composer-host"]) {
+  background: transparent !important;
+  backdrop-filter: none !important;
+}
+
+html[data-look] :is([data-look-host], [data-thread-details-card]) {
+  --background: transparent;
+}
+
+html[data-look] [data-slot="composer-shell"] {
+  --chat-composer-glass-surface: transparent;
+}
+
+html[data-look] :is([data-slot="composer-shell"], [data-slot="composer-host"])::before {
+  display: none;
+}
+
+[data-look-pane] {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Glass floats: the same gap on every side, and corners that follow the window's. */
+[data-look-pane]:is([data-look-pane="glass"], [data-look-pane="frost"]) {
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.14),
+    0 1px 2px rgb(0 0 0 / 0.18),
+    0 8px 28px rgb(0 0 0 / 0.2);
+}
+
+[data-look-part="sidebar"]:is([data-look-pane="glass"], [data-look-pane="frost"]) {
+  inset: 6px 0 6px 6px;
+  border-radius: 20px;
+}
+
+[data-look-part="right"]:is([data-look-pane="glass"], [data-look-pane="frost"]) {
+  inset: 6px 6px 6px 0;
+  border-radius: 20px;
+}
+
+[data-thread-details-card] > [data-look-part="right"] {
+  inset: 0 !important;
+  border-radius: inherit !important;
+}
+
+/* The light on the rim, drawn by `rimLight` for the direction each part of the edge faces. */
+[data-look-tint] {
+  position: absolute;
+  inset: 18px;
+  border-radius: 6px;
+  background: var(--tint);
+  box-shadow: 0 0 12px 10px var(--tint);
+}
+
+[data-look-rim] {
+  position: absolute;
+  inset: 0;
+  border-style: solid;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  [data-look-pane] {
+    background: var(--look-panel, #0c0e0f) !important;
+    backdrop-filter: none !important;
+  }
+}
+
+[data-look-pane="frost"]::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgb(255 255 255 / 0.07);
+  content: "";
+}
+
+/* 20px corners with 8px inside the glass leave 12px corners for what sits in them. */
+html:is([data-look-sidebar="glass"], [data-look-sidebar="frost"]) {
+  --sidebar-content-inset: 0.875rem;
+}
+
+html:is([data-look-sidebar="glass"], [data-look-sidebar="frost"]) [data-slot="sidebar-container"] {
+  --control-radius: 0.75rem;
+  border-color: transparent;
+}
+
+html:is([data-look-right="glass"], [data-look-right="frost"]) {
+  & [data-look-host] {
+    border-color: transparent;
+  }
+
+  /* The window's buttons stand on this glass: as far from its edge as from its top. */
+  &:not(.wco) {
+    --workspace-controls-right: calc(env(safe-area-inset-right) + 1.25rem);
+  }
+
+  & [data-look-host="inline"] [data-look-content],
+  & [data-look-host="sidebar"] [data-look-content] {
+    padding: 0 6px 6px 0;
+    clip-path: inset(6px 6px 6px 0 round 20px);
+  }
+
+  & [data-look-host="inline"] [data-look-pinned] {
+    width: calc(var(--resizable-width) - 7px) !important;
+  }
+
+  & [data-thread-details-card] {
+    border-color: transparent;
+  }
+}
+
+/* Where the system draws its window buttons over the page, the glass starts below them: a clear
+   strip holds the buttons of the window, and the panel's tabs get a row of their own. */
+html.wco[data-look] {
+  &
+    [data-slot="sidebar-container"]
+    [data-look-pane]:is([data-look-pane="glass"], [data-look-pane="frost"]),
+  &
+    [data-look-host]:is([data-look-host="inline"], [data-look-host="sidebar"])
+    > [data-look-pane]:is([data-look-pane="glass"], [data-look-pane="frost"]) {
+    top: var(--workspace-topbar-height);
+  }
+}
+
+html.wco:is([data-look-right="glass"], [data-look-right="frost"])
+  :is([data-look-host="inline"], [data-look-host="sidebar"]) {
+  & [data-look-content] {
+    clip-path: inset(0 6px 6px 0 round 0 0 20px 20px);
+  }
+
+  & [data-right-panel-tabbar] {
+    height: calc(2 * var(--workspace-topbar-height));
+    min-height: calc(2 * var(--workspace-topbar-height));
+    padding-top: var(--workspace-topbar-height);
+    padding-right: 0.5rem;
+  }
+
+  & [data-right-panel-tabbar] > [data-window-controls-space] {
+    display: none;
+  }
+}
+
+html[data-look] [data-slot="sidebar-inset"] {
+  background: color-mix(in srgb, var(--look-panel) 25%, transparent) !important;
+}
+
+html[data-look]
+  :is(
+    .alert-glass,
+    .surface-glass,
+    .dialog-glass,
+    .text-background,
+    .fill-background,
+    [class*="bg-background/"],
+    .bg-background:not(main):is(.sticky, .fixed, .absolute, [class^="rounded"], [class*=" rounded"])
+  ),
+html[data-look] :is([data-slot$="dialog-popup"], [data-app-sidebar][role="dialog"]) {
+  --background: var(--look-panel) !important;
+}
+
+html[data-look] :is([data-settings-page-scroll], [data-thread-terminal-drawer]) {
+  background: color-mix(in srgb, var(--look-panel) 72%, transparent) !important;
+  backdrop-filter: blur(20px) saturate(1.3);
+}
+
+html[data-look-accent] {
+  --primary: var(--look-accent) !important;
+  --primary-foreground: var(--look-accent-text) !important;
+  --message-action: var(--look-accent) !important;
+  --message-action-foreground: var(--look-accent-text) !important;
+  --ring: var(--look-accent) !important;
+}
+
+/* Themes such as Cloudbreaker paint their own gradient over the color. */
+html[data-look-accent] :is(.bg-message-action, .bg-primary, [data-slot="switch"][data-checked]) {
+  background-image: none !important;
+}
+
+/* A dialog over a moving picture: blurring the whole window again for every frame costs the most. */
+html[data-look] [data-slot$="dialog-backdrop"] {
+  background: color-mix(in srgb, var(--look-panel) 72%, transparent);
+  backdrop-filter: none;
+}

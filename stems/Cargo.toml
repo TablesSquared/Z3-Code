@@ -1,0 +1,23 @@
+[package]
+name = "zenith-stems"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Live stem mixer for one Windows app: turn drums, bass, vocals or the rest up and down."
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "directml", "api-24"] }
+realfft = "3"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant",
+  "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_Performance",
+] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = 3

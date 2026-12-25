@@ -1,0 +1,195 @@
+/* The frame of characters, shared by the game and the music player. */
+[data-taiko-box] {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+}
+
+[data-taiko-cover] canvas {
+  position: absolute;
+  inset: 10px 9px;
+  width: calc(100% - 18px);
+  height: calc(100% - 20px);
+}
+
+[data-taiko-cover] [data-kind] {
+  position: absolute;
+  right: 14px;
+  bottom: 0;
+  background: var(--look-panel, var(--background));
+  padding: 0 1ch;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+@container (max-width: 359px) {
+  [data-taiko-cover] {
+    display: none;
+  }
+}
+
+[data-taiko-song]:hover,
+[data-taiko-level]:hover {
+  opacity: 0.9;
+}
+
+[data-taiko-wheel] {
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-taiko-song] {
+  display: grid;
+  flex: none;
+  grid-template-columns: 2ch minmax(0, 1fr) auto auto 4.5ch;
+  gap: 8px;
+  align-items: center;
+  height: 22px;
+  cursor: pointer;
+  white-space: pre;
+  opacity: 0.66;
+}
+
+[data-taiko-song] small {
+  opacity: 0.75;
+}
+
+[data-taiko-song][aria-selected="true"] {
+  height: 30px;
+  border-block: 1px dashed #f0663c;
+  background: color-mix(in srgb, #f0663c 18%, transparent);
+  font-size: 14px;
+  opacity: 1;
+}
+
+[data-taiko-crown] {
+  font-size: 12px;
+  font-weight: 900;
+}
+
+[data-taiko-crown="full"] {
+  color: light-dark(#a87400, #ffd23f);
+}
+
+[data-taiko-crown="clear"] {
+  color: light-dark(#4f6b80, #cfe3f2);
+}
+
+[data-taiko-credit] {
+  display: flex;
+  gap: 1ch;
+  justify-content: space-between;
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+[data-tone="easy"] {
+  --taiko-tone: light-dark(#1677ab, #2f9fd8);
+  color: var(--taiko-tone);
+}
+
+[data-tone="normal"] {
+  --taiko-tone: light-dark(#23803a, #38a552);
+  color: var(--taiko-tone);
+}
+
+[data-tone="hard"] {
+  --taiko-tone: light-dark(#a86200, #d98a1c);
+  color: var(--taiko-tone);
+}
+
+[data-tone="oni"] {
+  --taiko-tone: light-dark(#b8247f, #d6409f);
+  color: var(--taiko-tone);
+}
+
+[data-taiko-levels] {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-taiko-level] {
+  flex: 0 1 132px;
+  min-width: 92px;
+  cursor: pointer;
+  text-align: center;
+  opacity: 0.55;
+  outline: none;
+}
+
+[data-taiko-level][data-chosen] {
+  opacity: 1;
+  transform: translateY(-4px);
+}
+
+[data-taiko-level] > [data-taiko-box] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-taiko-level][data-chosen] > [data-taiko-box] {
+  background: color-mix(in srgb, var(--taiko-tone) 20%, transparent);
+}
+
+[data-taiko-level] b {
+  font-size: 15px;
+}
+
+[data-taiko-box] {
+  position: relative;
+  padding: 12px 12px;
+}
+
+[data-taiko-box] > [data-edge],
+[data-taiko-box] > [data-corner] {
+  position: absolute;
+  overflow: hidden;
+  font-weight: 400;
+  line-height: 1;
+  pointer-events: none;
+  white-space: pre;
+  opacity: 0.8;
+}
+
+[data-taiko-box] > [data-edge="top"],
+[data-taiko-box] > [data-edge="bottom"] {
+  left: 6px;
+  right: 6px;
+  height: 1em;
+}
+
+[data-taiko-box] > [data-edge="left"],
+[data-taiko-box] > [data-edge="right"] {
+  top: 9px;
+  bottom: 9px;
+  width: 1ch;
+}
+
+[data-taiko-box] > :is([data-edge="top"], [data-corner="tl"], [data-corner="tr"]) {
+  top: 0;
+}
+
+[data-taiko-box] > :is([data-edge="bottom"], [data-corner="bl"], [data-corner="br"]) {
+  bottom: 0;
+}
+
+[data-taiko-box] > :is([data-edge="left"], [data-corner="tl"], [data-corner="bl"]) {
+  left: 0;
+}
+
+[data-taiko-box] > :is([data-edge="right"], [data-corner="tr"], [data-corner="br"]) {
+  right: 0;
+}

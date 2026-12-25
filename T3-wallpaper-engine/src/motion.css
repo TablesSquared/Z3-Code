@@ -1,0 +1,146 @@
+/* Small answers to an action: short, once, never past the mark, and off with "Animations" or reduced motion. */
+@keyframes motion-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes motion-arrive {
+  from {
+    translate: 0 4px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="true"] {
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* A page slides up the last few pixels; it never fades, so it is readable at once. */
+    &
+      :is(
+        [data-workspace-area="calendar"],
+        [data-workspace-area="tasks"],
+        [data-workspace-area="notes"],
+        [data-workspace-area="settings"],
+        [data-workspace-area="workflows"],
+        [data-workspace-area="issues"],
+        [data-workspace-area="pull-requests"],
+        [data-workspace-area="home"]
+      ) {
+      animation: motion-arrive 220ms var(--motion-ease);
+    }
+
+    & [data-sidebar="menu-button"] > svg {
+      transition: scale 180ms var(--motion-ease);
+    }
+
+    & [data-sidebar="menu-button"]:active > svg {
+      scale: 0.94;
+    }
+
+    & [data-motion-row],
+    & [data-motion-settle] {
+      animation: motion-fade 180ms ease-out;
+    }
+
+    & [data-motion-ring] {
+      transition: stroke-dasharray 500ms var(--motion-ease);
+    }
+
+    /* The glass around the message box catches more light while you write. */
+    & [data-look-part="box"] > [data-look-rim] {
+      opacity: 0.75;
+      transition: opacity 260ms ease-out;
+    }
+
+    & :focus-within > [data-look-part="box"] > [data-look-rim] {
+      opacity: 1;
+    }
+  }
+}
+
+/* A closed sidebar keeps its rows undrawn, and opening it draws them in the same frame. Left on `auto`,
+   the browser finds out a few frames later that they are in view, and the list opens empty. */
+[data-state="collapsed"] [data-app-sidebar] [class*="[content-visibility:auto]"] {
+  content-visibility: hidden;
+}
+
+/* The mark of a segmented switch slides to the new choice. Towards either end the front edge leads and
+   the back edge follows, so it stretches on the way; anchors do the measuring, so no script runs. */
+@supports (anchor-scope: --segment) {
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-still])
+      [data-slot="toggle-group"][data-variant="segmented"]:not([data-multiple]):not(
+        [data-orientation="vertical"]
+      ):has(> [data-pressed]) {
+      --mark: var(--background);
+      --front: 200ms;
+      --back: 200ms;
+      position: relative;
+      anchor-scope: --segment;
+
+      &::before {
+        content: "";
+        position: absolute;
+        top: anchor(--segment top);
+        right: anchor(--segment right);
+        bottom: anchor(--segment bottom);
+        left: anchor(--segment left);
+        border-radius: var(--radius-md);
+        background: var(--mark);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+        transition:
+          left var(--back) cubic-bezier(0.22, 1, 0.36, 1),
+          right var(--front) cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .dark & {
+        --mark: color-mix(in srgb, var(--input) 72%, transparent);
+      }
+
+      &:has(> [data-pressed]:last-child) {
+        --back: 340ms;
+      }
+
+      &:has(> [data-pressed]:first-child) {
+        --front: 340ms;
+      }
+
+      & > [data-pressed] {
+        anchor-name: --segment;
+        background: transparent;
+        box-shadow: none;
+      }
+    }
+  }
+}
+
+/* The right panel and the details card come in from the right, the terminal from below. The chat takes
+   its new size at once and only the panel moves, so nothing is laid out again on the way. Upstream's own
+   width animation (Settings, Panel animations) wins when it is on. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-panel-slides="true"][data-panel-animations="false"] {
+    & [data-preview-panel-mode="inline"],
+    & [data-thread-details-panel="inline"] {
+      transition:
+        translate 400ms cubic-bezier(0.32, 0.72, 0, 1),
+        top 150ms ease-out;
+
+      @starting-style {
+        translate: 100% 0;
+      }
+    }
+
+    & [data-terminal-slide] > div {
+      transition: translate 400ms cubic-bezier(0.32, 0.72, 0, 1);
+
+      @starting-style {
+        translate: 0 100%;
+      }
+    }
+
+    & [data-terminal-slide="false"] > div {
+      translate: 0 100%;
+    }
+  }
+}

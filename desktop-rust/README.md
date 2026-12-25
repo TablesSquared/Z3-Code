@@ -1,0 +1,62 @@
+# Z3 Code: the desktop app in Rust (experimental)
+
+A Rust program that takes the place of Electron. It shows the same Zenith interface in WebView2, the browser engine that is part of Windows 11, so every page, wallpaper, game and glass style is the same code. T3's own Node.js server still does the work behind it.
+
+Only the desktop shell is Rust. The interface is about 456,000 lines of TypeScript and is not rewritten. `../native` is a separate, much smaller experiment that draws its own interface with GPUI.
+
+## Requirements
+
+- Windows 11 with WebView2 (built in)
+- Rust (version in `rust-toolchain.toml`) and Node.js, both on `PATH`
+- the T3 Code checkout in `../../t3code-mata` with its packages installed and the web interface built (`apps/web/dist`)
+
+## Build and start
+
+```powershell
+.\build.ps1
+```
+
+It bundles the server, builds the app and prints where `z3-code.exe` is. Close the app first, and run it again after changing server code. Without the bundle the app runs the server from source: it works, but starts in about 10 s instead of 3.5 s.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--home <folder>` | data folder: threads, settings, wallpapers | `%LOCALAPPDATA%\t3-zenith\home` |
+| `--web <folder>` | built interface | `t3code-mata/apps/web/dist` |
+| `--server <file>` | server entry | the bundle, else the source |
+
+The app has its own data folder, so threads and settings of the Electron app are not there at first.
+
+**Import:** Settings > Environments > Import from T3 Code copies projects, threads and settings, then restarts the app. It is a one-time copy, not a sync, and it replaces what the Rust app had; the old data stays in `userdata-before-import-<time>` in the data folder. The source is only read. Scheduled tasks arrive switched off, so they do not run twice. Not copied: theme, wallpaper and player look, unsent drafts, speech models, and sign-ins to other devices. Continue a thread in one of the two apps only.
+
+Do not point `--home` at the Electron app's folder: two servers cannot share it, and a newer server may upgrade the database so the older app can no longer read it. `/doom` looks for `DOOM1.WAD` in `scratch/doom` inside the data folder.
+
+## Compared with the Electron app
+
+Works: local server with restart after a crash, server on or off, network access, SSH machines, sign-in storage (encrypted by Windows), file and folder pickers, native menus, opening files in editors, dropping files, zoom, theme, full screen, window position, thread pop-outs, SnapShots (Shift+Shift or a chord), playing `/chunithm` on the touchpad (only here: Electron cannot tell the fingers apart), the browser panel (through T3's server browser, as in the web version), one window per data folder.
+
+Not there:
+
+- Electron's own browser engine for the browser panel; the server's browser is used, which streams the page as pictures
+- WSL backends and Tailscale
+- updates from inside the app, and installing the `t3` command
+- `t3://` links and starting the app from another program
+- choosing another interface build
+- the flash and flying picture of a SnapShot, and the window's text beside the picture
+
+Named Z3 Code, with its own icon, so it is not mistaken for T3 Code. The data folder keeps its old name. Some messages inside the shared interface still say T3 Code.
+
+## Files
+
+| File | Job |
+|---|---|
+| `main.rs` | window, messages between page and app |
+| `bridge.js` | `window.desktopBridge`, the interface T3's web code expects |
+| `calls.rs`, `store.rs` | pickers, menus, editors; settings and encrypted sign-ins |
+| `server.rs`, `helper.rs` | start and watch the T3 server; SSH and sign-in through T3's own TypeScript |
+| `assets.rs` | serves the interface, with this app's own icons |
+| `popouts.rs` | thread windows |
+| `capture.rs`, `picture.rs`, `keys.rs` | SnapShots |
+| `touchpad.rs` | fingers on a precision touchpad, holding the pointer still and holding back the system's gestures during a song |
+| `system.rs` | wake-up notice, single window, file drag-out |
+
+Tests: `cargo test`. Licences: [LICENSES.md](LICENSES.md).
