@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
-import { observeResize } from "../lib/observeResize";
+import { observeResize } from "../../../lib/observeResize";
 import { bendScale, bendTiles, FLAT, RIM, rimLight, type BendTile } from "./liquidGlass";
 import { paneOf, useWallpaper, type Look, type LookPane } from "./looks";
 

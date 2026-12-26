@@ -1,0 +1,6 @@
+{
+  "id": "taiko",
+  "name": "Rhythm games",
+  "description": "Drum and floor game with real songs, in the chat window",
+  "commands": ["taiko", "chunithm"]
+}

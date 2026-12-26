@@ -3,7 +3,13 @@ export interface Koi {
   nx: number;
   ny: number;
   seen: number;
-  readonly L0: number;
+  /** Its length, and its body from the head back as x, y pairs. */
+  L0: number;
+  readonly nodes: Float32Array;
+  /** How close to the surface it swims: 1 is right under it. */
+  depth: number;
+  /** A flick of the tail, 0 to 1. */
+  kick: number;
   /** How scared it is, 0 to 1, and which way it swims off. */
   flee: number;
   fleeA: number;
@@ -27,7 +33,8 @@ export interface Pond {
   size(width: number, height: number): void;
   colors(): void;
   /** Moves the pond on to `time` in seconds and draws it. An empty pond starts over. */
-  seek(time: number): void;
+  seek(time: number, draw?: boolean): void;
+  render(): void;
   paw(x: number, y: number): void;
   feed(x: number, y: number): void;
   readonly fish: Koi[];

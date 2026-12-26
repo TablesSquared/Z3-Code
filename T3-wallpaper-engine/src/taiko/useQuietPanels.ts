@@ -6,7 +6,7 @@ import {
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
-} from "../rightPanelStore";
+} from "../../../rightPanelStore";
 
 /** How many games of a chat want quiet, and what puts its panels back after the last one. */
 const quieted = new Map<string, { games: number; readonly restore: () => void }>();

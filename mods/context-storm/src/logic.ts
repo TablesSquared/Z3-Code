@@ -6,12 +6,19 @@ export const H = 512;
 export const MAX_BULLETS = 700;
 export const HITBOX = 2.5;
 export const SAFE_SPAWN = 60;
+/** The same for bullets an enemy fires from its own body. */
+const CLOSE_SPAWN = 18;
+/** The part of an enemy that hurts to touch. */
+const BODY = 0.7;
 export const BANNER = 90;
 const GRAZE_BAND = 12;
 const SPEED = 200;
 const SLOW = 90;
 const INVULNERABLE = 120;
-const BOMB_SAFE = 100;
+const BOMB_SAFE = 130;
+/** Ticks the laser of a bomb burns, and half its width. */
+export const BOMB = 90;
+export const LASER = 46;
 
 export const LEVELS = [
   { name: "Easy", count: 0.65, speed: 0.8 },
@@ -29,7 +36,8 @@ export interface Input {
   bomb?: boolean;
 }
 
-export type Shape = "dot" | "star" | "knife";
+/** The last three take the place of words: a small ball, a large one, and a grain along its way. */
+export type Shape = "dot" | "star" | "knife" | "ball" | "orb" | "rice";
 
 export interface Bullet {
   shape: Shape;
@@ -116,6 +124,8 @@ export interface Game {
   phase: "wave" | "card" | "won" | "lost";
   card: number;
   boss: number;
+  /** Classic bullets instead of words. */
+  plain: boolean;
   /** One boss only. */
   practice: boolean;
   t: number;
@@ -123,6 +133,8 @@ export interface Game {
   player: { x: number; y: number; safe: number; cool: number; lean: number; bombing: number };
   bullets: Bullet[];
   spare: Bullet[];
+  /** Where bullets were wiped in this step, for the effects. */
+  gone: { x: number; y: number; color: number }[];
   shots: Shot[];
   beams: Beam[];
   foes: Foe[];
@@ -178,6 +190,7 @@ export function newGame(
   level: number,
   chat: readonly Message[],
   practise?: number,
+  plain = false,
 ): Game {
   const words = wordsOf(chat);
   const short = words.filter((word) => word.length <= 6);
@@ -189,12 +202,14 @@ export function newGame(
     phase: "wave",
     card: -1,
     boss: practise ?? 0,
+    plain,
     practice: practise !== undefined,
     t: 0,
     tick: 0,
     player: { x: W / 2, y: H - 60, safe: 0, cool: 0, lean: 0, bombing: 0 },
     bullets: [],
     spare: [],
+    gone: [],
     shots: [],
     beams: [],
     foes: [],
@@ -229,18 +244,36 @@ export interface Look {
 /** Velocity is in units per second before the difficulty's factor. */
 export function spawn(g: Game, x: number, y: number, vx: number, vy: number, look: Look = {}) {
   if (g.bullets.length >= MAX_BULLETS) return null;
-  const { text = null, color = 0, big = false, dim = false, tag = 0, shape = "dot" } = look;
+  const { color = 0, big = false, dim = false, tag = 0 } = look;
+  let { text = null, shape = "dot" } = look;
+  if (g.plain && shape === "dot" && !dim) {
+    shape = big ? "orb" : text !== null && text.length > 3 ? "rice" : "ball";
+    text = null;
+  }
   const knife = shape === "knife";
+  const long = knife || shape === "rice";
   const length = Math.hypot(vx, vy) || 1;
-  const hx = text !== null ? text.length * (big ? 3 : 2) : knife ? 7 : 0;
-  const hy = knife ? 1.2 : big ? 4.5 : text === null && dim ? 2.5 : 3;
+  const hx = text !== null ? text.length * (big ? 3 : 2) : knife ? 7 : long ? 4 : 0;
+  const hy = knife
+    ? 1.2
+    : shape === "orb"
+      ? 8
+      : long
+        ? 2.2
+        : big
+          ? 4.5
+          : text === null && dim
+            ? 2.5
+            : 3;
   const dx = Math.max(Math.abs(g.player.x - x) - hx, 0);
-  if (Math.hypot(dx, g.player.y - y) < SAFE_SPAWN) return null;
+  // [cheesecake] sitting on an enemy must not silence it
+  const fired = g.foes.some((foe) => Math.hypot(foe.x - x, foe.y - y) < foe.r + 12);
+  if (Math.hypot(dx, g.player.y - y) < (fired ? CLOSE_SPAWN : SAFE_SPAWN)) return null;
   const bullet = g.spare.pop() ?? ({} as Bullet);
   const speed = LEVELS[g.level]!.speed / 60;
   bullet.shape = shape;
-  bullet.ux = knife ? vx / length : 1;
-  bullet.uy = knife ? vy / length : 0;
+  bullet.ux = long ? vx / length : 1;
+  bullet.uy = long ? vy / length : 0;
   bullet.bounce = 0;
   bullet.fake = false;
   bullet.x = x;
@@ -272,7 +305,9 @@ export function removeBullet(g: Game, index: number): void {
 export function clearBullets(g: Game, x = 0, y = 0, radius = Infinity): void {
   for (let i = g.bullets.length - 1; i >= 0; i -= 1) {
     const b = g.bullets[i]!;
-    if (Math.hypot(b.x - x, b.y - y) < radius) removeBullet(g, i);
+    if (Math.hypot(b.x - x, b.y - y) >= radius) continue;
+    g.gone.push({ x: b.x, y: b.y, color: b.color });
+    removeBullet(g, i);
   }
 }
 
@@ -370,7 +405,7 @@ function movePlayer(g: Game, input: Input): void {
     g.bombs -= 1;
     g.clean = false;
     p.safe = Math.max(p.safe, BOMB_SAFE);
-    p.bombing = 45;
+    p.bombing = BOMB;
     clearBullets(g);
     g.beams.length = 0;
     g.events.push("bomb");
@@ -404,8 +439,13 @@ function moveShots(g: Game): void {
     }
     if (foe || s.y < -10) g.shots.splice(i, 1);
   }
+  const p = g.player;
   for (let i = g.foes.length - 1; i >= 0; i -= 1) {
     const foe = g.foes[i]!;
+    if (open && p.bombing > 0 && foe.y < p.y && Math.abs(foe.x - p.x) < LASER + foe.r) {
+      foe.hp -= 0.4;
+      foe.hurt = 4;
+    }
     foe.age += 1;
     if (foe.hurt > 0) foe.hurt -= 1;
     if (foe.hp > 0) continue;
@@ -417,6 +457,12 @@ function moveShots(g: Game): void {
       g.items.push({ x: foe.x + (n - drops / 2) * 9, y: foe.y, vy: -2 - random(g) });
     }
   }
+}
+
+function touchFoes(g: Game): void {
+  const p = g.player;
+  if (p.safe > 0 || (g.phase === "card" && g.t <= BANNER)) return;
+  if (g.foes.some((foe) => Math.hypot(foe.x - p.x, foe.y - p.y) < foe.r * BODY + HITBOX)) hurt(g);
 }
 
 function moveItems(g: Game): void {
@@ -453,6 +499,14 @@ function moveBullets(g: Game): void {
         b.bounce -= 1;
         b.vx = -b.vx;
         b.ux = -b.ux;
+      }
+    }
+    if (b.shape === "rice") {
+      // cards bend its way later on
+      const fast = Math.hypot(b.vx, b.vy);
+      if (fast > 0) {
+        b.ux = b.vx / fast;
+        b.uy = b.vy / fast;
       }
     }
     if (b.x < -60 || b.x > W + 60 || b.y < -40 || b.y > H + 40) {
@@ -497,11 +551,13 @@ function moveBeams(g: Game): void {
 
 export function step(g: Game, input: Input): void {
   g.events.length = 0;
+  g.gone.length = 0;
   if (g.phase === "won" || g.phase === "lost") return;
   g.tick += 1;
   g.t += 1;
   movePlayer(g, input);
   moveShots(g);
+  touchFoes(g);
   moveItems(g);
   moveBullets(g);
   moveBeams(g);

@@ -1,0 +1,6 @@
+{
+  "id": "wallpaper",
+  "name": "Wallpapers",
+  "description": "Pictures and moving scenes behind the window, with glass panels",
+  "commands": ["koi"]
+}

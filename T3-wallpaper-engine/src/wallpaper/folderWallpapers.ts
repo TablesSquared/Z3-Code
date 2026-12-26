@@ -7,10 +7,10 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { create } from "zustand";
 
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { assetEnvironment } from "../state/assets";
-import { projectEnvironment } from "../state/projects";
-import { shellEnvironment } from "../state/shell";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { assetEnvironment } from "../../../state/assets";
+import { projectEnvironment } from "../../../state/projects";
+import { shellEnvironment } from "../../../state/shell";
 import { smallBitmap } from "./engine/clipboard";
 import {
   decalsOf,

@@ -2,7 +2,7 @@
 import { T, useGT } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { Button } from "../../components/ui/button";
+import { Button } from "../../../../components/ui/button";
 import { Box } from "../Box";
 import { isPlayKey, isRange, layoutKeys, nameOf, rowOf, ROW_NAMES, type KeyRange } from "./keys";
 import { CELLS } from "./spread";

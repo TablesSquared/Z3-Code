@@ -8,5 +8,5 @@
   "entries": { "popup": "main.js" },
   "permissions": ["chat"],
   "styles": true,
-  "tall": true
+  "over": true
 }

@@ -1,4 +1,4 @@
-import { cn } from "../lib/utils";
+import { cn } from "../../../lib/utils";
 import { isFromFolder } from "./folderFormat";
 import { useFolders } from "./folderWallpapers";
 import { THEME_IMAGE, wallpaperImages, type Look } from "./looks";

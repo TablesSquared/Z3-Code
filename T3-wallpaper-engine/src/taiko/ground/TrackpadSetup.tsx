@@ -3,7 +3,7 @@ import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { Button } from "../../components/ui/button";
+import { Button } from "../../../../components/ui/button";
 import { Box } from "../Box";
 import type { Fit } from "./calibrate";
 import { CELLS } from "./spread";

@@ -3,14 +3,9 @@ import { T, useGT } from "gt-react";
 import { Maximize2Icon, Minimize2Icon, SkullIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "../components/ui/button";
-import { Switch } from "../components/ui/switch";
-import { FilmStyleControl } from "../badApple/FilmStyleControl";
-import { closeFilm } from "../badApple/store";
-import { saveMusic } from "../music/store";
-import { closeSidekick } from "../sidekick/store";
+import { Button } from "../../../components/ui/button";
 import { useFolders } from "../wallpaper/folderWallpapers";
-import { setTaikoEnabled, setTaikoEvil, setTaikoStyle, setTaikoWide, useTaikoStore } from "./store";
+import { setTaikoEvil, setTaikoStyle, setTaikoWide, useTaikoStore } from "./store";
 
 export function TaikoStyleControl() {
   const gt = useGT();
@@ -70,7 +65,7 @@ export function TaikoEvilControl() {
   );
 }
 
-function FoldersControl() {
+export function FoldersControl() {
   const target = useFolders((state) => state.target);
   const [problem, setProblem] = useState<string | null>(null);
   if (target === null) return null;
@@ -83,8 +78,8 @@ function FoldersControl() {
       (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
     );
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="flex-1">
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="min-w-40 flex-1">
         <T>Sprites, sounds and saved scores</T>
       </span>
       {problem !== null && (
@@ -101,46 +96,6 @@ function FoldersControl() {
       <Button size="xs" variant="outline" onClick={() => show(openSaves)}>
         <T>Open saves folder</T>
       </Button>
-    </div>
-  );
-}
-
-export function TaikoSetting() {
-  const gt = useGT();
-  const enabled = useTaikoStore((state) => state.enabled);
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-3 text-sm">
-        <span className="flex-1">
-          <T>Games and extras</T>
-        </span>
-        <TaikoStyleControl />
-        <Switch
-          aria-label={gt`Games and extras`}
-          checked={enabled}
-          onCheckedChange={(on) => {
-            setTaikoEnabled(on);
-            if (on) return;
-            closeFilm();
-            closeSidekick();
-            saveMusic({ open: false });
-          }}
-        />
-      </div>
-      {enabled && (
-        <>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="flex-1">
-              <T>Bad Apple!!</T>
-            </span>
-            <FilmStyleControl />
-          </div>
-          <FoldersControl />
-        </>
-      )}
-      <p className="text-xs text-muted-foreground">
-        <T>Adds /taiko, /chunithm, /doom, /bad-apple, /sidekick and /spotify to the message box.</T>
-      </p>
     </div>
   );
 }

@@ -1,0 +1,6 @@
+{
+  "id": "badApple",
+  "name": "Bad Apple!!",
+  "description": "The film in characters or in your own past messages",
+  "commands": ["bad-apple"]
+}

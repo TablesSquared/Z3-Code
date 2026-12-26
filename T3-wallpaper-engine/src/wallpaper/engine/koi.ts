@@ -1,5 +1,6 @@
 import "./vendor/pond.js";
 import { readCopied } from "./clipboard";
+import { openDive } from "./dive";
 import type { Koi, Pond } from "./pond";
 import type { Scene, Stage } from "./runtime";
 import { openTreats } from "./treats";
@@ -11,6 +12,9 @@ const FIRST = 0.6;
 const CALM_RATE = 20;
 const BUSY_RATE = 30;
 const BUSY_SECONDS = 5;
+/** How much smaller a koi looks at the bottom. */
+const SHRINK = 0.4;
+const RIPPLE = 4;
 
 /** The shoal the pond has room for: the same sum as in `pond.js`. */
 export const roomFor = (width: number, height: number): number =>
@@ -60,9 +64,47 @@ export function openPond(
     busyUntil = time + BUSY_SECONDS;
   };
   let left = false;
+  const dive = openDive();
+  const depths = new Map<Koi, number>();
+  /** Draws the koi deeper than they swim; the pond itself never knows. */
+  const drawDiving = () => {
+    const kept = pond.fish.map((koi, index) => {
+      const down = dive.of(index);
+      const before = depths.get(koi) ?? 0;
+      depths.set(koi, down);
+      if ((before === 0 && down > 0) || (before === 1 && down < 1)) {
+        koi.kick = Math.max(koi.kick, 0.7);
+        onSplash(koi.nx * stage.width, koi.ny * stage.height, RIPPLE);
+      }
+      const { seen, depth, L0 } = koi;
+      const size = 1 - SHRINK * down;
+      const body = koi.nodes.slice();
+      koi.seen = seen * (1 - down);
+      koi.depth = depth * (1 - down);
+      koi.L0 = L0 * size;
+      for (let i = 0; i < body.length; i += 1) koi.nodes[i] = body[i]! * size;
+      return { koi, seen, depth, L0, body };
+    });
+    pond.render();
+    for (const { koi, seen, depth, L0, body } of kept) {
+      koi.seen = seen;
+      koi.depth = depth;
+      koi.L0 = L0;
+      koi.nodes.set(body);
+    }
+  };
+  /** `false` for a name it does not know. */
+  const command = (name: string): boolean => {
+    if (name === "spawn") return spawn();
+    if (stage.still || (name !== "dive" && name !== "surface" && name !== "under")) return false;
+    dive.tell(name);
+    if (name === "under") for (const koi of pond.fish) depths.set(koi, 1);
+    return true;
+  };
   return {
     pond,
     spawn,
+    command,
     treats,
     stir,
     feed: async (x: number, y: number, what?: "clipboard") => {
@@ -75,11 +117,19 @@ export function openPond(
     stop: () => {
       left = true;
     },
-    rate: () => (time < busyUntil || pond.food.length > 0 ? BUSY_RATE : CALM_RATE),
+    rate: () =>
+      time < busyUntil || pond.food.length > 0 || dive.isMoving() ? BUSY_RATE : CALM_RATE,
     advance: (dt: number) => {
       if (pond.fish.length === 0) return;
       time += dt;
-      pond.seek(time);
+      dive.advance(dt);
+      if (dive.isUp()) {
+        depths.clear();
+        pond.seek(time);
+      } else {
+        pond.seek(time, false);
+        drawDiving();
+      }
       treats.advance(dt);
       treats.draw(pen, canvas.width / stage.width);
     },
@@ -88,7 +138,7 @@ export function openPond(
 
 /** The whole pond. Left click: the cat's paw. Right click: food. */
 export const koiPond: Scene = (stage) => {
-  const { pond, spawn, stir, feed, stop, rate, advance } = openPond(stage, stage.canvas);
+  const { pond, spawn, command, stir, feed, stop, rate, advance } = openPond(stage, stage.canvas);
   const first = Math.round(roomFor(stage.width, stage.height) * FIRST);
   for (let i = 0; i < first; i += 1) spawn();
   for (const koi of pond.fish) koi.seen = 1;
@@ -101,7 +151,7 @@ export const koiPond: Scene = (stage) => {
     },
     feed: (x, y, what) => void feed(x, y, what),
     stop,
-    command: (name) => (name === "spawn" ? spawn() : false),
+    command,
     rate,
     frame: advance,
   };
@@ -110,7 +160,7 @@ export const koiPond: Scene = (stage) => {
 /** Only the koi that `/koi` adds and their food, cut out of a hidden pond. */
 export const strayKoi: Scene = (stage) => {
   const hidden = document.createElement("canvas");
-  const { pond, spawn, feed, stop, treats, rate, advance } = openPond(stage, hidden);
+  const { pond, command, feed, stop, treats, rate, advance } = openPond(stage, hidden);
   const { ctx } = stage;
   const cut = (x: number, y: number, reach: number) => {
     const left = Math.max(0, x - reach);
@@ -137,7 +187,7 @@ export const strayKoi: Scene = (stage) => {
     recolor: () => pond.colors(),
     feed: (x, y, what) => void feed(x, y, what),
     stop,
-    command: (name) => (name === "spawn" ? spawn() : false),
+    command,
     rate,
     frame: (dt) => {
       advance(dt);

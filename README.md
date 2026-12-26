@@ -23,16 +23,19 @@ Moving wallpapers, and games to play while agents work:
 
 | Feature | In short |
 |---|---|
-| [Environment](docs/Features.md#environment) | A Linux desktop with a browser, or a hidden Windows desktop, shared by you and all agents |
+| [Environment](docs/Features.md#environment) | A Linux desktop and a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
+| [Robot simulation](docs/Features.md#robot-simulation) | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
 | [Captains](docs/Features.md#captains) | Long-lived threads with a face, a memory file and a crew |
 | [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
 | [Usage](docs/Features.md#usage) | What is left of each plan, and what each skill, MCP server and subagent spends |
+| [Undo](docs/Features.md#undo-undo-and-redo) | `/undo` takes back the last message and the agent's file edits, not yours; `/redo` brings the files back |
+| [Account switcher](docs/Features.md#account-switcher-account) | What is left of each account of a provider, and a switch in one click |
 | [Claude plugin bars](docs/Features.md#claude-plugin-bars) | The bars that Claude Code plugins draw, above the message box |
 | [Wallpaper engine](docs/Features.md#wallpaper-engine) | Pictures, glass panels, snow, koi, a black hole and your own scenes |
 | [Music player](docs/Features.md#music-player) | `/spotify`: controls, search, playlists, lyrics and a stem mixer |
 | [Sidekick](docs/Features.md#sidekick) | `/sidekick`: a character who explains each reply out loud, with a local model |
 | [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
-| [Mods](docs/Features.md#mods) | Your own commands and popups in a sealed frame; `/tetris` and `/touhou` are two of them |
+| [Mods](docs/Features.md#mods) | Your own commands, popups and corner companions in a sealed frame, from a folder, a zip or GitHub; one page switches every mod and addition on or off |
 
 Games, the player and the environment load only when you open them.
 
@@ -95,6 +98,9 @@ Z3 Code stands on other people's work. Licence texts are in [`licenses/`](licens
 | [ort](https://github.com/pykeio/ort), [realfft](https://github.com/HEnquist/realfft), [windows-rs](https://github.com/microsoft/windows-rs) | MIT or Apache-2.0; MIT; MIT or Apache-2.0 | Rust crates of the mixer |
 | [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao) | MIT or Apache-2.0 | The Rust desktop app |
 | [TigerVNC](https://github.com/TigerVNC/tigervnc), [noVNC](https://github.com/novnc/noVNC), [websockify](https://github.com/novnc/websockify), [JWM](https://github.com/joewing/jwm), Chromium, [Debian](https://www.debian.org) | GPL-2.0, MPL-2.0, LGPL-3.0, MIT, BSD, various | The Linux environment, built on your computer |
+| [MuJoCo](https://github.com/google-deepmind/mujoco), [Gazebo](https://gazebosim.org), [ROS 2](https://www.ros.org) | Apache-2.0 | The robot simulation |
+| [three.js](https://github.com/mrdoob/three.js) | MIT | Draws the robots |
+| [trimesh](https://github.com/mikedh/trimesh), [pycollada](https://github.com/pycollada/pycollada) | MIT; BSD-3-Clause | Read the meshes for Gazebo |
 
 **Services and programs it talks to:** [osu.direct](https://osu.direct) and [osu!](https://osu.ppy.sh) (songs and charts, which belong to their artists and mappers), [LRCLIB](https://github.com/tranxuanthang/lrclib) (lyrics, only when switched on), [Ollama](https://ollama.com), [Kokoro](https://github.com/hexgrad/kokoro), [VOICEVOX](https://github.com/VOICEVOX/voicevox) and [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (the sidekick's words and voices).
 

@@ -1,5 +1,5 @@
 /** Every sound of the game, and the one clock it runs on: the AudioContext's. */
-import { openMixer, type Mixer } from "../sound/mixer";
+import { openMixer, type Mixer } from "../../../sound/mixer";
 import { strike, type DrumName, type SoundName } from "./kit";
 
 // [cheesecake] the mixer's limiter holds sound back by its fixed look-ahead, which the browser does not report

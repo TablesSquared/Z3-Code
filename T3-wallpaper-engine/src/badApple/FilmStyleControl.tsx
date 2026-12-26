@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 
-import { Button } from "../components/ui/button";
+import { Button } from "../../../components/ui/button";
 import { setFilmStyle, useFilmStore } from "./store";
 
 export function FilmStyleControl() {

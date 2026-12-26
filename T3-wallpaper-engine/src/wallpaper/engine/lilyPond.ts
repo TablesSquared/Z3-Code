@@ -16,7 +16,7 @@ const MOST_SCALE = 2;
 export const lilyPond: Scene = (stage) => {
   const picture = document.createElement("canvas");
   const water = openWater(stage.canvasSettings.willReadFrequently !== true);
-  const { pond, spawn, feed, stop, rate, advance } = openPond(
+  const { pond, spawn, command, feed, stop, rate, advance } = openPond(
     stage,
     picture,
     { dark: "#04110f", light: "#cfe5dc" },
@@ -127,7 +127,7 @@ export const lilyPond: Scene = (stage) => {
       busyUntil = time + 5;
     },
     feed: (x, y, what) => void feed(x, y, what),
-    command: (name) => (name === "spawn" ? spawn() : false),
+    command,
     rate: () => (time < busyUntil ? BUSY_RATE : rate()),
     frame: (dt) => {
       time += dt;

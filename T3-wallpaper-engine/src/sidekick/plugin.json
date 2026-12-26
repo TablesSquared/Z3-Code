@@ -1,0 +1,6 @@
+{
+  "id": "sidekick",
+  "name": "Sidekick",
+  "description": "A character that talks about the chat",
+  "commands": ["sidekick"]
+}

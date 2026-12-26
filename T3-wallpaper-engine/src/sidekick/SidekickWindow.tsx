@@ -8,7 +8,7 @@ import { T, useGT } from "gt-react";
 import { ArrowRightIcon, RotateCcwIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { Button } from "../components/ui/button";
+import { Button } from "../../../components/ui/button";
 import {
   Menu,
   MenuCheckboxItem,
@@ -19,13 +19,13 @@ import {
   MenuRadioItemIndicator,
   MenuSeparator,
   MenuTrigger,
-} from "../components/ui/menu";
-import { useMediaQuery } from "../hooks/useMediaQuery";
-import { useStableCallback } from "../hooks/useStableCallback";
-import { useTheme } from "../hooks/useTheme";
-import { VolumeControl } from "../sound/VolumeControl";
-import { cn } from "../lib/utils";
-import { useQuietThreadShell, useQuietThreadVisibleTurnItems } from "../state/entities";
+} from "../../../components/ui/menu";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
+import { useStableCallback } from "../../../hooks/useStableCallback";
+import { useTheme } from "../../../hooks/useTheme";
+import { VolumeControl } from "../../../sound/VolumeControl";
+import { cn } from "../../../lib/utils";
+import { useQuietThreadShell, useQuietThreadVisibleTurnItems } from "../../../state/entities";
 import { useFolders } from "../wallpaper/folderWallpapers";
 import { GlassPane } from "../wallpaper/GlassPane";
 import { askModel, readConversation } from "./brain";

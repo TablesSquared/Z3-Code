@@ -2,26 +2,24 @@ import { T, useGT } from "gt-react";
 import { CopyIcon, FolderOpenIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { SettingsSection } from "../components/settings/settingsLayout";
-import { Button } from "../components/ui/button";
-import { DraftInput } from "../components/ui/draft-input";
+import { SettingsSection } from "../../../components/settings/settingsLayout";
+import { Button } from "../../../components/ui/button";
+import { DraftInput } from "../../../components/ui/draft-input";
 import {
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
-} from "../components/ui/select";
-import { Switch } from "../components/ui/switch";
-import { Textarea } from "../components/ui/textarea";
-import { useTheme } from "../hooks/useTheme";
-import { ClaudeBarSetting } from "../claudeBar/ClaudeBarSetting";
-import { ModSettings } from "../mods/ModSettings";
-import { TaikoSetting } from "../taiko/TaikoSettings";
-import { IMAGE_TYPES, type ImageProblem } from "../lib/imageLibrary";
-import { cn } from "../lib/utils";
-import { setMotion, useMotion } from "../motion";
-import { readLocalApi } from "../localApi";
+} from "../../../components/ui/select";
+import { Switch } from "../../../components/ui/switch";
+import { Textarea } from "../../../components/ui/textarea";
+import { useTheme } from "../../../hooks/useTheme";
+import { useBuiltIn } from "../../builtIns";
+import { IMAGE_TYPES, type ImageProblem } from "../../../lib/imageLibrary";
+import { cn } from "../../../lib/utils";
+import { setMotion, useMotion } from "../../../motion";
+import { readLocalApi } from "../../../localApi";
 import { isFromFolder } from "./folderFormat";
 import { openFolder, saveAsFolder, scanFolders, useFolders } from "./folderWallpapers";
 import { LookPicture, useLookImage } from "./LookPicture";
@@ -41,6 +39,7 @@ import {
   paneOf,
   RENDERERS,
   SCENE_RATES,
+  setKoiDive,
   setOwnPanels,
   setRenderer,
   setSceneRate,
@@ -628,9 +627,6 @@ function LookEditor({ look, dark }: { look: Look; dark: boolean }) {
           </Select>
         </div>
         {look.scene === undefined ? null : <SceneRateField />}
-        <TaikoSetting />
-        <ModSettings />
-        <ClaudeBarSetting />
         <RendererField />
         {look.scene === "koi" ? (
           <p className="text-xs text-muted-foreground">
@@ -681,12 +677,48 @@ function MotionField() {
   );
 }
 
+function DiveField() {
+  const gt = useGT();
+  const on = useWallpaper((state) => state.koiDive);
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <span className="flex-1">
+        <T>Koi dive when you are away</T>
+        <span className="block text-xs text-muted-foreground">
+          <T>
+            They swim down after a minute without input or when you leave the window, and come back
+            up with you. Off: they stand still.
+          </T>
+        </span>
+      </span>
+      <Switch
+        aria-label={gt`Koi dive when you are away`}
+        checked={on}
+        onCheckedChange={setKoiDive}
+      />
+    </div>
+  );
+}
+
 /** Settings → Appearance → Wallpaper: the saved looks and the editor of the one that shows. */
 export function WallpaperSettings() {
   const gt = useGT();
   const { looks, activeId } = useWallpaper();
   const dark = useTheme().resolvedTheme === "dark";
   const active = looks.find(({ id }) => id === activeId);
+  if (!useBuiltIn("wallpaper")) {
+    return (
+      <SettingsSection id="appearance-wallpaper" title={gt`Wallpaper`}>
+        <div className="flex flex-col gap-5 p-4">
+          <p className="text-sm text-muted-foreground">
+            <T>Wallpapers are switched off under Mods.</T>
+          </p>
+          <MotionField />
+          <RendererField />
+        </div>
+      </SettingsSection>
+    );
+  }
   return (
     <SettingsSection id="appearance-wallpaper" title={gt`Wallpaper`}>
       <div className="flex flex-col gap-5 p-4">
@@ -715,14 +747,10 @@ export function WallpaperSettings() {
           </button>
         </div>
         <MotionField />
+        <DiveField />
         <FolderField key={`folder-${activeId}`} look={active} />
         {active === undefined ? (
-          <>
-            <TaikoSetting />
-            <ModSettings />
-            <ClaudeBarSetting />
-            <RendererField />
-          </>
+          <RendererField />
         ) : (
           <LookEditor key={active.id} look={active} dark={dark} />
         )}

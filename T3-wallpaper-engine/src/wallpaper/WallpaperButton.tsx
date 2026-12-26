@@ -10,14 +10,19 @@ import {
   MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
-} from "../components/ui/menu";
-import { SidebarMenuButton, SidebarMenuItem } from "../components/ui/sidebar";
+} from "../../../components/ui/menu";
+import { SidebarMenuButton, SidebarMenuItem } from "../../../components/ui/sidebar";
+import { useBuiltIn } from "../../builtIns";
 import { addKoi, isPond, removeKoi, showLook, useWallpaper } from "./looks";
 
 const THEME_ONLY = "";
 
-/** Switches between the saved looks from the sidebar. */
 export function WallpaperButton() {
+  return useBuiltIn("wallpaper") ? <LooksMenu /> : null;
+}
+
+/** Switches between the saved looks from the sidebar. */
+function LooksMenu() {
   const gt = useGT();
   const navigate = useNavigate();
   const { looks, activeId, koi } = useWallpaper();

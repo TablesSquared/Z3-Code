@@ -16,13 +16,14 @@ import {
   W,
 } from "./logic.ts";
 import type { Game, Input } from "./logic.ts";
+import { arrange, THEMES } from "./music.ts";
 import { BOSSES, CARDS } from "./patterns.ts";
 
 const CHAT = [
   { role: "user", text: "please fix the flaky login test in auth.spec.ts" },
   { role: "assistant", text: "I will read the file, run the suite and patch the race condition." },
 ];
-const game = (level = 1, seed = 7) => newGame(seed, level, CHAT);
+const game = (level = 1, seed = 7, plain = false) => newGame(seed, level, CHAT, undefined, plain);
 const run = (g: Game, ticks: number, input: Input = {}) => {
   for (let i = 0; i < ticks; i += 1) step(g, input);
 };
@@ -45,6 +46,42 @@ test("a hit takes a life and gives invulnerability", () => {
   assert.equal(g.lives, 2);
   assert.ok(g.player.safe > 100);
   assert.equal(g.bullets.length, 0);
+});
+
+test("touching an enemy hurts, but not while its card is announced", () => {
+  const g = game();
+  startCard(g, 0);
+  const stay = () => Object.assign(g.player, { x: g.foes[0]!.x, y: g.foes[0]!.y });
+  for (let i = 0; i < BANNER; i += 1) {
+    stay();
+    step(g, {});
+  }
+  assert.equal(g.lives, 3);
+  for (let i = 0; i < 3; i += 1) {
+    stay();
+    step(g, {});
+  }
+  assert.equal(g.lives, 2);
+});
+
+test("no card falls silent when the player stays close to the enemy", () => {
+  const fired = (card: number, close: boolean) => {
+    const g = game();
+    startCard(g, card);
+    let count = 0;
+    for (let i = 0; i < BANNER + 600; i += 1) {
+      const foe = g.foes[0]!;
+      Object.assign(g.player, close ? { x: foe.x, y: foe.y + 30 } : { x: W / 2, y: H - 60 });
+      g.player.safe = 2;
+      step(g, {});
+      count += g.bullets.filter((b) => b.born === g.tick).length;
+    }
+    return count;
+  };
+  for (let card = 0; card < CARDS.length; card += 1) {
+    const [near, far] = [fired(card, true), fired(card, false)];
+    assert.ok(near > far * 0.75, `${CARDS[card]!.name}: ${near} of ${far}`);
+  }
 });
 
 test("the last life ends the run", () => {
@@ -183,7 +220,7 @@ test("an empty chat works", () => {
   assert.ok(g.words.every((word) => word.length <= 10));
 });
 
-test("no bullet appears within 60 units of the koi", () => {
+test("a bullet appears 60 units from the player, or 18 if an enemy fires it", () => {
   for (let i = -1; i < CARDS.length; i += 1) {
     const g = game(2, 11 + i);
     if (i >= 0) startCard(g, i);
@@ -199,7 +236,9 @@ test("no bullet appears within 60 units of the koi", () => {
       for (const b of g.bullets) {
         if (b.born !== g.tick) continue;
         const dx = Math.max(Math.abs(b.x - g.player.x) - b.hx, 0);
-        assert.ok(Math.hypot(dx, b.y - g.player.y) >= 60, `card ${i} tick ${t}`);
+        // bullets have moved one step since
+        const fired = g.foes.some((f) => Math.hypot(f.x - b.x, f.y - b.y) < f.r + 16);
+        assert.ok(Math.hypot(dx, b.y - g.player.y) >= (fired ? 14 : 56), `card ${i} tick ${t}`);
       }
     }
   }
@@ -250,25 +289,41 @@ function dodge(g: Game): Input {
   return best;
 }
 
-test("a simple dodging bot gets through each card on Easy", () => {
-  const report: string[] = [];
-  for (const [i, card] of CARDS.entries()) {
-    const g = game(0, 5);
+test("classic bullets carry no words", () => {
+  const seen = new Set<string>();
+  for (const i of CARDS.keys()) {
+    const g = game(1, 7, true);
     startCard(g, i);
-    let hits = 0;
-    let ticks = 0;
-    while (g.card === i && g.phase === "card") {
-      step(g, dodge(g));
-      ticks += 1;
-      if (g.events.includes("hit")) hits += 1;
-      g.lives = 3;
+    for (let t = 0; t < 900; t += 1) {
+      g.player.safe = 2;
+      step(g, {});
+      for (const b of g.bullets) seen.add(b.shape);
     }
-    const how = ticks < BANNER + card.limit * 60 ? "beaten" : "timed out";
-    report.push(`${card.name}: ${hits} hits, ${how} at ${(ticks / 60).toFixed(0)} s`);
-    assert.ok(hits <= 3, report.join("; "));
   }
-  console.log(report.join("\n"));
+  assert.ok(!seen.has("word"));
+  for (const shape of ["ball", "orb", "rice"]) assert.ok(seen.has(shape), shape);
 });
+
+for (const plain of [false, true])
+  test(`a simple dodging bot gets through each card on Easy, ${plain ? "classic" : "words"}`, () => {
+    const report: string[] = [];
+    for (const [i, card] of CARDS.entries()) {
+      const g = game(0, 5, plain);
+      startCard(g, i);
+      let hits = 0;
+      let ticks = 0;
+      while (g.card === i && g.phase === "card") {
+        step(g, dodge(g));
+        ticks += 1;
+        if (g.events.includes("hit")) hits += 1;
+        g.lives = 3;
+      }
+      const how = ticks < BANNER + card.limit * 60 ? "beaten" : "timed out";
+      report.push(`${card.name}: ${hits} hits, ${how} at ${(ticks / 60).toFixed(0)} s`);
+      assert.ok(hits <= 3, report.join("; "));
+    }
+    console.log(report.join("\n"));
+  });
 
 test("every difficulty can be played through", () => {
   for (const level of LEVELS.keys()) {
@@ -302,4 +357,23 @@ test("each boss has its own outline and moves between poses", () => {
     }),
   );
   assert.equal(new Set(outlines.flat()).size, BOSS_ART.length * poses.length);
+});
+
+test("every tune fills its bars and rests on its chords", () => {
+  assert.equal(THEMES.length, BOSSES.length + 1);
+  for (const theme of THEMES) {
+    const bars = arrange(theme);
+    assert.equal(bars.length, 32);
+    for (const [i, bar] of bars.entries()) {
+      const where = `${theme.name}, bar ${i + 1}`;
+      const end = bar.notes.at(-1)!;
+      assert.ok(end.at + end.length === 16 || end.at + end.length === 12, where);
+      // long notes belong to the chord, or are its seventh, ninth or a passing fourth
+      for (const { note, length } of bar.notes) {
+        assert.ok(note >= 64 && note <= 96, where);
+        const above = (note - bar.chord[0]!) % 12;
+        if (length >= 6) assert.ok([0, 2, 3, 4, 7, 10, 11].includes(above), `${where}: ${above}`);
+      }
+    }
+  }
 });

@@ -1,13 +1,13 @@
 # Doom for Z3 Code
 
-The engine behind `/doom`: the original Doom source, compiled to WebAssembly. The part that draws and plays sound is in the T3 Code patch, in `apps/web/src/doom/`; it loads `doom.wasm`, which is built from this folder.
+The engine behind `/doom`: the original Doom source, compiled to WebAssembly. The part that draws and plays sound is in the T3 Code patch, in `apps/web/src/mods/builtin/doom/`; it loads `doom.wasm`, which is built from this folder.
 
 ## Build
 
 Needs Python 3 and Zig as a Python package (`pip install ziglang`, built with 0.17.1).
 
 ```
-python build.py ../../t3code-mata/apps/web/src/doom/doom.wasm
+python build.py ../../t3code-mata/apps/web/src/mods/builtin/doom/doom.wasm
 ```
 
 ## The game's data

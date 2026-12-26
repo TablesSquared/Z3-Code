@@ -13,6 +13,7 @@ export const INK: Record<string, string> = {
   g: "#3ec46d",
   d: "#27336e",
   p: "#ff8fc0",
+  v: "#4d4676",
 };
 
 const WIDE = 24;
@@ -402,6 +403,112 @@ export const helperArt = (n: number): Costume => ({
 });
 
 export const PLAIN: Costume = { body: "#d97757", eye: "#2a130c", eyes: [12, 13], layers: [] };
+
+const FLY = [
+  ".................",
+  ".........kk......",
+  ".......kkkk......",
+  "......kkkkk......",
+  "......kkkkkk.....",
+  ".....kkkkkkk.....",
+  ".....wwwwwww.....",
+  "....kkwwkwwkk....",
+  ".kkkkkkwwwkkkkkk.",
+  "..kkkkkkkkkkkkk..",
+  "...ooooooooooo...",
+  "...ooooooooooo...",
+  ".ooooooooooooooo.",
+  ".ooooooooooooooo.",
+  "...ooooooooooo...",
+  "...ooooooooooo...",
+  "...o.o.....o.o...",
+  "...o.o.....o.o...",
+];
+/** Turning left: the head comes round. */
+const BANK = [
+  ".................",
+  "..........kkk....",
+  "........kkkk.....",
+  "......kkkkk......",
+  ".....kkkkkk......",
+  "....kkkkkkk......",
+  "....wwwwwwww.....",
+  "...kkkkkkkwwww...",
+  "kkkkkkkkkkkwwkkk.",
+  ".kkkkkkkkkkkkkk..",
+  "..ooooooooooo....",
+  "..oeoooooooooo...",
+  "ooeoooooooooooo..",
+  "ooooooooooooooo..",
+  "..oooooooooooo...",
+  "...ooooooooooo...",
+  "...o.o....o.o....",
+  "....o.o....o.o...",
+];
+const flip = (rows: readonly string[]) => rows.map((row) => [...row].reverse().join(""));
+
+const PILOT_WIDE = 23;
+const PILOT_TALL = 25;
+
+/** The broom lies across the picture under its rider, `lean` radians off upright, straw at the back. */
+function ride(rider: readonly string[], lean: number, puff: number): string[] {
+  return Array.from({ length: PILOT_TALL }, (_, y) =>
+    Array.from({ length: PILOT_WIDE }, (_unused, x) => {
+      const over = rider[y]?.[x - 3];
+      if (over && over !== ".") return over;
+      const dx = x - 11;
+      const dy = y - 14;
+      const along = dy * Math.cos(lean) - dx * Math.sin(lean);
+      const off = dx * Math.cos(lean) + dy * Math.sin(lean);
+      if (along < -13) return ".";
+      if (along < 3) return Math.abs(off) < 0.8 ? "n" : ".";
+      if (along < 4.6) return Math.abs(off) < 2 ? "r" : ".";
+      const straw = Math.round(off);
+      const end = 10 + ((straw + puff) & 1) * 1.4;
+      if (along > end || Math.abs(off) > 1.6 + (along - 4) * 0.55) return ".";
+      return straw % 3 === 0 ? "h" : "y";
+    }).join(""),
+  );
+}
+
+/** The player: a Claude on a broom, seen from behind. Straight, left and right, two frames each. */
+export const PILOT: readonly (readonly string[])[] = [
+  [FLY, 0.62],
+  [BANK, -0.9],
+  [flip(BANK), 0.9],
+].flatMap(([rider, lean]) => [0, 1].map((puff) => ride(rider as string[], lean as number, puff)));
+export const PILOT_INK: Record<string, string> = {
+  ...INK,
+  k: "#4d4676",
+  h: "#c98a1e",
+  n: "#a8693a",
+  o: "#d97757",
+  e: "#2a130c",
+};
+
+/** The same Claude from the front, for its own cut-in. */
+export const PILOT_FACE: Costume = {
+  body: "#d97757",
+  eye: "#2a130c",
+  eyes: [12, 13],
+  layers: [
+    [
+      0,
+      [
+        "..............kkk.......",
+        "...........kkkkk........",
+        "..........kkkkk.........",
+        ".........kkkkkkk........",
+        "........kkkkkkkk........",
+        "........wwwwwwwww.......",
+        ".......kkkkkkwwkww......",
+        "..kkkkkkkkkkkkwwkkkkkk..",
+        "...kkkkkkkkkkkkkkkkkk...",
+        "......yy.yy..yy.yy......",
+      ].map((row) => row.replaceAll("k", "v")),
+    ],
+  ],
+};
 
 /** Every square that is painted, as `[column, row, color]`. */
 export function squares(costume: Costume | OwnBody, pose: Pose): [number, number, string][] {

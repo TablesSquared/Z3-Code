@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useStableCallback } from "../hooks/useStableCallback";
-import { cn } from "../lib/utils";
+import { useStableCallback } from "../../../hooks/useStableCallback";
+import { cn } from "../../../lib/utils";
 import { mountScene, type RunningScene, type Scene, type SoundRequest } from "./engine/runtime";
 import { mountSandbox } from "./engine/sandbox";
 import { isFromFolder } from "./folderFormat";
 import { useFolders } from "./folderWallpapers";
-import { canvasFor, useWallpaper, type Renderer, type SceneId } from "./looks";
+import { canvasFor, isPond, useWallpaper, type Renderer, type SceneId } from "./looks";
 import type { SceneSound } from "./sceneSound";
 
 /** Names the user's scene that is starting. Still there at the next start: it froze the window. */
@@ -110,7 +110,8 @@ function MountedScene({
       void load()
         .then((create) => {
           if (left || canvas.current === null) return;
-          run(mountScene(canvas.current, create, { ...colors(), onError: problem }));
+          const mounted = mountScene(canvas.current, create, { ...colors(), onError: problem });
+          run({ ...mounted, canDive: isPond(sceneId) || sceneId === "stray" });
         })
         .catch((error: unknown) => problem(String(error)));
     } else if (code !== undefined && frame.current !== null && !waits) {

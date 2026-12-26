@@ -3,20 +3,21 @@ import "./wallpaper.css";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useRef, useState } from "react";
 
-import { useStableCallback } from "../hooks/useStableCallback";
-import { useTheme } from "../hooks/useTheme";
-import { isEditableFocused } from "../lib/editableFocus";
-import { cn } from "../lib/utils";
-import { useEnvironment } from "../state/environments";
-import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { usePreparedConnection } from "../state/session";
+import { useStableCallback } from "../../../hooks/useStableCallback";
+import { useTheme } from "../../../hooks/useTheme";
+import { isEditableFocused } from "../../../lib/editableFocus";
+import { cn } from "../../../lib/utils";
+import { useEnvironment } from "../../../state/environments";
+import { primaryEnvironmentIdAtom } from "../../../state/primaryEnvironment";
+import { usePreparedConnection } from "../../../state/session";
+import { DIVE_SECONDS } from "./engine/dive";
 import type { RunningScene } from "./engine/runtime";
 import { FeedMenu, type Food } from "./FeedMenu";
 import { scanFolders, useFolders } from "./folderWallpapers";
 import { LookPicture, LookShade, useLookImage } from "./LookPicture";
-import { calmTransitions } from "../lib/calmTransitions";
+import { calmTransitions } from "../../../lib/calmTransitions";
 import { DEFAULT_ACCENT, isPond, paneOf, readableOn, useWallpaper, type Look } from "./looks";
-import { scanMods } from "../mods/store";
+import { scanMods } from "../../store";
 import { useTaikoStore } from "../taiko/store";
 import { isOpenSpace } from "./openSpace";
 import { SceneView, type SceneSink } from "./SceneView";
@@ -205,8 +206,33 @@ export function WallpaperBackdrop() {
         if (!event.repeat) scene.key(event.code, event.type === "keydown");
       }
     };
+    let diving = 0;
     const rest = () => {
-      for (const scene of scenes) scene.pause(isAway() || (idle && scene.isHeard?.() !== true));
+      const away = isAway();
+      const dives = useWallpaper.getState().koiDive && !useTaikoStore.getState().playing;
+      if (!away && !idle) {
+        window.clearTimeout(diving);
+        diving = 0;
+      }
+      for (const scene of scenes) {
+        const stops = away || (idle && scene.isHeard?.() !== true);
+        if (scene.canDive !== true || !dives || !stops) {
+          if (!stops && scene.canDive === true) scene.command("surface");
+          scene.pause(stops);
+        } else if (document.hidden) {
+          scene.command("under");
+          scene.pause(true);
+        } else if (diving === 0) scene.command("dive");
+      }
+      if (dives && (away || idle) && diving === 0) {
+        // [cheesecake] an empty pond costs nothing, so it stops once the last koi is down
+        diving = window.setTimeout(
+          () => {
+            for (const scene of scenes) if (scene.canDive === true) scene.pause(true);
+          },
+          DIVE_SECONDS * 1000 + 300,
+        );
+      }
     };
     const checkIdle = () => {
       const left = inputAt + IDLE_MS - performance.now();
@@ -242,6 +268,7 @@ export function WallpaperBackdrop() {
     return () => {
       unsubscribe();
       window.clearTimeout(timer);
+      window.clearTimeout(diving);
       for (const input of inputs) window.removeEventListener(input, wake, { capture: true });
       window.removeEventListener("focus", rest);
       window.removeEventListener("blur", rest);
