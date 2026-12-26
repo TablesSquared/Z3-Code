@@ -2,7 +2,7 @@
  * Plays the film into a canvas as text. The sound leads and the picture follows it. Only rows that
  * changed are drawn again, once for each new picture of the film.
  */
-import { openMixer, type Mixer } from "../sound/mixer";
+import { openMixer, type Mixer } from "../../../sound/mixer";
 import { MONO } from "../taiko/ascii";
 import type { Film } from "../taiko/songs";
 import {

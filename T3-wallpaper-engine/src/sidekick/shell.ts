@@ -5,9 +5,9 @@
  */
 import { squashAtomCommandFailure, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
-import { randomUUID } from "../lib/utils";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { terminalEnvironment } from "../state/terminal";
+import { randomUUID } from "../../../lib/utils";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { terminalEnvironment } from "../../../state/terminal";
 import type { FolderTarget } from "../wallpaper/folderWallpapers";
 
 const LOOK_MS = 300;

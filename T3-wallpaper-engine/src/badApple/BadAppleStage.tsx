@@ -10,11 +10,11 @@ import { XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
-import { Button } from "../components/ui/button";
-import { useMediaQuery } from "../hooks/useMediaQuery";
-import { useTheme } from "../hooks/useTheme";
-import { observeResize } from "../lib/observeResize";
-import { VolumeControl } from "../sound/VolumeControl";
+import { Button } from "../../../components/ui/button";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
+import { useTheme } from "../../../hooks/useTheme";
+import { observeResize } from "../../../lib/observeResize";
+import { VolumeControl } from "../../../sound/VolumeControl";
 import { downloadSet, openFilmSet, type Film } from "../taiko/songs";
 import { setTaikoPlaying } from "../taiko/store";
 import { useQuietPanels } from "../taiko/useQuietPanels";

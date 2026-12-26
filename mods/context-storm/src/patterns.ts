@@ -36,7 +36,7 @@ export const BOSSES: readonly Boss[] = [
     name: "Claude",
     accent: 6,
     enter: "I'd be happy to help you lose.",
-    defeat: "You reached the first message. Well swum.",
+    defeat: "You reached the first message. Well flown.",
   },
 ];
 
@@ -63,8 +63,14 @@ function fire(g: Game, x: number, y: number, angle: number, speed: number, look 
 }
 
 function drift(g: Game, boss: Foe): void {
-  boss.x = W / 2 + Math.sin(g.t / 110) * 90;
-  boss.y = 90 + Math.sin(g.t / 47) * 10;
+  // it holds still to attack, then glides to its next place
+  const leg = Math.floor(g.t / 140);
+  const u = Math.min(1, (g.t % 140) / 60);
+  const part = u * u * (3 - 2 * u);
+  const x = (n: number) => W / 2 + Math.sin(n * 2.4) * 88;
+  const y = (n: number) => 92 + Math.sin(n * 1.7) * 14;
+  boss.x = x(leg - 1) + (x(leg) - x(leg - 1)) * part;
+  boss.y = y(leg - 1) + (y(leg) - y(leg - 1)) * part;
 }
 
 function beamFrom(g: Game, boss: Foe, angle: number, rest: Partial<Beam>): void {

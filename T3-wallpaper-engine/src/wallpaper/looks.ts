@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
-import { createImageLibrary } from "../lib/imageLibrary";
-import { randomUUID } from "../lib/utils";
+import { createImageLibrary } from "../../../lib/imageLibrary";
+import { randomUUID } from "../../../lib/utils";
 import { SCENE_TEMPLATE } from "./engine/sandbox";
 
 export const WALLPAPER_STORAGE_KEY = "t3code:wallpaper:v1";
@@ -92,6 +92,8 @@ export interface Wallpaper {
   /** Frames per second of every scene; `null` lets each scene choose. */
   readonly fps: number | null;
   readonly renderer: Renderer;
+  /** Koi swim down out of sight while the user is away, instead of standing still. */
+  readonly koiDive: boolean;
 }
 
 /** What draws the moving pictures: the browser's choice, the graphics card or the processor. */
@@ -219,7 +221,14 @@ export function parseWallpaper(raw: string | null): Wallpaper {
     // Unreadable settings start over with the starter looks.
   }
   if (!isRecord(saved) || !Array.isArray(saved.looks)) {
-    return { looks: STARTER_LOOKS, scenes: [], activeId: null, fps: null, renderer: "auto" };
+    return {
+      looks: STARTER_LOOKS,
+      scenes: [],
+      activeId: null,
+      fps: null,
+      renderer: "auto",
+      koiDive: true,
+    };
   }
   const kept = saved.looks.flatMap((look) => parseLook(look) ?? []);
   const offered: readonly unknown[] = Array.isArray(saved.starters)
@@ -239,7 +248,7 @@ export function parseWallpaper(raw: string | null): Wallpaper {
   const activeId = looks.some(({ id }) => id === saved.activeId) ? String(saved.activeId) : null;
   const fps = SCENE_RATES.find((rate) => rate === saved.fps) ?? null;
   const renderer = RENDERERS.find((each) => each === saved.renderer) ?? "auto";
-  return { looks, scenes, activeId, fps, renderer };
+  return { looks, scenes, activeId, fps, renderer, koiDive: saved.koiDive !== false };
 }
 
 /**
@@ -306,7 +315,7 @@ function writeSaved(): void {
   if (saving === undefined) return;
   clearTimeout(saving);
   saving = undefined;
-  const { looks, scenes, activeId, fps, renderer } = useWallpaper.getState();
+  const { looks, scenes, activeId, fps, renderer, koiDive } = useWallpaper.getState();
   try {
     window.localStorage.setItem(
       WALLPAPER_STORAGE_KEY,
@@ -316,6 +325,7 @@ function writeSaved(): void {
         activeId,
         fps,
         renderer,
+        koiDive,
         starters: STARTER_LOOKS.map(({ id }) => id),
       }),
     );
@@ -342,6 +352,7 @@ function save(next: Partial<Wallpaper>): void {
 
 export const showLook = (activeId: string | null): void => save({ activeId });
 export const setRenderer = (renderer: Renderer): void => save({ renderer });
+export const setKoiDive = (koiDive: boolean): void => save({ koiDive });
 export const setSceneRate = (fps: number | null): void => save({ fps });
 
 /** Gives every panel its own settings, starting from what it looks like now, or takes them away. */

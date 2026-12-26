@@ -7,16 +7,18 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState, type CSSProperties }
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 
-import { useMods } from "../mods/store";
+import type { TakeOff } from "../../flight";
+import { useMods } from "../../store";
 import { gameKey, useTaikoStore, type ChatGame, type OpenGame } from "./store";
 
 const TaikoStage = lazy(() => import("./TaikoStage"));
 const DoomStage = lazy(() => import("../doom/DoomStage"));
-const ModStage = lazy(() => import("../mods/ModStage"));
+const ModStage = lazy(() => import("../../ModStage"));
 
 interface Slot {
   readonly element: HTMLElement;
   readonly onClosed: () => void;
+  readonly takeOff: TakeOff | undefined;
 }
 const useSlots = create<Readonly<Record<string, Slot>>>(() => ({}));
 
@@ -36,18 +38,21 @@ export function GameSlot({
   threadRef,
   game,
   composerHeight,
+  takeOff,
   onClosed,
 }: {
   threadRef: ScopedThreadRef;
   game: ChatGame;
   composerHeight: number;
+  /** For a mod that lies over the chat. */
+  takeOff?: TakeOff;
   onClosed: () => void;
 }) {
   const place = useRef<HTMLDivElement>(null);
   const key = gameKey(threadRef, game);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host, outside this tree, which element shows the game
   useLayoutEffect(() => {
-    const slot = { element: place.current!, onClosed };
+    const slot = { element: place.current!, onClosed, takeOff };
     useSlots.setState({ [key]: slot });
     return () => {
       // [cheesecake] now, while the chat is still on the page
@@ -56,7 +61,7 @@ export function GameSlot({
       const { [key]: _gone, ...rest } = useSlots.getState();
       useSlots.setState(rest, true);
     };
-  }, [key, onClosed]);
+  }, [key, onClosed, takeOff]);
   return (
     <div
       ref={place}
@@ -106,7 +111,7 @@ function HostedGame({ id, game }: { id: string; game: OpenGame }) {
           ) : game.game === "taiko" || game.game === "chunithm" ? (
             <TaikoStage {...shared} game={game.game} />
           ) : mod === undefined ? null : (
-            <ModStage {...shared} mod={mod} />
+            <ModStage {...shared} mod={mod} takeOff={slot?.takeOff} />
           )}
         </Suspense>,
         element,

@@ -17,6 +17,7 @@ describe("parseWallpaper", () => {
         activeId: null,
         fps: null,
         renderer: "auto",
+        koiDive: true,
       });
     }
   });

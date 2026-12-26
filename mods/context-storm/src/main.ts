@@ -1,7 +1,7 @@
 /// <reference path="../../z3.d.ts" />
 /** Cards, keys and the frame loop. */
 import { createScreen } from "./draw.ts";
-import { LEVELS, newGame, step, wordsOf } from "./logic.ts";
+import { H, LEVELS, newGame, step } from "./logic.ts";
 import type { Game, Input } from "./logic.ts";
 import { BOSSES } from "./patterns.ts";
 import { createSound } from "./sound.ts";
@@ -9,17 +9,17 @@ import { createSound } from "./sound.ts";
 interface Save {
   level: number;
   auto: boolean;
+  /** Classic bullets instead of the words of the chat. */
+  plain: boolean;
   best: number[];
-  /** The furthest boss met. */
-  reached: number;
 }
 
 const saved = (z3.saved ?? {}) as Partial<Save>;
 const save: Save = {
   level: LEVELS[saved.level ?? 1] ? (saved.level ?? 1) : 1,
   auto: saved.auto ?? true,
+  plain: saved.plain ?? false,
   best: LEVELS.map((_, i) => saved.best?.[i] ?? 0),
-  reached: BOSSES[saved.reached ?? -1] ? saved.reached! : -1,
 };
 
 const root = z3.root;
@@ -29,16 +29,20 @@ style.textContent =
   "@media (max-height:420px){.z3-card>div{gap:4px;padding:8px;max-width:21rem}.z3-card .z3-button{min-height:22px}.z3-card .help{display:none}}";
 document.head.append(style);
 const chat = z3.chat ?? [];
-const screen = createScreen(root, chat, wordsOf(chat));
+const screen = createScreen(root);
 let game: Game = newGame(1, save.level, chat);
-let mode: "start" | "play" | "pause" | "end" = "start";
+let mode: "arrive" | "start" | "play" | "pause" | "end" = "arrive";
 let card: HTMLElement | null = null;
 let sound: ReturnType<typeof createSound> | null = null;
 let frame = 0;
 let before = 0;
 let owed = 0;
 let record = false;
+let after = 0;
 let practise: number | undefined;
+/** Ticks of the way up from the message box, and of the rush through the chat after a boss. */
+let climb = 0;
+let hurry = 0;
 
 const held = new Set<string>();
 const KEYS: Record<string, keyof Input> = {
@@ -94,7 +98,7 @@ function show(title: string, lines: string[]): HTMLElement {
 function showStart(focus = save.level): void {
   mode = "start";
   const inner = show("Context Storm", [
-    "Swim up this chat. Four assistants are in the way.",
+    "Fly up this chat. Four assistants are in the way.",
     "Arrows or WASD move, Shift slows, X is /clear.",
     save.auto ? "Esc or P pauses." : "Hold Z or Space to fire. Esc or P pauses.",
   ]);
@@ -119,22 +123,30 @@ function showStart(focus = save.level): void {
     practise = undefined;
     start();
   });
-  if (save.reached >= 0) {
-    element("p", "Practise one boss", inner);
-    const bosses = element("div", "", inner);
-    bosses.style.cssText = "display:flex;flex-wrap:wrap;justify-content:center;gap:4px";
-    BOSSES.slice(0, save.reached + 1).forEach((boss, i) =>
-      button(
-        boss.name,
-        bosses,
-        () => {
-          practise = i;
-          start();
-        },
-        "outline",
-      ),
-    );
-  }
+  element("p", "Practise one boss", inner);
+  const bosses = element("div", "", inner);
+  bosses.style.cssText = "display:flex;flex-wrap:wrap;justify-content:center;gap:4px";
+  BOSSES.forEach((boss, i) =>
+    button(
+      boss.name,
+      bosses,
+      () => {
+        practise = i;
+        start();
+      },
+      "outline",
+    ),
+  );
+  button(
+    `Bullets: ${save.plain ? "classic" : "this chat's words"}`,
+    inner,
+    () => {
+      save.plain = !save.plain;
+      z3.save(save);
+      showStart();
+    },
+    "ghost",
+  );
   button(
     `Auto fire: ${save.auto ? "on" : "off"}`,
     inner,
@@ -148,13 +160,63 @@ function showStart(focus = save.level): void {
   (focus === save.level ? go : levels[focus]!).focus({ preventScroll: true });
 }
 
-function run(): void {
+const CLIMB = 80;
+const FLIGHT = 300;
+
+/** The chat goes by at the pace that ends at its first message, and rushes between two bosses. */
+function fly(): void {
+  if (climb > 0) climb -= 1;
+  if (hurry > 0) hurry -= 1;
+  const calm = z3.look.reducedMotion;
+  const hard = calm ? 0 : Math.max(climb > 0 ? climb / CLIMB : 0, hurry > 0 ? 0.8 : 0);
+  const left = Math.max(20, FLIGHT - game.tick / 60);
+  const pace = Math.min(calm ? 12 : 70, z3.above / left);
+  // a short chat keeps some of itself for later
+  const most = Math.min(1500, z3.above * 0.5);
+  z3.scroll(Math.round(pace + hard * most));
+  screen.fly(hard, calm ? 0 : (climb / CLIMB) ** 3 * (H * 0.3));
+}
+
+/** Opening it takes off at once, before the card asks anything. */
+function takeOff(): void {
+  climb = CLIMB;
+  if (z3.look.reducedMotion) return arrive();
+  before = performance.now();
+  owed = 0;
+  const lift = (now: number) => {
+    if (mode !== "arrive") return;
+    owed += Math.min(100, now - before);
+    before = now;
+    for (; owed >= 1000 / 60; owed -= 1000 / 60) {
+      game.tick += 1;
+      fly();
+    }
+    draw();
+    if (climb === 0) arrive();
+    else frame = requestAnimationFrame(lift);
+  };
+  frame = requestAnimationFrame(lift);
+}
+
+function arrive(): void {
+  cancelAnimationFrame(frame);
+  climb = 0;
+  screen.fly(0, 0);
+  z3.scroll(0);
+  title();
+}
+
+/** Each boss brings its own tune; it plays on while the last explosion fades. */
+const theme = () => (game.phase === "wave" ? 0 : game.boss + 1);
+
+function run(fresh = false): void {
   mode = "play";
   card?.remove();
   card = null;
   root.focus({ preventScroll: true });
   sound ??= createSound();
-  sound.start();
+  sound.theme(theme());
+  sound.start(fresh);
   z3.playing(true);
   before = performance.now();
   owed = 0;
@@ -164,14 +226,17 @@ function run(): void {
 
 function start(): void {
   record = false;
-  game = newGame(Math.floor(Math.random() * 2 ** 31), save.level, chat, practise);
-  run();
+  after = 75;
+  game = newGame(Math.floor(Math.random() * 2 ** 31), save.level, chat, practise, save.plain);
+  run(true);
+  if (game.practice) sound?.play("card");
 }
 
 function halt(): void {
   cancelAnimationFrame(frame);
   held.clear();
   bombTapped = false;
+  z3.scroll(0);
   sound?.stop();
   z3.playing(false);
 }
@@ -185,13 +250,14 @@ function keep(): void {
 
 function pause(): void {
   held.clear();
+  if (mode === "arrive") return arrive();
   if (mode !== "play") return;
   mode = "pause";
   halt();
   keep();
   draw();
   const inner = show("Paused", []);
-  button("Resume (Enter)", inner, run).focus({ preventScroll: true });
+  button("Resume (Enter)", inner, () => run()).focus({ preventScroll: true });
   button("Restart (R)", inner, start, "outline");
   button("Title", inner, title, "ghost");
 }
@@ -232,15 +298,18 @@ function tick(now: number): void {
   // a slow frame runs at most four steps and drops the rest
   for (let n = 0; owed >= 1000 / 60 && n < 4; n += 1) {
     step(game, input());
+    fly();
+    if (game.phase === "wave" && game.t === 1) hurry = game.boss > 0 ? 100 : 60;
+    if (screen.follow(game)) sound?.play("volley");
     bombTapped = false;
     owed -= 1000 / 60;
-    sound?.boss(game.boss);
+    sound?.theme(theme());
     for (const event of game.events) sound?.play(event);
-    if (game.phase === "card" && game.boss > save.reached) {
-      save.reached = game.boss;
-      z3.save(save);
+    if (game.phase === "won" || game.phase === "lost") {
+      // time to see the last explosion
+      if (after > 0) after -= 1;
+      else return end();
     }
-    if (game.phase === "won" || game.phase === "lost") return end();
   }
   if (owed >= 1000 / 60) owed = 0;
   draw();
@@ -250,6 +319,11 @@ function tick(now: number): void {
 addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key.toLowerCase();
+  if (mode === "arrive") {
+    if (key === "enter" || key === "escape") arrive();
+    event.preventDefault();
+    return;
+  }
   if (mode === "play") {
     if (key === "escape" || key === "p") pause();
     else if (KEYS[key]) {
@@ -290,4 +364,4 @@ new ResizeObserver(() => {
   draw();
 }).observe(root);
 
-title();
+takeOff();

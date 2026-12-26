@@ -2,8 +2,8 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 
-import { useStableCallback } from "../hooks/useStableCallback";
-import { useQuietThreadShells, useThreadVisibleTurnItems } from "../state/entities";
+import { useStableCallback } from "../../../hooks/useStableCallback";
+import { useQuietThreadShells, useThreadVisibleTurnItems } from "../../../state/entities";
 import { plainWords, spread, type Session } from "./letters";
 
 const WAIT_MS = 4000;

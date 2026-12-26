@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 import { SkullIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "../components/ui/button";
+import { Button } from "../../../components/ui/button";
 import { setTaikoEvil, useTaikoStore } from "./store";
 
 export function EvilToggle() {

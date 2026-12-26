@@ -18,6 +18,22 @@
   flex-basis: 0%;
 }
 
+/* Lies on the chat instead of sharing its column. */
+[data-taiko-stage][data-over] {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  transition: opacity 300ms ease-out;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+[data-taiko-stage][data-over][data-closing] {
+  opacity: 0;
+}
+
 [data-taiko-panel] {
   position: absolute;
   /* same side space and width limit as .chat-composer-lane, so it lines up with the message box */
@@ -58,6 +74,22 @@
 /* Over a wallpaper the pane shows through, with enough tint to read on. */
 html[data-look] [data-taiko-panel] {
   background: color-mix(in srgb, var(--look-panel, #0c0e0f) 78%, transparent);
+}
+
+[data-taiko-stage][data-over] > [data-taiko-panel] {
+  inset: 0 0 var(--taiko-composer);
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+[data-over] [data-taiko-corner] {
+  width: min(100%, 24rem);
+  margin: 4px 8px 4px auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
 }
 
 [data-taiko-view] {

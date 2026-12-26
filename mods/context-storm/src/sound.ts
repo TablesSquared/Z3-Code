@@ -1,33 +1,19 @@
-/** Every sound is made here: a few oscillators, some noise and a looped tune. */
+/** Every sound is made here, from a few oscillators and some noise. The tunes are in `music.ts`. */
 import type { GameEvent } from "./logic.ts";
+import { createMusic } from "./music.ts";
 
-const BEAT = 60 / 140 / 2;
-const BASS = [45, 45, 57, 45, 41, 41, 53, 41, 48, 48, 60, 48, 43, 43, 55, 50];
-// [cheesecake] 0 rests
-const LEAD = [
-  69, 0, 72, 76, 74, 0, 72, 0, 69, 72, 0, 77, 76, 0, 72, 0, 67, 0, 72, 76, 79, 0, 76, 72, 74, 0, 71,
-  0, 67, 69, 71, 74,
-];
+/** A volley leaving a boss is only seen and heard, the rules do not know it. */
+type Noise = GameEvent | "volley";
+
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
-/** One take on the tune for each boss: key, voice and pace. */
-const TAKES: readonly { shift: number; voice: OscillatorType; pace: number }[] = [
-  { shift: 2, voice: "square", pace: 1 },
-  { shift: 5, voice: "triangle", pace: 0.94 },
-  { shift: -2, voice: "sawtooth", pace: 0.9 },
-  { shift: 0, voice: "square", pace: 0.96 },
-];
-
 export function createSound() {
   const { context, out } = z3.sound();
   const noise = context.createBuffer(1, context.sampleRate / 2, context.sampleRate);
   const data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-  let music: GainNode | null = null;
+  const music = createMusic(context, out, noise);
   let timer: ReturnType<typeof setInterval> | undefined;
-  let next = 0;
-  let beat = 0;
-  let take = TAKES[0]!;
-  const last: Partial<Record<GameEvent, number>> = {};
+  const last: Partial<Record<Noise, number>> = {};
 
   function envelope(to: AudioNode, at: number, level: number, length: number): GainNode {
     const gain = context.createGain();
@@ -61,7 +47,7 @@ export function createSound() {
     source.stop(context.currentTime + length);
   }
 
-  const PLAY: Partial<Record<GameEvent, () => void>> = {
+  const PLAY: Partial<Record<Noise, () => void>> = {
     shot: () => tone("square", 900, 500, 0.015, 0.03),
     graze: () => tone("triangle", 2400, 3000, 0.07, 0.04),
     item: () => tone("triangle", 900, 1500, 0.06, 0.06),
@@ -70,62 +56,53 @@ export function createSound() {
       tone("sawtooth", 300, 50, 0.25, 0.4);
     },
     bomb: () => {
-      burst(0.2, 0.5);
-      tone("sine", 100, 900, 0.3, 0.5);
+      burst(0.3, 1.5);
+      tone("sawtooth", 70, 210, 0.16, 1.5);
+      tone("sine", 100, 900, 0.25, 0.5);
     },
     card: () => {
-      tone("square", 220, 880, 0.08, 0.35);
-      tone("square", 330, 1320, 0.05, 0.35);
+      // power gathers, then the card is declared
+      tone("sine", 180, 1900, 0.16, 0.75);
+      tone("triangle", 90, 950, 0.12, 0.75);
+      tone("square", 1760, 880, 0.07, 0.5, context.currentTime + 0.75);
+      tone("square", 2640, 1320, 0.04, 0.5, context.currentTime + 0.75);
     },
     clear: () => {
+      burst(0.3, 0.7);
+      tone("sine", 220, 40, 0.3, 0.6);
       [72, 76, 79, 84].forEach((note, i) =>
         tone("triangle", hz(note), hz(note), 0.14, 0.2, context.currentTime + i * 0.08),
       );
     },
     break: () => burst(0.08, 0.12),
+    volley: () => tone("square", 1250, 620, 0.03, 0.06),
     tick: () => tone("square", 1800, 1700, 0.08, 0.025),
   };
 
-  function schedule(): void {
-    while (next < context.currentTime + 0.3) {
-      const length = BEAT * take.pace;
-      const bass = hz(BASS[Math.floor(beat / 2) % BASS.length]! + take.shift);
-      const lead = LEAD[beat % LEAD.length]!;
-      tone("triangle", bass, bass, 0.13, length * 0.9, next, music!);
-      if (lead) {
-        const note = hz(lead + take.shift);
-        const level = take.voice === "triangle" ? 0.08 : 0.025;
-        tone(take.voice, note, note, level, length * 1.4, next, music!);
-      }
-      next += length;
-      beat += 1;
-    }
-  }
+  const plan = () => music.plan(context.currentTime + 0.3);
 
   return {
-    boss(index: number): void {
-      take = TAKES[index]!;
+    /** 0 is the way up, then the bosses. */
+    theme(index: number): void {
+      music.choose(index);
+      plan();
     },
-    play(event: GameEvent): void {
+    play(event: Noise): void {
       const now = context.currentTime;
       if (now - (last[event] ?? -1) < (event === "shot" ? 0.1 : 0.04)) return;
       last[event] = now;
       PLAY[event]?.();
     },
-    start(): void {
+    start(fresh: boolean): void {
       void context.resume();
-      if (music) return;
-      music = context.createGain();
-      music.gain.value = 0.55;
-      music.connect(out);
-      next = context.currentTime + 0.05;
-      schedule();
-      timer = setInterval(schedule, 100);
+      music.start(fresh);
+      plan();
+      clearInterval(timer);
+      timer = setInterval(plan, 100);
     },
     stop(): void {
       clearInterval(timer);
-      music?.disconnect();
-      music = null;
+      music.stop();
     },
   };
 }

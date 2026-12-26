@@ -6,8 +6,8 @@ import { T } from "gt-react";
 import { ClipboardIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { useStableCallback } from "../hooks/useStableCallback";
-import { cn } from "../lib/utils";
+import { useStableCallback } from "../../../hooks/useStableCallback";
+import { cn } from "../../../lib/utils";
 import { isOpenSpace } from "./openSpace";
 
 const HOLD_MS = 280;

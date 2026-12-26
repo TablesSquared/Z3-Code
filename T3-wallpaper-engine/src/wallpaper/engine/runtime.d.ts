@@ -70,6 +70,8 @@ export interface RunningScene {
   readonly pause: (paused: boolean) => void;
   /** It plays sound files, so stopping it would be heard. */
   readonly isHeard?: () => boolean;
+  /** It has koi that can swim down and up: see `dive.ts`. */
+  readonly canDive?: boolean;
   readonly stop: () => void;
 }
 

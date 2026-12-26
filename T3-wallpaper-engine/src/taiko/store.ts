@@ -2,7 +2,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 
 // [cheesecake] the only part of the game in the main bundle
-const STORAGE_KEY = "t3code:surprise-me:v1";
 const STYLE_KEY = "t3code:surprise-me:style";
 const WIDE_KEY = "t3code:surprise-me:wide";
 const COVER_KEY = "t3code:surprise-me:cover";
@@ -15,14 +14,6 @@ export type SongGame = Exclude<ChatGame, "doom" | `mod:${string}`>;
 
 /** Colored dots, or the same picture as fine square pixels. */
 export type TaikoStyle = "ascii" | "blocks";
-
-function readEnabled(): boolean {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
 
 function readStyle(): TaikoStyle {
   try {
@@ -53,7 +44,6 @@ interface TaikoState {
   readonly games: Readonly<Record<string, OpenGame>>;
   /** A song is running, so everything else on screen rests. */
   readonly playing: boolean;
-  readonly enabled: boolean;
   readonly style: TaikoStyle;
   /** The game fills the chat area instead of matching the message box. */
   readonly wide: boolean;
@@ -66,7 +56,6 @@ interface TaikoState {
 export const useTaikoStore = create<TaikoState>(() => ({
   games: {},
   playing: false,
-  enabled: readEnabled(),
   style: readStyle(),
   wide: readOn(WIDE_KEY),
   evil: readOn(EVIL_KEY),
@@ -134,15 +123,9 @@ export function closeTaiko(threadRef: ScopedThreadRef, game: ChatGame): void {
   useTaikoStore.setState({ games });
 }
 
-export function setTaikoEnabled(enabled: boolean): void {
-  // mods have switches of their own
-  const mods = Object.entries(useTaikoStore.getState().games).filter(([, { game }]) =>
-    game.startsWith("mod:"),
+export function closeGames(...closed: readonly ChatGame[]): void {
+  const games = Object.entries(useTaikoStore.getState().games).filter(
+    ([, { game }]) => !closed.includes(game),
   );
-  useTaikoStore.setState(enabled ? { enabled } : { enabled, games: Object.fromEntries(mods) });
-  try {
-    window.localStorage.setItem(STORAGE_KEY, enabled ? "on" : "off");
-  } catch {
-    // The choice still holds until the window closes.
-  }
+  useTaikoStore.setState({ games: Object.fromEntries(games) });
 }

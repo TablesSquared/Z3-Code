@@ -1,0 +1,26 @@
+{
+  "id": "koi-buddy",
+  "apiVersion": 1,
+  "name": "Koi companion",
+  "version": "1.0.0",
+  "description": "A koi in a corner that swims while agents work and grows with every finished reply",
+  "entries": { "corner": "main.js" },
+  "size": [112, 112],
+  "permissions": ["events"],
+  "styles": true,
+  "settings": [
+    {
+      "key": "coat",
+      "label": "Coat",
+      "type": "choice",
+      "options": [
+        { "value": "kohaku", "label": "White and red" },
+        { "value": "ogon", "label": "Gold" },
+        { "value": "asagi", "label": "Blue" },
+        { "value": "showa", "label": "Black, white and red" }
+      ],
+      "default": "kohaku"
+    },
+    { "key": "counter", "label": "Always show the count", "type": "switch", "default": false }
+  ]
+}

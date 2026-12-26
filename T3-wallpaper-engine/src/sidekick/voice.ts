@@ -13,9 +13,9 @@ import {
   type SpeechSynthesisModelInstall,
 } from "@t3tools/contracts";
 
-import { openMixer, useSound, type Mixer } from "../sound/mixer";
-import { runEnvironmentSpeech } from "../speech/runEnvironmentSpeech";
-import { readPreparedConnection } from "../state/session";
+import { openMixer, useSound, type Mixer } from "../../../sound/mixer";
+import { runEnvironmentSpeech } from "../../../speech/runEnvironmentSpeech";
+import { readPreparedConnection } from "../../../state/session";
 import { readBytes, writeText, type FolderTarget } from "../wallpaper/folderWallpapers";
 import { CHARACTERS_FOLDER, type Character } from "./characters";
 import { RvcWorker } from "./rvc";

@@ -2,7 +2,7 @@
 import { T, useGT } from "gt-react";
 import { useLayoutEffect, useRef, type ReactNode, type Ref, type WheelEvent } from "react";
 
-import { Button } from "../components/ui/button";
+import { Button } from "../../../components/ui/button";
 import { INK } from "./art";
 import { asciiSprite, cellOf, pixelSprite } from "./ascii";
 import { Box } from "./Box";

@@ -2,8 +2,8 @@ import { T, useGT } from "gt-react";
 import { ListFilterIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "../components/ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { Button } from "../../../components/ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../../../components/ui/popover";
 import {
   activeFilters,
   LENGTHS,

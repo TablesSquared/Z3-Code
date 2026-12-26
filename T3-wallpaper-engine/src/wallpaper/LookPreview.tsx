@@ -9,7 +9,7 @@ import {
   type PointerEvent,
 } from "react";
 
-import { observeResize } from "../lib/observeResize";
+import { observeResize } from "../../../lib/observeResize";
 import { GlassPane } from "./GlassPane";
 import { LookPicture, LookShade, useLookImage } from "./LookPicture";
 import {

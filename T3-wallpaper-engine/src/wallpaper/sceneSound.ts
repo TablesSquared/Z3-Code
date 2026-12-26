@@ -1,6 +1,6 @@
 import type { SoundRequest } from "./engine/runtime";
 import { readSceneSound } from "./folderWallpapers";
-import { openMixer, type Mixer } from "../sound/mixer";
+import { openMixer, type Mixer } from "../../../sound/mixer";
 
 const REPORT_MS = 50;
 const MOST_VOICES = 24;

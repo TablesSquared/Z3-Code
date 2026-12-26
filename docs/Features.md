@@ -4,19 +4,28 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 
 | Work | Look and sound | Play |
 |---|---|---|
-| [Environment](#environment) | [Wallpaper engine](#wallpaper-engine) | [Drum game](#drum-game-taiko) |
+| [Environment](#environment) and [Robot simulation](#robot-simulation) | [Wallpaper engine](#wallpaper-engine) | [Drum game](#drum-game-taiko) |
 | [Captains](#captains) | [Black hole](#black-hole) | [Floor game](#floor-game-chunithm) |
 | [Calendar](#calendar) | [Koi ponds](#koi-ponds-koi-and-koi2) | [Tetris](#tetris), [Context Storm](#context-storm), [Mods](#mods) |
 | [Usage](#usage) | [Music player](#music-player) | [Doom](#doom) |
 | [Claude plugin bars](#claude-plugin-bars) | [Sidekick](#sidekick) | [Bad Apple](#bad-apple) |
+| [Undo](#undo-undo-and-redo) | | |
+| [Account switcher](#account-switcher-account) | | |
 
 ## Environment
 
 ![A Windows program on the hidden desktop, inside the Environment tab](images/environment.webp)
 
-A second desktop on this computer, in a tab of the right panel. Agents open and test apps there, so your own screen, mouse and keyboard stay yours. You can click and type in it like on a normal desktop. All threads share it, and every provider can use it through an MCP server.
+Desktops of their own for your agents, on this computer. Agents open and test apps there, so your own screen, mouse and keyboard stay yours, and you can watch them build. You can click and type in it like on a normal desktop. All threads share it, and every provider can use it through an MCP server.
 
-A switch at the top of the tab chooses the side:
+Open **Environments** in the sidebar (`Alt+E`), or the tab in the right panel. The buttons at the top show or hide each view, side by side:
+
+- **What goes on:** each view names the thread that uses it and its last action. Click the name to open the thread.
+- **Pop out:** the view becomes a small video above all your apps. Drag it anywhere and keep working. One view at a time.
+- **Focus** fills the page with one view. **Pause** holds agents back while you use it yourself.
+- **Notice:** when an agent starts to use a desktop, a short silent notice offers to watch. Watching only shows the picture, so it never disturbs the agent. Switch notices off under Settings, Mods.
+
+**Programs need your approval.** The first time an agent opens a Windows program, Zenith asks: "Don't allow", "Allow once" or "Allow for all". "Allow for all" adds it to the list under Settings, Mods, Environment, where you can also add programs and folders or remove them. This covers the environment's own tools. An agent that has a normal shell on your PC can still start programs there, so it is a gate and not a lock.
 
 | | Linux (default) | Windows |
 |---|---|---|
@@ -26,7 +35,7 @@ A switch at the top of the tab chooses the side:
 | Separate from your files and accounts | Yes | **No** |
 | Turns itself off | 10 minutes after the last use | 10 minutes after the last use, or 1 minute after its last window closes |
 
-A thread that uses it says "Using environment", "Using browser" or "Using Windows environment" in color, and the tab gets a dot.
+A thread that uses one says "Using environment", "Using browser" or "Using Windows environment" in color, and the tab gets a dot.
 
 **Agents need your permission for each side.** "Agents can use it" is a separate switch for Linux and for Windows. Windows starts switched off.
 
@@ -42,6 +51,24 @@ Limits of the Windows side:
 - Electron apps can stay black unless started with `--disable-features=CalculateNativeWinOcclusion` and their own `--user-data-dir`.
 - Console programs show no window. Sound and games have not been tested.
 - "Turn off" also closes every program that was opened there.
+
+## Robot simulation
+
+Off by default. Switch it on under Settings, Mods, and two more views appear in Environments: **MuJoCo** and **Gazebo**. Agents get tools to open a robot, set its joints and motors, move things, take pictures and run scripts, and you see each change live. You can also drive it yourself with the bar and the "Controls" panel.
+
+| | MuJoCo | Gazebo |
+|---|---|---|
+| Opens | `.xml` (MJCF), `.urdf` | `.sdf` worlds and models, `.urdf` |
+| Runs | On Windows, in a Python folder of its own | Gazebo Harmonic and ROS 2 Jazzy, in a Linux container |
+| Needs | Python 3.10 or newer; about 60 MB to download | WSL; about 3 GB on disk |
+
+- "Try an example" opens a small rover with an arm.
+- Your model files are only read, never changed.
+- Python scripts in MuJoCo run as you on your PC, so they need your approval like a program. Gazebo's shell stays in its container.
+- Both stop by themselves 10 minutes after the last use.
+- Gazebo cannot set a joint to an angle at once, and does not draw heightmaps or colors stored inside `.dae` files.
+
+**What it costs:** on an i9-14900HX with an RTX 4070 Laptop, all four views live and both simulations running, the whole PC was at 15% CPU, 6% of it from other programs. Minimized with a pop-out, Zenith used about 0.4%.
 
 ## Captains
 
@@ -59,9 +86,27 @@ Press Alt+C. Two calendars on one page, and each can be hidden. Yours has Google
 
 **Sources.** Tokens and estimated cost per skill, MCP server, subagent and plugin, read from the logs of Claude Code and Codex on this computer.
 
+## Undo: `/undo` and `/redo`
+
+`/undo` takes back your last message: the chat goes back to before it, and the message returns to the box. **Edit from here** on an older message does the same for everything after it. A dialog first lists the files, and you choose between the chat alone and the files too.
+
+- **Undo files too** takes back the edits the agent made. Your own edits stay, also in the same file. Where yours touch the same lines, that file stays as it is and the dialog says so.
+- Changes that a command made, or that you made between two messages, look the same to the app. They stay unless you tick **Undo other changes**. A file the agent deleted with a command that names it comes back without that.
+- `/redo`, or **Bring changes back** in the notice, puts the file changes back, one undo at a time, until the window closes. The chat messages do not come back.
+- It needs a project with Git. Pictures and other binary files, and files outside the project folder, stay as they are.
+- Threads with their own worktree keep T3 Code's restore, which resets the whole worktree.
+
+## Account switcher: `/account`
+
+With two or more accounts of one provider, a button beside the model shows the name of the account and what is left of its plan. One click lists all of them with each limit and its reset time; another click switches this chat. `/account` opens the same list, or the form for a new account when there is only one.
+
+- An account is a provider setup with its own configuration folder: Settings, Providers, Add provider.
+- A chat that moves to another account continues with a shortened history.
+- Switching is always your click. T3 Code itself advises against several Codex accounts; check your provider's terms.
+
 ## Claude plugin bars
 
-Windows only, off by default; switch it on in Settings, Appearance. It shows the bar that Claude Code plugins such as Ponytail draw above the message box in the Claude app, with working buttons. The plugin draws it itself, and the arrow at its end minimises it.
+Windows only, off by default; switch it on in Settings, Mods. It shows the bar that Claude Code plugins such as Ponytail draw above the message box in the Claude app, with working buttons. The plugin draws it itself, and the arrow at its end minimises it.
 
 T3 Code then starts `claude` through a small Node script in Scratch (`claude-bar/bar.mjs`), which asks Claude Code for the drawing and passes everything else through. That part of Claude Code is not documented, so an update can break the bar; switching it off goes back to plain `claude`.
 
@@ -70,7 +115,7 @@ T3 Code then starts `claude` through a small Node script in Scratch (`claude-bar
 ![Koi behind a glass sidebar](images/glass-sidebar.jpg)
 
 - Panels as Plain, Blur, Clear glass or Frosted glass, with opacity. One style for all, or separate for the sidebar, right side and message box, with a live preview.
-- A frame rate setting for moving scenes, and a choice of what draws them and the drum game: automatic, graphics card (GPU) or processor (CPU). Moving scenes rest after a minute without input, and endless animations run at 30 frames per second instead of the screen's rate.
+- A frame rate setting for moving scenes, and a choice of what draws them and the drum game: automatic, graphics card (GPU) or processor (CPU). Moving scenes rest after a minute without input or when you leave the window, and endless animations run at 30 frames per second instead of the screen's rate.
 - Sound, keys and a `/command` of its own for each wallpaper folder, with a volume control in the sidebar.
 - Small animations in the sidebar and pages, on or off: captains and spaces glide over their last few pixels and new ones fade in.
 - Wallpaper folders: paste one into `~/.t3/scratch/wallpapers/` and it is listed.
@@ -88,6 +133,8 @@ A black hole in ASCII letters. A right click drops in what you copied, or a rand
 ![Koi pond with lily pads behind clear glass](images/koi.webp)
 
 `/koi` adds one koi to whatever is on screen. `/koi2` is a koi pond with lily pads. A click on a pad or the water sends out a ripple that bends the picture, drawn in ASCII characters. In both ponds a right click drops food; hold the right button and let go on "Feed clipboard" to feed the fish the text or picture you copied, which falls apart as they eat it.
+
+When you are away, the koi swim down out of sight and the pond stops drawing; your next move brings them back up. "Koi dive when you are away" in Settings, Appearance, Wallpaper switches this off: they then stand still where they are.
 
 ## Music player
 
@@ -109,7 +156,11 @@ For Japanese voices, install and open [VOICEVOX](https://voicevox.hiroshiba.jp/)
 
 ## Mods
 
-A mod is a folder with a `plugin.json` and one script. It gets a command and a popup in the chat window, and runs in a sealed frame without network, files or accounts; what else it may use is listed beside its switch. Settings, Appearance, Wallpaper, Mods turns them on and off and opens the folder; a mod you add yourself starts switched off. How to make one: [mods/README.md](../mods/README.md).
+**Settings, Mods** lists everything Z3 Code adds to T3 Code, each with a switch and its own options: the mods, and the built-in additions such as the music player, Doom, wallpapers and the calendar. Switched off means gone: no command, no button, nothing loaded.
+
+A mod is a folder with a `plugin.json` and one script. It gets a command with a popup in the chat window, a place in a corner of the window, or both, and runs in a sealed frame without network, files or accounts. Add one from a GitHub address, from a zip file, or by putting its folder in the mods folder. It starts switched off, and asks before it may use anything of yours.
+
+The **Koi companion** is a corner mod that comes with the app, off by default: it swims while agents work, comes up when one waits for you, and grows with every finished reply. How to make one: [mods/README.md](../mods/README.md).
 
 ## Games
 
@@ -131,7 +182,7 @@ The list keeps loading as you scroll, through every taiko chart osu.direct has. 
 
 **Filter** narrows the song list by difficulty, stars, result, length and ranked charts, and sets the order. The highlighted song shows its picture as ASCII; click it for the plain picture.
 
-Best scores, clears and full combos are saved in `drum-game/saves/progress.json` (Settings → Appearance → Games and extras → Open saves folder), and a banner pops up when you pass your best mid-song.
+Best scores, clears and full combos are saved in `drum-game/saves/progress.json` (Settings → Mods → Rhythm games → Open saves folder), and a banner pops up when you pass your best mid-song.
 
 ### Floor game: `/chunithm`
 
@@ -155,7 +206,7 @@ It plays osu!mania charts from [osu.direct](https://osu.direct), whose 1 to 10 l
 
 ### Context Storm
 
-`/touhou`: a bullet-hell game in this very chat. You are a koi swimming up the conversation, and its words are the bullets. Little Claudes in costume lead to four bosses, each the mascot of its model in a Touhou-style costume: ChatGPT, the cloud with a terminal face, as a witch, Gemini, the rainbow drop, as an ice fairy, Grok, the black ball, as a maid who stops time, and Claude, who attacks with a context window, thinking, tool calls, subagents and compaction. Three difficulties, practice for each boss you have met, about six minutes a run. Arrows or WASD move, Shift slows down and shows the hit point, X clears the screen. A fan homage with its own art and music. It is a [mod](#mods).
+`/touhou`: a bullet-hell game on top of this very chat. You are a small Claude on a broom: it takes off from the message box, and the real conversation scrolls by behind the bullets as you fly toward the first message. Closing the game puts the chat back where it was. The bullets are words of the chat, or classic Touhou bullets with the switch on the start card. Little Claudes in costume lead to four bosses, each the mascot of its model in a Touhou-style costume: ChatGPT, the cloud with a terminal face, as a witch, Gemini, the rainbow drop, as an ice fairy, Grok, the black ball, as a maid who stops time, and Claude, who attacks with a context window, thinking, tool calls, subagents and compaction. Each attack is a spell card, with a magic circle, a portrait that crosses the screen and its own background. Three difficulties, practice against any of the four bosses, about six minutes a run. Arrows or WASD move, Shift slows down and shows the hit point, X fires `/clear`, a wide laser that also removes the bullets. Touching an enemy costs a life. A fan homage with its own art and music: a theme for the way up and one for each boss, in the style of the Touhou soundtracks. It is a [mod](#mods).
 
 ### Doom
 

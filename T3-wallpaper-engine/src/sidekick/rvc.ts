@@ -1,9 +1,9 @@
 /** Keeps RVC loaded for the lifetime of the sidekick window. */
 import { squashAtomCommandFailure, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
-import { randomUUID } from "../lib/utils";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { terminalEnvironment } from "../state/terminal";
+import { randomUUID } from "../../../lib/utils";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { terminalEnvironment } from "../../../state/terminal";
 import { readBytes, readText, writeText, type FolderTarget } from "../wallpaper/folderWallpapers";
 
 const ROOT = "sidekicks/rvc";

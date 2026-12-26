@@ -2,7 +2,7 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { observeResize } from "../lib/observeResize";
+import { observeResize } from "../../../lib/observeResize";
 import { Box } from "./Box";
 import { drawPicture } from "./letterArt";
 import { setTaikoPlainCover, useTaikoStore } from "./store";

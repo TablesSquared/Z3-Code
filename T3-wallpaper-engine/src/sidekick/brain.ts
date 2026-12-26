@@ -1,8 +1,8 @@
 /** Asks a local model through Ollama: free, without limits, and nothing leaves the computer. */
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentThreadDetails } from "../state/threads";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { environmentThreadDetails } from "../../../state/threads";
 import { openScratch, readText, writeText, type FolderTarget } from "../wallpaper/folderWallpapers";
 import { CHARACTERS_FOLDER } from "./characters";
 import { curlOf, runUntil } from "./shell";
