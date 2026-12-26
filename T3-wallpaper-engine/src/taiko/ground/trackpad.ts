@@ -2,7 +2,7 @@
  * Playing the lane game with fingers on the touchpad. Only the Rust desktop app tells them apart;
  * everywhere else a page sees a touchpad as one mouse.
  */
-import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts";
+import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
 
 import { type Fit, readFit } from "./calibrate";
 import { CELLS } from "./spread";

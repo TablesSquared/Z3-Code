@@ -30,7 +30,7 @@ pub fn run(
     let text = |i: usize| args.get(i).and_then(Value::as_str);
     let need = |i: usize| text(i).ok_or_else(|| format!("{method}: bad argument {i}"));
     match method {
-        "bearerToken" => server.bearer().map(Value::from),
+        "bearerToken" => server.bearer(text(0)).map(Value::from),
         "getClientSettings" => store.client_settings(),
         "setClientSettings" => {
             let settings = args

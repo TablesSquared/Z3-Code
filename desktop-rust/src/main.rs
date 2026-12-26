@@ -460,6 +460,7 @@ fn start() -> Result<(), String> {
                     } else {
                         MemoryUsageLevel::Normal
                     });
+                    eval(format!("__zenith.emit('hidden',{away})"));
                 }
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                     eval(format!("__zenith.set({{scale:{scale_factor}}})"));

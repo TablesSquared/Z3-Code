@@ -4,7 +4,7 @@ import { Maximize2Icon, Minimize2Icon, SkullIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/button";
-import { useFolders } from "../wallpaper/folderWallpapers";
+import { useFolders, type FolderTarget } from "../wallpaper/folderWallpapers";
 import { setTaikoEvil, setTaikoStyle, setTaikoWide, useTaikoStore } from "./store";
 
 export function TaikoStyleControl() {
@@ -65,15 +65,16 @@ export function TaikoEvilControl() {
   );
 }
 
+const openSprites = async (target: FolderTarget) => (await import("./sheets")).openSprites(target);
+const openSaves = async (target: FolderTarget) => (await import("./saves")).openSaves(target);
+const openSounds = async (target: FolderTarget) => (await import("./kit")).openSounds(target);
+
 export function FoldersControl() {
   const target = useFolders((state) => state.target);
   const [problem, setProblem] = useState<string | null>(null);
   if (target === null) return null;
-  const openSprites = async () => (await import("./sheets")).openSprites(target);
-  const openSaves = async () => (await import("./saves")).openSaves(target);
-  const openSounds = async () => (await import("./kit")).openSounds(target);
-  const show = (open: () => Promise<void>) =>
-    void open().then(
+  const show = (open: (target: FolderTarget) => Promise<void>) =>
+    void open(target).then(
       () => setProblem(null),
       (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
     );

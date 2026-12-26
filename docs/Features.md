@@ -18,7 +18,10 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 
 Desktops of their own for your agents, on this computer. Agents open and test apps there, so your own screen, mouse and keyboard stay yours, and you can watch them build. You can click and type in it like on a normal desktop. All threads share it, and every provider can use it through an MCP server.
 
-Open **Environments** in the sidebar (`Alt+E`), or the tab in the right panel. The buttons at the top show or hide each view, side by side:
+Open **Environments** in the sidebar (`Alt+E`), or the tab in the right panel. It shows one full desktop at a time, and you switch at the top. To see several views side by side instead, switch off "Show one full desktop on the Environments page" under Settings, Mods.
+
+The Windows side is the real Windows desktop: your wallpaper, icons, taskbar and Start menu, on a second desktop that only this page shows. If Windows' own desktop does not start there, a simple one with a dock takes its place.
+
 
 - **What goes on:** each view names the thread that uses it and its last action. Click the name to open the thread.
 - **Pop out:** the view becomes a small video above all your apps. Drag it anywhere and keep working. One view at a time.
@@ -31,7 +34,7 @@ Open **Environments** in the sidebar (`Alt+E`), or the tab in the right panel. T
 |---|---|---|
 | What it is | A small Debian desktop with a browser, in a container | A hidden desktop of your own Windows |
 | Good for | Websites, web apps, Linux programs | Windows programs (`.exe`) |
-| Needs | WSL; the first setup downloads about 1.7 GB | No download; about 30 MB of memory |
+| Needs | WSL; the first setup downloads about 1.7 GB | No download; about 280 MB of memory |
 | Separate from your files and accounts | Yes | **No** |
 | Turns itself off | 10 minutes after the last use | 10 minutes after the last use, or 1 minute after its last window closes |
 
@@ -45,6 +48,10 @@ A thread that uses one says "Using environment", "Using browser" or "Using Windo
 
 Limits of the Windows side:
 
+- The right end of the taskbar (Wi-Fi, sound, clock) only shows; it cannot be clicked.
+- Agents cannot click the desktop icons or the taskbar, so they cannot get around the approval. Their pictures do show the names of your icons.
+- For about the first 12 seconds the taskbar only opens the Start menu.
+- A folder that is already open in File Explorer on your real screen does not open a second time.
 - Microsoft Store apps, such as the new Notepad, cannot open there and are refused with a message.
 - A program that is already running may open its new window on your real screen.
 - Edge can sign itself in with your Microsoft account, even with an empty profile. Agents are told to use the Linux browser for websites.

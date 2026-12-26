@@ -1,5 +1,5 @@
 /** Asks a local model through Ollama: free, without limits, and nothing leaves the computer. */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../../state/threads";

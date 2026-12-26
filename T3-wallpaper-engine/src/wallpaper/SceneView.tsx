@@ -22,6 +22,7 @@ window.addEventListener("pagehide", startingScene.clear);
 let frozenScene = window.localStorage.getItem(STARTING_KEY);
 
 // [cheesecake] loaded only when a pond is shown
+const loadSceneSound = () => import("./sceneSound");
 const loadKoi = () => import("./engine/koi");
 const BUILT_IN: Readonly<Record<string, () => Promise<Scene>>> = {
   snow: async () => (await import("./engine/snow")).snow,
@@ -91,7 +92,7 @@ function MountedScene({
     let sound: Promise<SceneSound> | undefined;
     let resting = false;
     const onSound = (request: SoundRequest) => {
-      sound ??= import("./sceneSound").then(({ openSceneSound }) => {
+      sound ??= loadSceneSound().then(({ openSceneSound }) => {
         const opened = openSceneSound(sceneId, (level, at) => scene?.hear(level, at));
         opened.pause(resting);
         return opened;

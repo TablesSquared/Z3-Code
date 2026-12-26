@@ -7,11 +7,11 @@ import {
   downloadSpeechSynthesisModel,
   getSpeechSynthesisModels,
 } from "@t3tools/client-runtime/voice-input";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
-  type EnvironmentId,
   type SpeechSynthesisModelInstall,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/readAloud";
 
 import { openMixer, useSound, type Mixer } from "../../../sound/mixer";
 import { runEnvironmentSpeech } from "../../../speech/runEnvironmentSpeech";

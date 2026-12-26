@@ -7,7 +7,7 @@ try {
   if ($LASTEXITCODE) { throw 'The server did not build.' }
   # [cheesecake] undici in one file: it is over a hundred small ones, and each start read them all
   $undici = "$t3\build\rust\node_modules\undici"
-  npx --no-install vp pack (node -p "require.resolve('undici')") --format cjs --no-sourcemap -d $undici | Select-Object -Last 1
+  npx --no-install vp pack (node -p "require.resolve('undici')") --no-config --platform node --format cjs --no-sourcemap -d $undici | Select-Object -Last 1
   if ($LASTEXITCODE) { throw 'undici did not build.' }
   '{"name":"undici","main":"index.cjs"}' | Set-Content "$undici\package.json"
 } finally { Pop-Location }

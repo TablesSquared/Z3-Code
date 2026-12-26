@@ -1,6 +1,6 @@
 # Setup
 
-Needs Windows, T3 Code 0.1.17, Git and Node.js 26. Checked with Node 26.13.0.
+Needs Windows, T3 Code 0.1.18, Git and Node.js 26. Checked with Node 26.13.0.
 
 ## 1. Theme
 
@@ -20,7 +20,22 @@ It downloads the base version, applies `zenith.patch`, installs packages without
 2. Choose **View → Use Custom Frontend…** and pick that `dist` folder.
 3. Choose **Trust and Use**.
 
-To go back to normal T3 Code, use the same menu. Threads and settings stay the same either way. After a T3 Code update, check that the build still works; it is made for 0.1.17.
+To go back to normal T3 Code, use the same menu. Threads and settings stay the same either way. This build is made for T3 Code 0.1.18.
+
+### After a T3 Code update
+
+T3 Code updates by itself; Zenith follows when you run its update script.
+
+- **While it updates**, T3 Code closes for about a minute and opens again by itself. Do not open it before that: the update then does not finish.
+- **When the versions differ**, Zenith says so once and offers **Use T3's own look**. If Zenith cannot load at all, the start screen shows the same button.
+
+```
+node t3-build/update.mjs --check      # does the newest nightly still fit? Changes nothing
+node t3-build/update.mjs              # merge, test and build the newest release in ~/.z3/update
+node t3-build/update.mjs --install    # put it in place; the old build is kept in ~/.z3
+```
+
+If T3 Code changed the same lines as Zenith, the script lists the files and stops. Solve them in `~/.z3/update`, then run it with `--continue`. The Zenith in use is not touched before `--install`.
 
 ## 3. Mission Control in the calendar
 

@@ -1,5 +1,5 @@
 /** Reads one conversation for each chapter of the film, one after another to keep the load low. */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect, useState } from "react";
 
 import { useStableCallback } from "../../../hooks/useStableCallback";

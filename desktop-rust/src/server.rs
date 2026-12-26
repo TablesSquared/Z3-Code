@@ -295,10 +295,12 @@ impl Server {
         text.contains(&hmac(key, &format!("t3-desktop-readiness:{challenge}")))
     }
 
-    pub fn bearer(&self) -> Result<String, String> {
+    /// `rejected` is a token the server refused: never given out again.
+    pub fn bearer(&self, rejected: Option<&str>) -> Result<String, String> {
         let mut cached = self.bearer.lock().unwrap();
         if let Some((token, until)) = &*cached
             && Instant::now() < *until
+            && rejected != Some(token)
         {
             return Ok(token.clone());
         }
