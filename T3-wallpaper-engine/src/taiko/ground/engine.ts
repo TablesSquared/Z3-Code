@@ -1,5 +1,5 @@
 /** The lane game while a song runs: its frame loop, input and drawing. The menus are not its own. */
-import type { DesktopTrackpadTouch } from "@t3tools/contracts";
+import type { DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
 
 import { CLEAR_GAUGE, type HitResult, type Summary } from "../judge";
 import type { Labels, Theme } from "../scene";

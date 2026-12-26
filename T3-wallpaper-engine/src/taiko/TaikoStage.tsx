@@ -4,7 +4,8 @@
  */
 import "./taiko.css";
 
-import type { DesktopTrackpad, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { DesktopTrackpad } from "@t3tools/contracts/ipc";
 import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";

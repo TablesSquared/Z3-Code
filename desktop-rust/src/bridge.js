@@ -137,7 +137,7 @@
       await call("relaunch");
     },
     getHostEnvironmentId: () => call("hostEnvironmentId"),
-    getLocalEnvironmentBearerToken: () => call("bearerToken"),
+    getLocalEnvironmentBearerToken: (rejected) => call("bearerToken", rejected ?? null),
     getClientSettings: () => call("getClientSettings"),
     setClientSettings: (settings) => call("setClientSettings", settings),
     getConnectionCatalog: () => call("getConnectionCatalog"),
@@ -146,6 +146,7 @@
     // [cheesecake] window
     setNotificationBadge: ({ count, image }) => call("setBadge", count, image),
     onNotificationBadgeClear: on("badgeClear"),
+    onWindowHiddenStateChange: on("hidden"),
     onSystemResume: on("systemResume"),
     onTrackpadScrollBegin: on("trackpadBegin"),
     onTrackpadScrollEnd: on("trackpadEnd"),

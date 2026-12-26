@@ -39,7 +39,7 @@ Moving wallpapers, and games to play while agents work:
 
 Games, the player and the environment load only when you open them.
 
-Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch of teixeirabrunovmt-a11y/t3code](https://github.com/teixeirabrunovmt-a11y/t3code/tree/spaces), on T3 Code 0.1.17. The calendar, plan icons, wallpapers, captain pictures and moods are ours.
+Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch of teixeirabrunovmt-a11y/t3code](https://github.com/teixeirabrunovmt-a11y/t3code/tree/spaces), moved onto T3 Code 0.1.18. The calendar, plan icons, wallpapers, captain pictures and moods are ours.
 
 ## What is in this repository
 

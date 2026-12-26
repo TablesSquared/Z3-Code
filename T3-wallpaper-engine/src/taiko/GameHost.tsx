@@ -2,7 +2,7 @@
  * Games live here, beside the chats, each in an element of its own. The chat a game was opened in
  * takes that element in; in any other chat the game stays as it is, paused, until you come back.
  */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -21,6 +21,11 @@ interface Slot {
   readonly takeOff: TakeOff | undefined;
 }
 const useSlots = create<Readonly<Record<string, Slot>>>(() => ({}));
+
+function dropSlot(key: string): void {
+  const { [key]: _gone, ...rest } = useSlots.getState();
+  useSlots.setState(rest, true);
+}
 
 /** A frame that leaves the page starts over, so mods of other chats wait in here. */
 const parked = document.createElement("div");
@@ -58,8 +63,7 @@ export function GameSlot({
       // [cheesecake] now, while the chat is still on the page
       for (const mod of slot.element.querySelectorAll(":scope > [data-mod]")) move(mod, parked);
       if (useSlots.getState()[key] !== slot) return;
-      const { [key]: _gone, ...rest } = useSlots.getState();
-      useSlots.setState(rest, true);
+      dropSlot(key);
     };
   }, [key, onClosed, takeOff]);
   return (

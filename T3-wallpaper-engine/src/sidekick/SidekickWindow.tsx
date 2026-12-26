@@ -3,7 +3,7 @@
  * then each new reply, with a small diagram when there is something to draw. The chat itself goes
  * on as always.
  */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import { ArrowRightIcon, RotateCcwIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -295,15 +295,20 @@ export default function SidekickWindow({
       if (signal.aborted) return;
       const exchanges = exchangesOf(readConversation(threadRef)).slice(-most);
       if (exchanges.length === 0) return setState({ name: "waiting" });
-      if (folderTarget === null) throw new Error(gt`T3 Code is not connected.`);
+      if (folderTarget === null) {
+        return setState({ name: "problem", text: gt`T3 Code is not connected.` });
+      }
       const answer = await askModel(
         folderTarget,
         buildPrompt(character, exchanges, last, voice && japanese),
         signal,
       );
       const line = parseLine(answer, voice && japanese);
-      if (line === null) throw new Error(gt`The character had nothing to say.`);
-      if (!signal.aborted) await say(line, signal);
+      if (signal.aborted) return;
+      if (line === null) {
+        return setState({ name: "problem", text: gt`The character had nothing to say.` });
+      }
+      await say(line, signal);
     } catch (error) {
       if (!signal.aborted) setState({ name: "problem", text: messageOf(error) });
     }

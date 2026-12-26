@@ -1,5 +1,5 @@
 /** Shows where each finger on the touchpad lands on the floor, before the song starts. */
-import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts";
+import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
