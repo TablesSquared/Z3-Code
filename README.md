@@ -1,6 +1,6 @@
 # Z3 Code (Zenith Code)
 
-A personal build of [T3 Code](https://github.com/pingdotgg/t3code) and the tools around it. Private while it is being tuned.
+A personal build of [T3 Code](https://github.com/pingdotgg/t3code) and the tools around it. Public, and still being tuned.
 
 ![Koi pond behind clear glass panels](docs/images/koi.webp)
 
