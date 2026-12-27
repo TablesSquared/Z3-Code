@@ -25,6 +25,7 @@ Moving wallpapers, and games to play while agents work:
 |---|---|
 | [Environment](docs/Features.md#environment) | A Linux desktop and a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
 | [Robot simulation](docs/Features.md#robot-simulation) | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
+| [Studio](docs/Features.md#studio) | Plan, make and post short videos with your agents: ideas, mockups, a week plan, results, a local voice with captions, clips from long footage and a weekly batch; off until switched on |
 | [Captains](docs/Features.md#captains) | Long-lived threads with a face, a memory file and a crew |
 | [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
 | [Usage](docs/Features.md#usage) | What is left of each plan, and what each skill, MCP server and subagent spends |
@@ -101,7 +102,8 @@ Z3 Code stands on other people's work. Licence texts are in [`licenses/`](licens
 | [MuJoCo](https://github.com/google-deepmind/mujoco), [Gazebo](https://gazebosim.org), [ROS 2](https://www.ros.org) | Apache-2.0 | The robot simulation |
 | [three.js](https://github.com/mrdoob/three.js) | MIT | Draws the robots |
 | [trimesh](https://github.com/mikedh/trimesh), [pycollada](https://github.com/pycollada/pycollada) | MIT; BSD-3-Clause | Read the meshes for Gazebo |
+| [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT; Apache-2.0; MIT | Studio's voice and caption times, installed on your computer |
 
-**Services and programs it talks to:** [osu.direct](https://osu.direct), [catboy.best](https://catboy.best) and [osu!](https://osu.ppy.sh) (songs and charts, which belong to their artists and mappers), [LRCLIB](https://github.com/tranxuanthang/lrclib) (lyrics, only when switched on), [Ollama](https://ollama.com), [Kokoro](https://github.com/hexgrad/kokoro), [VOICEVOX](https://github.com/VOICEVOX/voicevox) and [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (the sidekick's words and voices).
+**Services and programs it talks to:** [osu.direct](https://osu.direct), [catboy.best](https://catboy.best) and [osu!](https://osu.ppy.sh) (songs and charts, which belong to their artists and mappers), [LRCLIB](https://github.com/tranxuanthang/lrclib) (lyrics, only when switched on), [Ollama](https://ollama.com), [Kokoro](https://github.com/hexgrad/kokoro), [VOICEVOX](https://github.com/VOICEVOX/voicevox) and [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (the sidekick's words and voices), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (Studio's caption times), and YouTube, Instagram and [Buffer](https://buffer.com) (Studio's posts, only for accounts you connect).
 
 **Ideas only, no code:** [liquid-glass-studio](https://github.com/iyinchao/liquid-glass-studio) for the look of the glass. The dancing mascot is drawn after the one in Claude Code, which belongs to Anthropic. The drum and floor games use their own art and sounds, and nothing from Bandai Namco or SEGA.

@@ -11,6 +11,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [Claude plugin bars](#claude-plugin-bars) | [Sidekick](#sidekick) | [Bad Apple](#bad-apple) |
 | [Undo](#undo-undo-and-redo) | | |
 | [Account switcher](#account-switcher-account) | | |
+| [Studio](#studio) | | |
 
 ## Environment
 
@@ -80,6 +81,31 @@ Off by default. Switch it on under Settings, Mods, and two more views appear in 
 - Gazebo cannot set a joint to an angle at once, and does not draw heightmaps or colors stored inside `.dae` files.
 
 **What it costs:** on an i9-14900HX with an RTX 4070 Laptop, all four views live and both simulations running, the whole PC was at 15% CPU, 6% of it from other programs. Minimized with a pop-out, Zenith used about 0.4%.
+
+## Studio
+
+Off by default. Switch it on under Settings, Mods, and a Studio page appears in the sidebar (`Alt+S`). It is a place to plan, make and post short videos with your agents: many cheap drafts, few good posts, one change at a time.
+
+| Tab | What it holds |
+|---|---|
+| Ideas | A short list per channel and format; agents write the scripts. **Weekly batch** sets a day and time for agents to do it on their own |
+| Mockups | Drafts in a 9:16 grid; `K` keep, `X` drop, `M` more like this, `N` note |
+| Polish | One kept video at a time: change scene words, make the final, check it |
+| Week | Seven days of posts: plan, approve the exact post, drag to move |
+| Results | Each video against its own channel's usual at the same age |
+| Wiki | What works, with its evidence; a hunch stays a hunch until enough videos back it |
+| Channels | Who each channel is for, its voice, formats, footage and accounts, and the switch for agents |
+
+**Voice and captions.** Set up the voice on the Channels tab once: Studio makes a Python folder of its own and gets [Kokoro](https://github.com/hexgrad/kokoro) (20 English voices, through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)) and, with Exact captions, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for word times. Both run on your PC, free, about 450 MB in all; Python 3.10 to 3.13 is needed. Each channel picks its voice, and the play button lets you hear it first. Without Whisper the caption times are spread over the voice by length.
+
+**Clips from long footage.** In Footage, **Clips** on a video file looks for hard cuts, pauses and, with captions set up, whole sentences, and lists the best moments with a picture and what is said. An agent can read them and the transcript and mark its picks; you choose the framing (middle, left, right or the whole picture on a blurred back) and cut. Each clip is a 1080x1920 file that keeps the source and licence of the footage it came from.
+
+**Weekly batch.** A [T3 workflow](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md): one agent writes ideas, another picks the best and sharpens the hooks, a third writes the scripts, and Studio draws storyboards for you to look at. Each step can use its own model, so a cheaper one can do the ideas. Turn on Settings, Labs, Workflows first; Studio writes `~/.t3/workflows/zenith-studio.ts` and removes it when every batch is off. T3 Code has to be open at that time, as for any workflow.
+
+- Needs Node 22 or newer and FFmpeg on your PC. The first open writes Studio's scripts to Scratch `studio/`.
+- Agents get eight tools: read the brief, save scripts and edits, read results, save findings, read and pick clips. None of them approves, connects, cuts or posts; only you can.
+- Studio connects to nothing by itself; you can enter numbers by hand.
+- While the page is closed, it only checks every 15 minutes for approved posts to send and numbers that are due.
 
 ## Captains
 
