@@ -22,6 +22,9 @@ export interface Phone {
   readonly watchPause: (onPause: () => void) => () => void;
 }
 
+// [cheesecake] outside the hook: the React Compiler cannot lower import()
+const loadHelper = () => import("./phoneHelper");
+
 export function usePhone(target: FolderTarget | null): Phone {
   const [on, setOn] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
@@ -41,7 +44,7 @@ export function usePhone(target: FolderTarget | null): Phone {
       setProblem(text);
       setOn(false);
     };
-    void import("./phoneHelper")
+    void loadHelper()
       .then(({ startPhone }) =>
         startPhone(target, {
           touches: (touches, at) => {

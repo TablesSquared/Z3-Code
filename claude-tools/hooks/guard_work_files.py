@@ -9,7 +9,8 @@ except Exception:
         return False
 
 WORK_EXT = r"\.(docx?|pptx?|pdf|xlsx?|png|jpe?g|gif|webp|svg|mp4|mov)\b"
-AREAS = re.compile(r"(SchoolStuff|SideStuff)", re.I)
+# [cheesecake] Linux paths are case-sensitive: ~/.claude/projects is not a work folder
+AREAS = re.compile(r"(SchoolStuff|SideStuff)", re.I if os.name == "nt" else 0)
 DESTRUCTIVE = re.compile(r"(?<!\bwslc)(?<!\bdocker)(^|[\s;&|(])(rm|rmdir|del|erase|rd(?!\s*[(=])|mv|Remove-Item|Move-Item|ri|Rename-Item|Set-Content|Out-File|shutil\.(rmtree|move)|os\.(remove|unlink|rename))\b|Copy-Item\b.*-Force|\bcp\s+-\w*f", re.I)
 APPROVED = "# Q-approved"
 RECURSIVE = re.compile(r"(\brm\s+-\w*r|Remove-Item\b.*-Recurse|\brd\s+/s|shutil\.rmtree)", re.I)

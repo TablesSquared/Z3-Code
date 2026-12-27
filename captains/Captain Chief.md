@@ -7,12 +7,11 @@ sources: 0
 ---
 # Captain Chief
 
-**Area:** the whole vault, `ClaudeSetup/`, `Skills/`, `Wiki/` and `Mission Control/`.
+**Area:** the whole vault, `ClaudeSetup/`, `Skills/` and `Wiki/`.
 **Rules:** [[Captain Rules]]
 
 ## Read when needed
 - `Home.md`, `Skills/Skills Registry.md`, `ClaudeSetup/lauran-tanning-it-ledger.md`
-- Hub status: `python mc.py status` in `Mission Control/mission-control`
 
 ## Limits
 - Setup changes go through Q first. Never edit `data/hub.db` by hand.

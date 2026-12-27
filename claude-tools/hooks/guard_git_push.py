@@ -2,7 +2,7 @@
 # [cheesecake]   no argument: Claude PreToolUse hook, git writes go to GitHub Copilot (Q, 2026-12-26)
 # [cheesecake]   --check "<repo>": run before briefing Copilot; also covers changes not committed yet
 # [cheesecake]   --pre-push: git hook in ~/.gitconfig (hook.push-check), checks every push whoever makes it
-import json, os, re, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile, urllib.error, urllib.request
 
 OWNER = "TablesSquared"
 APPROVED = "# Q-approved"
@@ -13,13 +13,15 @@ GIT_WRITE = re.compile(
     r"|tag\s+(?!-l\b|--list|-n|--contains|--points-at|--sort|--merged|--no-merged|-v\b|[;&|\n])\S)", re.I)
 GH_WRITE = re.compile(START + r"gh(?:\.exe)?\s+(?:pr\s+(?:create|merge|edit|close|reopen|ready|review|comment)"
                       r"|release\s+(?:create|edit|delete|upload)|repo\s+(?:create|delete|edit|rename|archive|unarchive|fork|sync))\b", re.I)
+# [cheesecake] /dev-repo script commands that commit or push
+DEV_WRITE = re.compile(START + r"(?:python3?|py)(?:\.exe)?\s+(?:-\S+\s+)*(?:\"[^\"\n]*\bdev\.py\"|'[^'\n]*\bdev\.py'|\S*\bdev\.py)\s+(?:publish|push)\b", re.I)
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2[ \t]*$", re.S | re.M)
 SHELL_ARG = re.compile(r"\b(?:ba|z)?sh(?:\.exe)?\s+-\w*c\s+(\"(?:[^\"\\]|\\.)*\"|'[^']*')|\b(?:pwsh|powershell)(?:\.exe)?\b[^\n;|]*?-c\w*\s+(\"[^\"]*\"|'[^']*')", re.I)
 QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'[^']*'", re.S)
 DIR = re.compile(r"(?:\bcd|\bSet-Location|\bgit\s+-C)\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))", re.I)
 REMOTE_OWNER = re.compile(r"github\.com[:/]+([^/]+)/", re.I)
 BAD = re.compile(
-    r"(^|/)(CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|GEMINI\.md|_Claude/|\.claude/"
+    r"(^|/)(CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|GEMINI\.md|_Claude/|\.claude/|\.dev/|_Notes/"
     r"|\.env(\.(?!example$|sample$|template$|dist$)[\w.-]+)?$|__pycache__/|node_modules/|\.?venv/|\.DS_Store$|Thumbs\.db$)|\.(pyc|log)$", re.I)
 MAX_MB = 50
 
@@ -48,6 +50,21 @@ def mine(top, url=None):
     return bool(m) and m.group(1).lower() == OWNER.lower()
 
 
+def private_dev(top, url=None):
+    # [cheesecake] /dev-repo companions exist to hold Claude files: allowed only while GitHub hides them from strangers
+    m = re.search(r"github\.com[:/]+([^/]+)/([^/]+?-dev)(?:\.git)?/?$", url or git(top, "remote", "get-url", "origin"))
+    if not m:
+        return False
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}",
+                                                      headers={"User-Agent": "push-check"}), timeout=15)
+    except urllib.error.HTTPError as e:
+        return e.code == 404
+    except OSError:
+        pass
+    return False
+
+
 def big(top, rng):
     # [cheesecake] sizes from the objects being sent, so a big file deleted later still counts
     names = dict(l.split(" ", 1) for l in git(top, "rev-list", "--objects", *rng, must=True).splitlines() if " " in l)
@@ -73,7 +90,7 @@ def secrets(top, *args, env=None):
             return [f"secret scan failed: {r.stderr.strip()[-300:]}"]
         return []
     except OSError as e:
-        return [f"secret scan could not run ({e}). Install: scoop install gitleaks"]
+        return [f"secret scan could not run ({e}). Install: scoop install gitleaks (Linux: github.com/gitleaks/gitleaks/releases)"]
     finally:
         os.remove(report)
 
@@ -81,7 +98,7 @@ def secrets(top, *args, env=None):
 def scan(top, rng, tip, url=None):
     # [cheesecake] rng = rev arguments for the commits being sent, tip = commit whose files are checked
     bad = []
-    if mine(top, url):
+    if mine(top, url) and not private_dev(top, url):
         files = set(git(top, "ls-tree", "-r", "--name-only", tip, must=True).splitlines())
         files |= set(f for f in git(top, "log", "--format=", "--name-only", "--diff-filter=d", *rng, must=True).splitlines() if f)
         bad = sorted(f for f in files if BAD.search(f))
@@ -141,7 +158,7 @@ def git_write(cmd):
         return True
     bare = QUOTED.sub("Q", HEREDOC.sub(r"\3", cmd))
     bare = re.sub(r"(^|\s)#[^\n]*", r"\1", bare)
-    return bool(GIT_WRITE.search(bare) or GH_WRITE.search(bare))
+    return bool(GIT_WRITE.search(bare) or GH_WRITE.search(bare) or DEV_WRITE.search(HEREDOC.sub(r"\3", cmd)))
 
 
 def scratch(cmd, cwd):
@@ -168,10 +185,10 @@ def selftest():
            "cd a; git tag v1.0", "GIT_EDITOR=true git rebase main", "git.exe push", "/usr/bin/git push", "(git merge dev)",
            "gh pr create --fill", "gh release create v1", "gh repo create x --source . --push", 'bash -c "git push"',
            "pwsh -NoProfile -Command 'git commit -m x'", "git -c user.name=t commit -m x", "if true; then git push; fi",
-           "Set-Location 'x y'; git commit -m x", "git --no-pager push", "git commit -F - <<'E'\nhello\nE", "x=$(git push)", "git push 2>&1 | tail -3"]
+           "Set-Location 'x y'; git commit -m x", "git --no-pager push", "git commit -F - <<'E'\nhello\nE", "x=$(git push)", "git push 2>&1 | tail -3", "python .dev/dev.py push", "cd a && python3 .dev/dev.py publish", 'python "C:/a b/dev.py" push']
     no = ["git status", "git log --grep=push", 'echo "git commit"', "git merge-base a b", "git tag", "git tag -l", "git diff | grep push",
           "gh pr view 3", "gh pr list", "cat > n.md <<'E'\ngit push\nE", "grep -rn 'git push' .", "git show HEAD --stat", "# git push\nls",
-          "git stash list", "git push # Q-approved", "git log -3 --format=%s; echo commit", "git config push.default simple", "cat git push.txt"]
+          "git stash list", "git push # Q-approved", "git log -3 --format=%s; echo commit", "git config push.default simple", "cat git push.txt", "python .dev/dev.py status", "python .dev/dev.py pull"]
     wrong = [c for c in yes if not check(c, V)] + [c for c in no if check(c, V)]
     assert not wrong, wrong
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:

@@ -2,6 +2,7 @@ use crate::{
     audio::{self, LOW, Listener, RATE, Speaker},
     mixer::Mixer,
     model::{FADE, LOOK, Model, OUT, STEP, WINDOW},
+    os,
     quiet::Quiet,
     say,
 };
@@ -91,8 +92,8 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
         let (process, name) = loop {
             if let Ok(result) = open.try_recv() {
                 match result {
-                    Ok(t) if t.as_secs_f32() < 0.6 * STEP as f32 / RATE as f32 => took = Some(t),
-                    Ok(_) => return say("state error This graphics card is too slow for live stems."),
+                    Ok(t) if t.as_secs_f32() < os::KEEPS_UP * STEP as f32 / RATE as f32 => took = Some(t),
+                    Ok(_) => return say(&format!("state error {}", os::TOO_SLOW)),
                     Err(e) => return say(&format!("state error {}", e.lines().next().unwrap_or("The model did not start."))),
                 }
             }
@@ -210,7 +211,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
                         hush.restore();
                         return say("state error The app changes its own volume, so the mixer cannot replace its sound.");
                     }
-                    if audio::app(&process.to_string()).is_none_or(|a| a.1 != name) {
+                    if !audio::alive(process, &name) {
                         hush.restore();
                         continue 'app;
                     }
@@ -263,8 +264,8 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
 
             if let Ok(result) = open.try_recv() {
                 match result {
-                    Ok(t) if t.as_secs_f32() < 0.6 * STEP as f32 / RATE as f32 => took = Some(t),
-                    Ok(_) => return say("state error This graphics card is too slow for live stems."),
+                    Ok(t) if t.as_secs_f32() < os::KEEPS_UP * STEP as f32 / RATE as f32 => took = Some(t),
+                    Ok(_) => return say(&format!("state error {}", os::TOO_SLOW)),
                     Err(e) => return say(&format!("state error {}", e.lines().next().unwrap_or("The model did not start."))),
                 }
             }
@@ -295,7 +296,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
             if speaker.is_none() {
                 let Some(took) = took else { continue };
                 if delay == 0 {
-                    delay = LOOK + STEP + FADE + AHEAD + 80 * MS + (took.as_secs_f32() * 1.4 * RATE as f32) as usize;
+                    delay = LOOK + STEP + FADE + AHEAD + 80 * MS + (took.as_secs_f32() * os::HEADROOM * RATE as f32) as usize;
                     needed = Instant::now();
                 }
                 if mixer.fed < delay + STEP || mixer.ready + delay < mixer.fed + AHEAD || still {
@@ -345,7 +346,7 @@ pub fn run(home: &Path, device: i32, mut app: Option<String>, mut levels: [f32; 
                 // [cheesecake] the card is busy: wait a little longer from now on
                 starved += 1;
                 filling = true;
-                delay = (delay + 60 * MS).min(2 * RATE as usize);
+                delay = (delay + 60 * MS).min(os::MOST_DELAY);
                 say(&format!("state on {} late {starved}", delay / MS));
                 master = 0.0;
                 continue;

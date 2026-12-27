@@ -2,8 +2,9 @@ use std::ops::Range;
 
 use crate::model::{FADE, LOOK, OUT, STEP, WINDOW};
 
-const HEARD: usize = 1 << 18;
-const KEPT: usize = 1 << 17;
+// [cheesecake] Linux takes longer steps, so it delays more and keeps more sound
+const HEARD: usize = 1 << if cfg!(windows) { 18 } else { 19 };
+const KEPT: usize = 1 << if cfg!(windows) { 17 } else { 18 };
 
 /// The sound as it came in, the stems found in it, and the mix of both.
 /// Positions count frames since the start.

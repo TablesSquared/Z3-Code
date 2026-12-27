@@ -1,11 +1,12 @@
 /**
- * The touchpad outside the Rust app: a small Windows program next to T3 Code reads the fingers and
- * sends them to this page. It ends by itself once the page lets go of it.
+ * The touchpad outside the Rust app: a small program next to T3 Code (Windows or Linux) reads the
+ * fingers and sends them to this page. It ends by itself once the page lets go of it.
  */
 import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
 
 import { runHidden } from "../../../hiddenTerminal";
 import {
+  onWindows,
   openScratch,
   readText,
   writeText,
@@ -29,6 +30,7 @@ export interface TrackpadHelper {
 const FILES = {
   "trackpad.mjs": () => import("./files/trackpad.mjs?raw"),
   "trackpad.cs": () => import("./files/trackpad.cs?raw"),
+  "trackpad-linux.py": () => import("./files/trackpad-linux.py?raw"),
 };
 
 async function readLines(response: Response, onLine: (line: string) => void): Promise<void> {
@@ -45,21 +47,28 @@ async function readLines(response: Response, onLine: (line: string) => void): Pr
   }
 }
 
-/** `null` without a precision touchpad. */
+/** `null` without a precision touchpad, `"denied"` where Linux does not let it be read. */
 export async function startHelper(
   target: FolderTarget,
   onLost: () => void,
-): Promise<TrackpadHelper | null> {
+): Promise<TrackpadHelper | "denied" | null> {
   await openScratch(target);
+  const other = onWindows(target) ? "trackpad-linux.py" : "trackpad.cs";
   for (const [name, load] of Object.entries(FILES)) {
+    if (name === other) continue;
     const text = (await load()).default;
     const path = `trackpad/${name}`;
     if ((await readText(target, path)) !== text) await writeText(target, path, text);
   }
-  const { trackpad } = (await runHidden(target, "trackpad\\trackpad.mjs")) as {
-    readonly trackpad?: (DesktopTrackpad & { port: number; token: string }) | null;
+  const script = onWindows(target) ? "trackpad\\trackpad.mjs" : "trackpad/trackpad.mjs";
+  const { trackpad } = (await runHidden(target, script)) as {
+    readonly trackpad?:
+      | (DesktopTrackpad & { port: number; token: string; denied?: undefined })
+      | { readonly denied: true }
+      | null;
   };
   if (!trackpad) return null;
+  if (trackpad.denied) return "denied";
   const { port, token, contacts, width, height } = trackpad;
   const ask = (route: string, signal: AbortSignal, more: Record<string, string> = {}) =>
     fetch(`http://127.0.0.1:${port}/${route}?${new URLSearchParams({ token, ...more })}`, {

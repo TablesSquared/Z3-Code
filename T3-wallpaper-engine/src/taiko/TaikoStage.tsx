@@ -32,6 +32,7 @@ import { type Fit, fitTo, practiceBeats, practiceChart, USUAL_FIT } from "./grou
 import { drumBeats, drumPractice, lateness } from "./drum/calibrate";
 import { type DrumFit, PHONE_DRUM, USUAL_DRUM } from "./drum/drum";
 import { DrumSetup } from "./drum/DrumSetup";
+import { PadDenied } from "./ground/PadButtons";
 import { InputChoice, type Outcome, TrackpadSetup } from "./ground/TrackpadSetup";
 import {
   mayHaveTrackpad,
@@ -199,6 +200,8 @@ export default function TaikoStage({
   const [pad, setPad] = useState<DesktopTrackpad | null>(null);
   /** It was looked for, and there is none. */
   const [padless, setPadless] = useState(false);
+  /** There is one, but the account may not read it. */
+  const [padDenied, setPadDenied] = useState(false);
   const [padWanted, setPadWanted] = useState(() => readTrackpadOn(game));
   const padOn = pad !== null && padWanted;
   const phone = usePhone(folderTarget);
@@ -381,9 +384,10 @@ export default function TaikoStage({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the touchpad is read by a program outside the page, kept only while it is wanted
   useEffect(() => {
     if (!padSought) return undefined;
-    const letGo = openTrackpad(folderTarget, (found) => {
+    const letGo = openTrackpad(folderTarget, (found, denied) => {
       setPad(found);
       setPadless(found === null);
+      setPadDenied(denied === true);
     });
     return () => {
       letGo();
@@ -1157,12 +1161,13 @@ export default function TaikoStage({
                     <p>
                       {!padWanted ? (
                         <T>Try your two keys, or pick one below to change it.</T>
-                      ) : padless ? (
+                      ) : padDenied ? null : padless ? (
                         <T>No touchpad was found. Play with the keys, or with a phone.</T>
                       ) : (
                         <T>Looking for the touchpad...</T>
                       )}
                     </p>
+                    {padDenied && <PadDenied />}
                     {!padWanted && (
                       <div data-taiko-caps>
                         {cap("don")}
@@ -1222,7 +1227,13 @@ export default function TaikoStage({
             ) : (
               <KeySetup
                 saved={range}
-                choice={pad && <InputChoice trackpad={false} onPick={pickInput} />}
+                choice={
+                  pad ? (
+                    <InputChoice trackpad={false} onPick={pickInput} />
+                  ) : padDenied ? (
+                    <PadDenied />
+                  ) : null
+                }
                 onDone={setKeys}
                 onCancel={leaveSetup}
               />
@@ -1375,7 +1386,7 @@ export default function TaikoStage({
           >
             {byPhone ? (
               <T>Set phone</T>
-            ) : padless || !mayHaveTrackpad(folderTarget) ? (
+            ) : (padless && !padDenied) || !mayHaveTrackpad(folderTarget) ? (
               <T>Set keys</T>
             ) : (
               <T>Set keys or trackpad</T>

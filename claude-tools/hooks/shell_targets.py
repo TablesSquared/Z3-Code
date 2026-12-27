@@ -57,15 +57,18 @@ def split(cmd):
 
 def absolute(path, cwd):
     path = path.replace("\\", "/")
-    drive = re.match(r"^/([a-zA-Z])(/|$)", path)
+    # [cheesecake] Git Bash paths need translating on Windows; on Linux /tmp and /c are plain folders
+    windows = os.name == "nt"
+    drive = windows and re.match(r"^/([a-zA-Z])(/|$)", path)
     if drive:
         path = f"{drive[1]}:/{path[3:]}"
-    elif path == "/tmp" or path.startswith("/tmp/"):
+    elif windows and path == "/tmp" or windows and path.startswith("/tmp/"):
         path = tempfile.gettempdir() + path[4:]
     elif path.startswith("~"):
         path = os.path.expanduser(path)
-    if not os.path.isabs(path) or path.startswith("/"):
-        if not cwd or path.startswith("/"):
+    rooted = windows and path.startswith("/")
+    if not os.path.isabs(path) or rooted:
+        if not cwd or rooted:
             raise Doubt
         path = os.path.join(absolute(cwd, None), path)
     return os.path.normpath(path).replace("\\", "/")

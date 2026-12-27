@@ -23,8 +23,9 @@ Moving wallpapers, and games to play while agents work:
 
 | Feature | In short |
 |---|---|
-| [Environment](docs/Features.md#environment) | A Linux desktop and a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
+| [Environment](docs/Features.md#environment) | A Linux desktop and, on Windows, a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
 | [Robot simulation](docs/Features.md#robot-simulation) | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
+| [Devices](docs/Features.md#devices) | Every linked computer on one page: let agents work there, stop its chats, and open its screen over Tailscale |
 | [Studio](docs/Features.md#studio) | Plan, make and post short videos with your agents: ideas, mockups, a week plan, results, a local voice with captions, clips from long footage and a weekly batch; off until switched on |
 | [Captains](docs/Features.md#captains) | Long-lived threads with a face, a memory file and a crew |
 | [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
@@ -46,13 +47,13 @@ Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch 
 
 | Folder | What it is |
 |---|---|
-| [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface, and `build.ps1`, which builds it |
+| [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface (`zenith-files.patch`: its pictures and programs), and the scripts that build it: `build.ps1` for Windows, `build.sh` for Linux |
 | [`T3-wallpaper-engine/`](T3-wallpaper-engine) | Pictures, color looks, snow, koi, a black hole and your own scenes |
 | [`mods/`](mods) | The mods that come with the app, and [how to make one](mods/README.md) |
 | [`theme/`](theme) | The Cloudbreaker Evening theme |
 | [`captains/`](captains) | Rules and memory files for the three long-lived captain threads |
 | [`mission-control-bridge/`](mission-control-bridge) | The part of Mission Control that shares its schedule with the T3 calendar |
-| [`stems/`](stems) | The stem mixer: a Windows program in Rust that turns vocals or instruments of the playing song down |
+| [`stems/`](stems) | The stem mixer: a program in Rust for Windows and Linux that turns vocals or instruments of the playing song down |
 | [`desktop-rust/`](desktop-rust) | Z3 Code, the desktop app with a Rust program in place of Electron (experimental) |
 | [`native/`](native) | A first try at a fully native interface with Rust and GPUI (experimental) |
 | [`claude-tools/`](claude-tools) | Skills `/lauran-tanning-it`, `/essay`, `/pitch`, `/incident`, and two guard hooks |
@@ -60,7 +61,7 @@ Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch 
 
 ## Start
 
-See [docs/Setup.md](docs/Setup.md).
+For Windows and Linux. See [docs/Setup.md](docs/Setup.md); the parts that only run on Windows are listed there.
 
 ## Stack
 
@@ -70,7 +71,7 @@ T3 Code: Electron, React 19, TypeScript, Tailwind 4, Zustand, Vite+, and a Node.
 
 The music player also has a repository of its own, [Z3-Music-Player](https://github.com/TablesSquared/Z3-Music-Player).
 
-`python ClaudeSetup/export_repos.py zenith` in the vault copies the live files here and reports emails, ID numbers, keys and personal paths. It does not touch the READMEs, `docs/`, `licenses/` or `build.ps1`.
+`python ClaudeSetup/export_repos.py zenith` in the vault copies the live files here and reports emails, ID numbers, keys and personal paths. It does not touch the READMEs, `docs/`, `licenses/` or the build scripts.
 
 ## Credits
 
@@ -102,6 +103,7 @@ Z3 Code stands on other people's work. Licence texts are in [`licenses/`](licens
 | [MuJoCo](https://github.com/google-deepmind/mujoco), [Gazebo](https://gazebosim.org), [ROS 2](https://www.ros.org) | Apache-2.0 | The robot simulation |
 | [three.js](https://github.com/mrdoob/three.js) | MIT | Draws the robots |
 | [trimesh](https://github.com/mikedh/trimesh), [pycollada](https://github.com/pycollada/pycollada) | MIT; BSD-3-Clause | Read the meshes for Gazebo |
+| [RustDesk](https://github.com/rustdesk/rustdesk), [Tailscale](https://github.com/tailscale/tailscale) | AGPL-3.0; BSD-3-Clause | Screens on the Devices page; RustDesk's viewer is downloaded on your computer, Tailscale is yours |
 | [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT; Apache-2.0; MIT | Studio's voice and caption times, installed on your computer |
 
 **Services and programs it talks to:** [osu.direct](https://osu.direct), [catboy.best](https://catboy.best) and [osu!](https://osu.ppy.sh) (songs and charts, which belong to their artists and mappers), [LRCLIB](https://github.com/tranxuanthang/lrclib) (lyrics, only when switched on), [Ollama](https://ollama.com), [Kokoro](https://github.com/hexgrad/kokoro), [VOICEVOX](https://github.com/VOICEVOX/voicevox) and [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (the sidekick's words and voices), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (Studio's caption times), and YouTube, Instagram and [Buffer](https://buffer.com) (Studio's posts, only for accounts you connect).

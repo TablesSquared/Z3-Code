@@ -1,25 +1,21 @@
+// [cheesecake] the parts that depend on the system: the sound, the app's silence, the one-mixer rule
+#[cfg_attr(target_os = "linux", path = "linux/audio.rs")]
 mod audio;
 mod live;
 mod mixer;
 mod model;
+#[cfg_attr(target_os = "linux", path = "linux/os.rs")]
+mod os;
+#[cfg_attr(target_os = "linux", path = "linux/quiet.rs")]
 mod quiet;
 
 use live::Word;
 use std::{
     env,
     io::{BufRead, Write},
-    os::windows::process::CommandExt,
     path::PathBuf,
-    process::Command,
     sync::mpsc::channel,
     thread,
-};
-use windows::{
-    Win32::{
-        Foundation::{HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
-        System::Threading::*,
-    },
-    core::w,
 };
 
 const HELP: &str = "zenith-stems: turn drums, bass, other and vocals of one app up and down, live.
@@ -64,23 +60,6 @@ fn word(line: &str) -> Option<Word> {
     })
 }
 
-/// One mixer at a time: asks a running one to stop and waits for it. Gives the event that will ask this one.
-fn take_over() -> Option<HANDLE> {
-    unsafe {
-        let asked = CreateEventW(None, false, false, w!("Local\\zenith-stems-stop")).ok()?;
-        let one = CreateMutexW(None, false, w!("Local\\zenith-stems")).ok()?;
-        let free = |ms| matches!(WaitForSingleObject(one, ms), WAIT_OBJECT_0 | WAIT_ABANDONED);
-        if !free(0) {
-            SetEvent(asked).ok()?;
-            if !free(4000) {
-                return None;
-            }
-        }
-        ResetEvent(asked).ok()?;
-        Some(asked)
-    }
-}
-
 fn main() {
     let home = env::var_os("ZENITH_STEMS_HOME")
         .map(PathBuf::from)
@@ -90,31 +69,22 @@ fn main() {
     let after = |flag: &str| args.iter().position(|a| a == flag).map(|at| args[at + 1..].iter().map(String::as_str));
     let device = after("--device").and_then(|mut a| a.next()?.parse().ok()).unwrap_or(0);
     let volume = home.join("volume.txt");
-    audio::start_com();
+    os::start();
 
     match args.first().map(String::as_str) {
         Some("run") => {
-            let Some(asked) = take_over() else {
+            let Some(asked) = os::take_over(&home) else {
                 return say("state error Another stem mixer does not stop.");
             };
             quiet::restore(&volume);
             // [cheesecake] puts the volume back even when this process is killed
-            if let Ok(me) = env::current_exe() {
-                let _ = Command::new(me)
-                    .args(["guard", &std::process::id().to_string()])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .creation_flags((DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP).0)
-                    .spawn();
-            }
+            os::guard_me();
             let app = after("--app").and_then(|mut a| a.next()).unwrap_or("spotify").to_owned();
             let start = after("--levels").and_then(levels).unwrap_or([1.0; 4]);
             let (tell, words) = channel();
             let leave = tell.clone();
-            let asked = asked.0 as usize;
-            thread::spawn(move || unsafe {
-                WaitForSingleObject(HANDLE(asked as _), INFINITE);
+            thread::spawn(move || {
+                asked.wait();
                 let _ = leave.send(Word::Quit);
             });
             thread::spawn(move || {
@@ -127,17 +97,9 @@ fn main() {
             });
             live::run(&home, device, Some(app), start, words);
         }
-        Some("guard") => {
-            let Some(id) = args.get(1).and_then(|a| a.parse().ok()) else { return };
-            unsafe {
-                if let Ok(engine) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) {
-                    WaitForSingleObject(engine, INFINITE);
-                }
-            }
-            quiet::restore(&volume);
-        }
+        Some("guard") => os::guard(args.get(1).map(String::as_str), &volume),
         Some("restore") => {
-            take_over();
+            os::take_over(&home);
             quiet::restore(&volume);
         }
         Some("file") => {

@@ -21,7 +21,7 @@ const stop = (text) => {
   process.exit(1);
 };
 if (!["", "--check", "--continue", "--install"].includes(mode)) stop(`Unknown option: ${mode}`);
-if (REPO === undefined) stop("No T3 Code source found. Run build.ps1 first, or set ZENITH_REPO.");
+if (REPO === undefined) stop("No T3 Code source found. Run build.ps1 (Linux: build.sh) first, or set ZENITH_REPO.");
 
 // [cheesecake] outside the project folders, so T3 Code does not take snapshots of it
 const WORK = process.env.ZENITH_WORK ?? path.join(os.homedir(), ".z3/update");

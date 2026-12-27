@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node */
 // [cheesecake] makes the touchpad reader if needed, starts it, and says where it answers
+// [cheesecake] Windows has its own program, Linux a Python one
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -28,8 +29,22 @@ function compile() {
   return program;
 }
 
+/** What to start here; `null` where no reader exists. */
+function reader() {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- runs on its own, outside T3 Code
+  const { platform } = process;
+  if (platform === "win32") return [compile(), []];
+  if (platform !== "linux") return null;
+  return ["python3", ["-I", path.join(import.meta.dirname, "trackpad-linux.py")]];
+}
+
 try {
-  const child = spawn(compile(), [], {
+  const found = reader();
+  if (found === null) {
+    say({ ok: true, trackpad: null });
+    process.exit(0);
+  }
+  const child = spawn(...found, {
     detached: true,
     windowsHide: true,
     stdio: ["ignore", "pipe", "ignore"],

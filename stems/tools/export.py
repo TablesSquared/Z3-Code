@@ -1,7 +1,8 @@
 """Makes htdemucs-live.onnx, the model the mixer runs. Only needed again when the numbers below change.
 
     uv venv --python 3.12 && uv pip install torch torchaudio demucs onnx onnxruntime onnxconverter-common
-    python export.py htdemucs-live.onnx
+    python export.py htdemucs-live.onnx        (Windows, graphics card)
+    python export.py --cpu htdemucs-cpu.onnx   (Linux, processor: full precision, longer steps)
 
 The network is Demucs' htdemucs without its spectrogram and scaling, which src/model.rs does.
 The split follows stemflow's tools/export_htdemucs.py (MIT, rabbiveesh).
@@ -82,7 +83,7 @@ def cut(graph, name, start, end, axis, shape):
             out.CopyFrom(helper.make_tensor_value_info(name, onnx.TensorProto.FLOAT, shape))
 
 
-def main(target):
+def main(target, step=STEP, first=FIRST, count=COUNT, half=True):
     length = FRAMES * HOP
     model = get_model("htdemucs").models[0].eval().requires_grad_(False)
     torch.backends.mha.set_fastpath_enabled(False)
@@ -97,11 +98,14 @@ def main(target):
         options.optimized_model_filepath = folded
         onnxruntime.InferenceSession(whole, options, providers=["CPUExecutionProvider"])
         made = onnx.load(folded)
-    start, end = (FRAMES - LOOK - STEP - 1) * HOP, (FRAMES - LOOK) * HOP
-    cut(made.graph, "spec", FIRST, FIRST + COUNT, 3, [1, 16, 2048, COUNT])
+    start, end = (FRAMES - LOOK - step - 1) * HOP, (FRAMES - LOOK) * HOP
+    cut(made.graph, "spec", first, first + count, 3, [1, 16, 2048, count])
     cut(made.graph, "wave", start, end, 2, [1, 8, end - start])
     onnx.checker.check_model(made)
-    onnx.save(float16.convert_float_to_float16(made, keep_io_types=True), target)
+    onnx.save(float16.convert_float_to_float16(made, keep_io_types=True) if half else made, target)
 
 
-main(sys.argv[1])
+if sys.argv[1] == "--cpu":
+    main(sys.argv[2], step=88, first=FRAMES - LOOK - 88 - 3, count=88 + 5, half=False)
+else:
+    main(sys.argv[1])

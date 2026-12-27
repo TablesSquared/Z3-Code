@@ -1,6 +1,6 @@
 ---
 name: lauran-tanning-it
-description: "/lauran-tanning-it: routine Claude upkeep in Lauren Tan's style (reflect + correct over past sessions). Mines every Claude Code transcript since the last run for corrections, interrupts and denials, groups them into repeat mistake classes, and fixes each at the highest level that works: hook or check, then skill, then rule text. Use for /lauran-tanning-it."
+description: "/lauran-tanning-it: routine Claude upkeep in Lauren Tan's style (reflect + correct over past sessions). Mines every Claude Code transcript since the last run for corrections, interrupts and denials, groups them into repeat mistake classes, and fixes each at the highest level that works: hook or check, then skill, then rule text. Also scans the disk for large files and finished projects to save on GitHub. Use for /lauran-tanning-it."
 disable-model-invocation: true
 argument-hint: "[--since=YYYY-MM-DD | --all]"
 ---
@@ -31,6 +31,20 @@ The miner ends with **Context budget**: tokens loaded every session and the chan
 
 - **Skill checker:** run `skill-inspector` on every skill changed or installed since the stamp (`find -L Skills/Local ~/.claude/skills -newer ClaudeSetup/lauran-tanning-it-last-run.txt -name SKILL.md`), in parallel, in the background: `skillspector scan "<skill>" --no-llm --format json > "<temp>/<skill>.json"` (`--output` is refused on Windows). A HIGH flag only on `__pycache__` whose `.py` source sits beside it is noise; read the flagged lines of any other HIGH. Unsafe or over-permissioned → Accepted finding.
 - **Skill doctor (optional, don't wait):** only Q can run `/skill-doctor`. Suggest it at the end; if its report is in context, fold its warnings into the findings.
+
+## 1c. Disk and finished projects
+
+```bash
+python "Skills/Local/lauran-tanning-it/scripts/disk_scan.py"
+```
+
+Read-only, about 10 s. It prints folder growth since the last run, every project (idle days, `finished?`, GitHub state), rebuildable folders, large git stores, large files and duplicates. Turn it into a separate table for step 4; delete, compress or push nothing before Q approves that row.
+
+- **Never propose** `Raw Sources/`, any `Raw Notes/`, or the working copy `t3code-mata`. Large slides, documents and clips: list them, the choice is Q's.
+- **Rebuildable folders:** propose only if nothing uses them now. "NO package list": save one first.
+- **Vault `.git`:** T3 Code keeps its chat snapshots there and cleans them itself. Report growth. A manual `git gc` needs T3 closed and Q's approval.
+- **Suggest a push** for each project with unsaved or unsent work, or no GitHub remote. `finished?` is a guess (done, or idle 30+ days): ask Q. Run `gh repo list` first, since the project may be there under another name. New repos are private; Claude files of a public repo go through `/dev-repo`. Run `python ClaudeSetup/hooks/guard_git_push.py --check "<repo>"`, then Copilot pushes. Licensed or third-party software is not pushed.
+- **Suggest removal** only for finished projects, as its own approval after the push: save package lists, compare every file with a fresh clone by checksum, check that nothing runs from the folder, delete, then update `Home.md`, the wiki page and the log.
 
 ## 2. Group
 
@@ -65,6 +79,6 @@ Show a table of Accepted classes (evidence with session titles, level, why a hig
 - Back up to `ClaudeSetup/backups/<date>-lauran/` and apply only the approved items. Note skill changes in `Skills/Skills Registry.md`.
 - Append `## [YYYY-MM-DD] schema | lauran-tanning-it: <classes>` to `Wiki/log.md`.
 - Add a ledger row per class: date, class, sessions, level, decision, enforcer.
-- Rerun the miner with `--stamp` (also saves the context-budget baseline).
+- Rerun the miner and `disk_scan.py` with `--stamp` (saves the context-budget and folder-size baselines).
 
-Never edit `~/.claude/plugins/` (plugin cache). Never push or open a PR.
+Never edit `~/.claude/plugins/` (plugin cache). Never push or open a PR yourself; approved pushes from 1c go to Copilot.

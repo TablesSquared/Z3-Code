@@ -1,4 +1,7 @@
-use ort::{session::Session, value::TensorRef};
+use ort::{
+    session::{Session, builder::SessionBuilder},
+    value::TensorRef,
+};
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex32};
 use std::{path::Path, sync::Arc};
 
@@ -14,7 +17,11 @@ const LEAD: usize = FFT / 2 + HOP / 2 * 3;
 /// Samples the model hears at once (3.9 s).
 pub const WINDOW: usize = FRAMES * HOP;
 /// Samples between two runs (0.51 s).
+#[cfg(windows)]
 pub const STEP: usize = 22 * HOP;
+/// Samples between two runs (2.04 s): a processor needs longer for one.
+#[cfg(target_os = "linux")]
+pub const STEP: usize = 88 * HOP;
 /// Samples it hears past the part that is played.
 pub const LOOK: usize = 22 * HOP;
 /// Overlap of two results.
@@ -23,10 +30,38 @@ pub const FADE: usize = HOP;
 pub const OUT: usize = STEP + FADE;
 
 // [cheesecake] frames in the trimmed model output; must match tools/export.py
-const OUT_FRAMES: usize = 27;
+const OUT_FRAMES: usize = STEP / HOP + 5;
 // [cheesecake] frames that touch no padding, so they can move along with the window
 const INNER: std::ops::Range<usize> = 2..166;
 const MOVE: usize = STEP / HOP;
+
+#[cfg(windows)]
+const RUNTIME: &str = "onnxruntime.dll";
+#[cfg(windows)]
+const MODEL: &str = "htdemucs-live.onnx";
+#[cfg(target_os = "linux")]
+const RUNTIME: &str = "libonnxruntime.so";
+#[cfg(target_os = "linux")]
+const MODEL: &str = "htdemucs-cpu.onnx";
+
+/// The graphics card.
+#[cfg(windows)]
+fn provider(to: SessionBuilder, device: i32) -> Res<SessionBuilder> {
+    Ok(to
+        .with_memory_pattern(false)?
+        .with_intra_threads(1)?
+        // [cheesecake] DirectML's fused graph gives noise for this model
+        .with_config_entry("ep.dml.disable_graph_fusion", "1")?
+        .with_execution_providers([ort::ep::DirectML::default().with_device_id(device).build().error_on_failure()])?)
+}
+
+/// The processor.
+#[cfg(target_os = "linux")]
+fn provider(to: SessionBuilder, _device: i32) -> Res<SessionBuilder> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(1, 4));
+    // [cheesecake] threads that wait by spinning would keep the processor busy between two runs
+    Ok(to.with_intra_threads(threads)?.with_intra_op_spinning(false)?)
+}
 
 pub struct Model {
     session: Session,
@@ -40,15 +75,9 @@ pub struct Model {
 
 impl Model {
     pub fn open(home: &Path, device: i32) -> Res<Self> {
-        let runtime = ort::init_from(home.join("onnxruntime.dll"))?.with_telemetry(false).build()?;
-        let session = Session::builder(&runtime)?
-            .with_memory_pattern(false)?
-            .with_parallel_execution(false)?
-            .with_intra_threads(1)?
-            // [cheesecake] DirectML's fused graph gives noise for this model
-            .with_config_entry("ep.dml.disable_graph_fusion", "1")?
-            .with_execution_providers([ort::ep::DirectML::default().with_device_id(device).build().error_on_failure()])?
-            .commit_from_file(home.join("htdemucs-live.onnx"))?;
+        let runtime = ort::init_from(home.join(RUNTIME))?.with_telemetry(false).build()?;
+        let session = provider(Session::builder(&runtime)?.with_parallel_execution(false)?, device)?
+            .commit_from_file(home.join(MODEL))?;
         let mut plan = RealFftPlanner::<f32>::new();
         Ok(Self {
             session,

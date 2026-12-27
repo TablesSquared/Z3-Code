@@ -78,6 +78,11 @@ pub fn app(wanted: &str) -> Option<(u32, String)> {
     Some((id, name))
 }
 
+/// The app is still the process it was.
+pub fn alive(process: u32, name: &str) -> bool {
+    app(&process.to_string()).is_some_and(|a| a.1 == name)
+}
+
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Done(mpsc::Sender<()>);
 

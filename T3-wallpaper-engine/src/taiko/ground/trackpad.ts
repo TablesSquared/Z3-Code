@@ -1,10 +1,10 @@
 /**
  * Playing the lane game with fingers on the touchpad. A page sees a touchpad as one mouse, so the
- * Rust desktop app tells the fingers apart, and elsewhere on Windows a small helper program does.
+ * Rust desktop app tells the fingers apart, and elsewhere on Windows and Linux a small helper program does.
  */
 import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
 
-import type { FolderTarget } from "../../wallpaper/folderWallpapers";
+import { type FolderTarget, onWindows } from "../../wallpaper/folderWallpapers";
 import { readDrumFit } from "../drum/calibrate";
 import { type DrumFit, PHONE_DRUM, USUAL_DRUM } from "../drum/drum";
 import type { SongGame } from "../store";
@@ -100,19 +100,24 @@ function holdPage(): () => void {
 export const usesHelper = () => !hasBridge();
 const hasBridge = () => window.desktopBridge?.getTrackpad !== undefined;
 
-/** Whether looking for a touchpad makes sense: the page and Scratch share one Windows PC. */
+/** Whether the page is on Linux; Android says Linux too. */
+export const onLinux = () =>
+  navigator.userAgent.includes("Linux") && !navigator.userAgent.includes("Android");
+
+/** Whether looking for a touchpad makes sense: the page and Scratch share one computer. */
 export const mayHaveTrackpad = (target: FolderTarget | null): target is FolderTarget =>
   hasBridge() ||
   (target !== null &&
-    target.root.includes("\\") &&
-    navigator.userAgent.includes("Windows") &&
+    (onWindows(target)
+      ? navigator.userAgent.includes("Windows")
+      : target.root.startsWith("/") && onLinux()) &&
     (window.desktopBridge !== undefined ||
       ["localhost", "127.0.0.1"].includes(window.location.hostname)));
 
 /** One helper for all open games; the last one ends it. */
-let starting: Promise<TrackpadHelper | null> | null = null;
+let starting: Promise<TrackpadHelper | "denied" | null> | null = null;
 let helper: TrackpadHelper | null = null;
-const users = new Set<(pad: DesktopTrackpad | null) => void>();
+const users = new Set<(pad: DesktopTrackpad | null, denied?: boolean) => void>();
 
 function startOnce(target: FolderTarget): void {
   if (starting !== null) return;
@@ -127,9 +132,12 @@ function startOnce(target: FolderTarget): void {
   starting = own;
   own.then(
     (made) => {
-      if (starting !== own) return made?.close();
-      helper = made;
-      for (const tell of users) tell(made?.pad ?? null);
+      if (starting !== own) {
+        if (made !== "denied") made?.close();
+        return undefined;
+      }
+      helper = made === "denied" ? null : made;
+      for (const tell of users) tell(helper?.pad ?? null, made === "denied");
       return undefined;
     },
     () => {
@@ -142,15 +150,16 @@ function startOnce(target: FolderTarget): void {
 
 /**
  * Looks for a touchpad and keeps it at hand until the returned function is called. `onPad` gets
- * `null` without a precision touchpad, and later when it is lost.
+ * `null` without a precision touchpad, and later when it is lost. `denied`: there is one, but the
+ * account may not read it.
  */
 export function openTrackpad(
   target: FolderTarget | null,
-  onPad: (pad: DesktopTrackpad | null) => void,
+  onPad: (pad: DesktopTrackpad | null, denied?: boolean) => void,
 ): () => void {
   let live = true;
-  const tell = (pad: DesktopTrackpad | null) => {
-    if (live) onPad(pad);
+  const tell = (pad: DesktopTrackpad | null, denied?: boolean) => {
+    if (live) onPad(pad, denied);
   };
   if (hasBridge()) {
     window.desktopBridge!.getTrackpad!().then(tell, () => tell(null));

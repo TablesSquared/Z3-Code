@@ -11,6 +11,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [Claude plugin bars](#claude-plugin-bars) | [Sidekick](#sidekick) | [Bad Apple](#bad-apple) |
 | [Undo](#undo-undo-and-redo) | | |
 | [Account switcher](#account-switcher-account) | | |
+| [Devices](#devices) | | |
 | [Studio](#studio) | | |
 
 ## Environment
@@ -29,13 +30,15 @@ The Windows side is the real Windows desktop: your wallpaper, icons, taskbar and
 - **Focus** fills the page with one view. **Pause** holds agents back while you use it yourself.
 - **Notice:** when an agent starts to use a desktop, a short silent notice offers to watch. Watching only shows the picture, so it never disturbs the agent. Switch notices off under Settings, Mods.
 
+On a Linux PC there is only the Linux desktop.
+
 **Programs need your approval.** The first time an agent opens a Windows program, Zenith asks: "Don't allow", "Allow once" or "Allow for all". "Allow for all" adds it to the list under Settings, Mods, Environment, where you can also add programs and folders or remove them. This covers the environment's own tools. An agent that has a normal shell on your PC can still start programs there, so it is a gate and not a lock.
 
 | | Linux (default) | Windows |
 |---|---|---|
 | What it is | A small Debian desktop with a browser, in a container | A hidden desktop of your own Windows |
 | Good for | Websites, web apps, Linux programs | Windows programs (`.exe`) |
-| Needs | WSL; the first setup downloads about 1.7 GB | No download; about 280 MB of memory |
+| Needs | WSL (on a Linux PC: Podman or Docker); the first setup downloads about 1.7 GB | No download; about 280 MB of memory |
 | Separate from your files and accounts | Yes | **No** |
 | Turns itself off | About 30 seconds after the agents say they are done, else 5 minutes after the last use | The same, or 1 minute after its last window closes |
 
@@ -71,8 +74,8 @@ Off by default. Switch it on under Settings, Mods, and two more views appear in 
 | | MuJoCo | Gazebo |
 |---|---|---|
 | Opens | `.xml` (MJCF), `.urdf` | `.sdf` worlds and models, `.urdf` |
-| Runs | On Windows, in a Python folder of its own | Gazebo Harmonic and ROS 2 Jazzy, in a Linux container |
-| Needs | Python 3.10 or newer; about 60 MB to download | WSL; about 3 GB on disk |
+| Runs | On your PC, in a Python folder of its own | Gazebo Harmonic and ROS 2 Jazzy, in a Linux container |
+| Needs | Python 3.10 or newer; about 60 MB to download | WSL (on a Linux PC: Podman or Docker); about 3 GB on disk |
 
 - "Try an example" opens a small rover with an arm.
 - Your model files are only read, never changed.
@@ -81,6 +84,15 @@ Off by default. Switch it on under Settings, Mods, and two more views appear in 
 - Gazebo cannot set a joint to an angle at once, and does not draw heightmaps or colors stored inside `.dae` files.
 
 **What it costs:** on an i9-14900HX with an RTX 4070 Laptop, all four views live and both simulations running, the whole PC was at 15% CPU, 6% of it from other programs. Minimized with a pop-out, Zenith used about 0.4%.
+
+## Devices
+
+A page for every computer this app is linked to (`Alt+D`). Link one with **Link a device**; T3 Code's own linked environments do the work underneath.
+
+- **Agents:** a switch per computer says whether agents here may use it. Off cuts the link; on makes it again. A link to a computer that is off waits until it comes back.
+- **Chats:** how many run on each computer, with **Stop all**, and a load preference per computer.
+- **Screens (Windows):** **Open screen** shows another computer's desktop with [RustDesk](https://github.com/rustdesk/rustdesk) over [Tailscale](https://tailscale.com), straight between the two computers, never through RustDesk's servers. On the other computer, **Screen of this computer**, **Set up** and **Let ... open this screen** choose the one computer that may open it. That is off by default, off again after a restart, and Windows asks for permission.
+- Needs Tailscale installed and signed in on both computers for screens. The RustDesk viewer is downloaded once and checked against its known hash.
 
 ## Studio
 
@@ -115,7 +127,7 @@ Threads with a face, a memory file and a crew. The face can be your own PNG, JPE
 
 ## Calendar
 
-Press Alt+C. Two calendars on one page, and each can be hidden. Yours has Google events (optional, read-only: press "Sign in with Google"; it needs Python 3 on Windows and a free app ID of your own, and the page it opens shows how to make one), today's checklist and school deadlines. The agents' has T3 scheduled tasks and Mission Control jobs.
+Press Alt+C. Two calendars on one page, and each can be hidden. Yours has Google events (optional, read-only: press "Sign in with Google"; it needs Python 3 and a free app ID of your own, and the page it opens shows how to make one), today's checklist and school deadlines. The agents' has T3 scheduled tasks and Mission Control jobs.
 
 ## Usage
 
@@ -154,7 +166,7 @@ The page shows the plan and the limits of every account, and renames, signs out 
 
 ## Claude plugin bars
 
-Windows only, off by default; switch it on in Settings, Mods. It shows the bar that Claude Code plugins such as Ponytail draw above the message box in the Claude app, with working buttons. The plugin draws it itself, and the arrow at its end minimises it.
+Off by default; switch it on in Settings, Mods. It shows the bar that Claude Code plugins such as Ponytail draw above the message box in the Claude app, with working buttons. The plugin draws it itself, and the arrow at its end minimises it.
 
 T3 Code then starts `claude` through a small Node script in Scratch (`claude-bar/bar.mjs`), which asks Claude Code for the drawing and passes everything else through. That part of Claude Code is not documented, so an update can break the bar; switching it off goes back to plain `claude`.
 
@@ -188,9 +200,11 @@ When you are away, the koi swim down out of sight and the pond stops drawing; yo
 
 ![The music player with a made-up song](images/music.webp)
 
-`/spotify`, Windows only. Controls the Spotify app through the media controls of Windows. Drag it to the sidebar, below the details card or above the message box. The song shows as its cover, a turning record or an ASCII disc, with sound bars behind it. Search for songs and switch playlists inside the player. A small Claude mascot dances to the beat (can be switched off in the player).
+`/spotify`. Controls the Spotify app through the media controls of Windows or Linux. Drag it to the sidebar, below the details card or above the message box. The song shows as its cover, a turning record or an ASCII disc, with sound bars behind it. Search for songs and switch playlists inside the player. A small Claude mascot dances to the beat (can be switched off in the player).
 
-The sliders button opens the **stem mixer** (experimental, off by default, needs [`stems/`](../stems) installed): turn drums, bass, vocals or the rest down while the song plays, about 1.3 seconds late. While it is on, four Claudes play the parts: drums, bass, vocals and an instrument that is guessed from the song (press it for another one). A part at zero stands still.
+On Linux, a search opens in Spotify itself, and playlists and the next song are missing: Linux gives other apps no way to read them.
+
+The sliders button opens the **stem mixer** (experimental, off by default, needs [`stems/`](../stems) installed): turn drums, bass, vocals or the rest down while the song plays, about 1.3 seconds late on Windows and 4.5 seconds on Linux, where the processor does the work. While it is on, four Claudes play the parts: drums, bass, vocals and an instrument that is guessed from the song (press it for another one). A part at zero stands still.
 
 ## Sidekick
 
@@ -232,7 +246,7 @@ The list keeps loading as you scroll, through every taiko chart the site has. So
 
 **Recent** and **Favourites** are tabs beside the full list; `Ctrl+D` marks the song under the pointer. **Random song** rolls the list and stops on one of the loaded songs.
 
-"Set keys or trackpad" opens the controls. On a Windows laptop's precision touchpad (experimental) the drum is a half circle on the bottom edge: taps inside it are red, taps around it are blue. A slider sets the size of the half circle and another one the timing; a test run tells how early or late you tap.
+"Set keys or trackpad" opens the controls. On a laptop's touchpad (experimental; a precision touchpad on Windows) the drum is a half circle on the bottom edge: taps inside it are red, taps around it are blue. A slider sets the size of the half circle and another one the timing; a test run tells how early or late you tap.
 
 At the end of a chart, small Claudes come out over the lane with the outcome: sad when the song was not cleared, happy when it was, and in a moving rainbow after a full combo. It stays a moment before the results; Esc or Enter skips it.
 
@@ -248,9 +262,9 @@ Notes come down one wide floor of 16 cells in perspective, and can be one cell w
 
 The first time, you set your keys: pick the rows of the keyboard, then press the key furthest left and the one furthest right, and each row is spread over the whole floor. More keys aim better; "Set keys" changes them at any time. The floor also takes the mouse and touch, and a finger can slide along.
 
-On a Windows laptop it can also be played on its precision touchpad (experimental), in T3 Code and in the Rust desktop app: several fingers tap, hold and slide, a flick forward takes the green arrows and a flick back the red ones. "Calibrate" runs a short practice chart (bars to tap, a trail to follow, then arrows both ways) and fits the pad to the hand: which part of it is used, how early or late the taps and flicks are, how steady the taps are, and how far a flick goes in each direction. "Test run" plays the same chart with that fit.
+On a laptop it can also be played on the touchpad (experimental; a precision touchpad on Windows), in T3 Code and in the Rust desktop app: several fingers tap, hold and slide, a flick forward takes the green arrows and a flick back the red ones. "Calibrate" runs a short practice chart (bars to tap, a trail to follow, then arrows both ways) and fits the pad to the hand: which part of it is used, how early or late the taps and flicks are, how steady the taps are, and how far a flick goes in each direction. "Test run" plays the same chart with that fit.
 
-In T3 Code a small helper reads the fingers. It is compiled on your PC the first time, runs only while a game needs it and ends by itself. It keeps the pointer still and holds back clicks and scrolling during a song. Windows' three and four finger gestures are a Windows setting: press "Windows gestures" in the trackpad setup once, and the game switches them off while a song runs and back on afterwards.
+In T3 Code a small helper reads the fingers. On Windows it is compiled on your PC the first time; on Linux it is a Python script, and the game shows a command that lets you read the touchpad. It runs only while a game needs it and ends by itself. It keeps the pointer still and holds back clicks and scrolling during a song. Windows' three and four finger gestures are a Windows setting: press "Windows gestures" in the trackpad setup once, and the game switches them off while a song runs and back on afterwards.
 
 "Only play" (on by default) keeps the pad for the game during a song, in T3 Code and in the Rust app. A folder `chunithm` in the sprites folder gives the game a character of its own. Left and right set the note speed.
 

@@ -8,7 +8,7 @@ if (Test-Path $target) { throw "$target already exists. Rename or remove it firs
 git -c core.longpaths=true -c core.autocrlf=false clone --filter=blob:none --single-branch -b "v$version" https://github.com/pingdotgg/t3code.git $target
 git -C $target config core.longpaths true
 git -C $target -c core.autocrlf=false checkout -q -b zenith
-git -C $target apply --whitespace=nowarn (Join-Path $PSScriptRoot 'zenith.patch')
+git -C $target apply --whitespace=nowarn (Join-Path $PSScriptRoot 'zenith.patch') (Join-Path $PSScriptRoot 'zenith-files.patch')
 git -C $target add -A
 git -C $target -c user.name=Zenith -c user.email=zenith@localhost commit -q --no-verify -m "Zenith on T3 Code $version"
 

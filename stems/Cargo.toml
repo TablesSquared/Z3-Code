@@ -3,11 +3,14 @@ name = "zenith-stems"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Live stem mixer for one Windows app: turn drums, bass, vocals or the rest up and down."
+description = "Live stem mixer for one app: turn drums, bass, vocals or the rest up and down."
 
 [dependencies]
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "directml", "api-24"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 realfft = "3"
+
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
 windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming",

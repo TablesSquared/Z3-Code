@@ -204,7 +204,9 @@ export default function MascotSettings({ target }: { target: FolderTarget }) {
             onPick={(file) => pick(mood, file)}
             onRemove={() =>
               change((now) => {
-                const { [mood]: _, ...rest } = now.pictures;
+                // [cheesecake] copy then delete: the React Compiler cannot take a computed rest
+                const rest = { ...now.pictures };
+                delete rest[mood];
                 return { ...now, pictures: rest };
               })
             }

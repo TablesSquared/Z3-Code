@@ -1,11 +1,13 @@
 # Setup
 
-Needs Windows, T3 Code 0.1.18, Git and Node.js 26. Checked with Node 26.13.0.
+Needs Windows or Linux, T3 Code 0.1.18, Git and Node.js 24 or newer. Checked with Node 26.13.0 on Windows and 24.23.0 on Ubuntu 26.04.
+
+On Linux, use the official T3 Code app for Linux and give it the Z3 build as below. The [Rust desktop app](../desktop-rust) is a Windows program and does not run there. What each part needs on Linux is in [On Linux](#on-linux).
 
 ## 1. Theme
 
 1. Close T3 Code.
-2. Copy both files from `theme/` to `%USERPROFILE%\.t3\userdata\themes\`.
+2. Copy both files from `theme/` to `%USERPROFILE%\.t3\userdata\themes\` (Linux: `~/.t3/userdata/themes/`).
 3. Open T3 Code and choose **Settings → Appearance → Cloudbreaker Evening**.
 
 ## 2. The build
@@ -14,13 +16,36 @@ Needs Windows, T3 Code 0.1.18, Git and Node.js 26. Checked with Node 26.13.0.
 .\t3-build\build.ps1
 ```
 
-It downloads the base version, applies `zenith.patch`, installs packages without running their install scripts, and builds. The result is `t3code-zenith\apps\web\dist`, beside this folder. Then, in T3 Code:
+On Linux:
+
+```bash
+bash t3-build/build.sh
+```
+
+It downloads the base version, applies `zenith.patch` and `zenith-files.patch`, installs packages without running their install scripts, and builds. The result is `t3code-zenith\apps\web\dist`, beside this folder. Then, in T3 Code:
 
 1. Press **Alt** to show the menu.
 2. Choose **View → Use Custom Frontend…** and pick that `dist` folder.
 3. Choose **Trust and Use**.
 
 To go back to normal T3 Code, use the same menu. Threads and settings stay the same either way. This build is made for T3 Code 0.1.18.
+
+### On Linux
+
+| Part | Needs |
+|---|---|
+| Linux desktop for agents, Gazebo | Podman (`sudo apt install podman`), or Docker with your account in the `docker` group. That group is as powerful as root; Podman needs no such right. |
+| MuJoCo | Python 3.10 to 3.14 with venv (`sudo apt install python3-venv`) |
+| MuJoCo pictures for agents while no view is open | Chrome, Chromium, Edge or Brave |
+| Google calendar | Python 3 |
+| Music player | Spotify's app for Linux; `sudo apt install pulseaudio-utils` for the sound bars and the dancing |
+| Stem mixer (experimental) | The same package, and [`stems/install.sh`](../stems/README.md#linux-x86_64): it needs Rust and a model you make once |
+| `/chunithm` and `/taiko` on the laptop's trackpad (experimental) | Python 3, and once the right to read the touchpad: the game shows the command to copy |
+| Claude plugin bars, games with keyboard, mouse or phone, wallpapers, mods, accounts, usage | Nothing more |
+
+Only on Windows: the hidden Windows desktop, the song after this one and playlists in the music player, and the Rust desktop app.
+
+This was tested in Ubuntu 26.04 under WSL, not yet on a PC that starts Ubuntu itself. Not tried on Linux yet: Spotify itself, a real touchpad, T3 Code's desktop app.
 
 ### After a T3 Code update
 

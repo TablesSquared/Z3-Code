@@ -41,6 +41,9 @@ export interface FolderTarget {
   readonly httpBaseUrl: string;
 }
 
+/** Whether T3 Code itself runs on Windows. */
+export const onWindows = ({ root }: Pick<FolderTarget, "root">) => root.includes("\\");
+
 export type SceneImages = Readonly<Record<string, ImageBitmap>>;
 
 interface FoldersState {
@@ -293,7 +296,7 @@ export async function openFolder(
     const path = `${folder}/${name}`;
     if ((await readText(target, path)) === null) await writeText(target, path, text);
   }
-  const slash = target.root.includes("\\") ? "\\" : "/";
+  const slash = onWindows(target) ? "\\" : "/";
   const result = await runAtomCommand(
     appAtomRegistry,
     shellEnvironment.openInEditor,
