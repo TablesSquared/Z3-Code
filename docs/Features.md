@@ -180,7 +180,7 @@ T3 Code then starts `claude` through a small Node script in Scratch (`claude-bar
 - Small animations in the sidebar and pages, on or off: captains and spaces glide over their last few pixels and new ones fade in.
 - Wallpaper folders: paste one into `~/.t3/scratch/wallpapers/` and it is listed.
 
-The [wallpaper engine README](../T3-wallpaper-engine/README.md) explains every setting and the format of a wallpaper folder.
+The [wallpaper engine guide](Wallpaper.md) explains every setting and the format of a wallpaper folder.
 
 ### Black hole
 

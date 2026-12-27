@@ -61,25 +61,3 @@ node t3-build/update.mjs --install    # put it in place; the old build is kept i
 ```
 
 If T3 Code changed the same lines as Zenith, the script lists the files and stops. Solve them in `~/.z3/update`, then run it with `--continue`. The Zenith in use is not touched before `--install`.
-
-## 3. Mission Control in the calendar
-
-1. Copy `mission-control-bridge/mc/*.py` into Mission Control's `mc/` folder.
-2. In `mc/hub.py`, add `("t3", lambda: bridge.sync(self))` to the list in `periodic()`.
-3. In `config.json`, set `"t3_bridge"` to the full path of `%USERPROFILE%\.t3\scratch`.
-4. Start the hub. Its jobs and the deadlines show in T3 within a minute.
-
-The hub writes `mission-control.json`. A job changed in T3 goes to `mission-control.edits.json`; the hub checks it, applies it and removes the file. While the hub is off, the calendar shows the last schedule and says so.
-
-## 4. Captains
-
-1. Put the files from `captains/` in the vault, in `ClaudeSetup/captains/`.
-2. Start one thread per captain and tell it to read `Captain Rules.md` and its own file first.
-3. Pin the threads.
-
-## 5. Claude tools
-
-- Skills: copy a folder from `claude-tools/skills/` to `%USERPROFILE%\.claude\skills\`.
-- Hooks: register both files from `claude-tools/hooks/` as `PreToolUse` hooks in Claude Code's `settings.json`. `guard_git_push.py` stops Claude context files from reaching GitHub; change `OWNER` to your own account. `guard_work_files.py` stops work files from being deleted.
-
-`<VAULT>` and `<HOME>` in the files stand for your vault folder and your user folder.

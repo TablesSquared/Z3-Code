@@ -1,8 +1,8 @@
-# T3-wallpaper-engine
+# Wallpaper engine
 
 Pictures, color styles and moving, interactive scenes behind T3 Code. The settings are in **Settings → Appearance → Wallpaper**; the picture button at the bottom of the sidebar switches between saved looks.
 
-![Wallpaper settings](../docs/images/wallpaper-settings.jpg)
+![Wallpaper settings](images/wallpaper-settings.jpg)
 
 ## A look
 
@@ -157,10 +157,10 @@ While the black hole swallows things it uses 19 to 24% of one core (64% before i
 
 ## Files
 
-`src/wallpaper/engine/` has no React and no T3 Code in it, so it can move to another app. The rest of `src/wallpaper/` connects it to T3 Code. `engine/vendor/pond.js` is [ASCII Koi](https://github.com/pursurer/ascii-koi)'s own file, byte for byte (MIT), taken from commit `9bfdf52`. Its sister projects do the same thing for Codex and Claude; this is the T3 Code counterpart.
+`apps/web/src/mods/builtin/wallpaper/engine/` (in the built T3 Code) has no React and no T3 Code in it, so it can move to another app. The rest of `wallpaper/` connects it to T3 Code. `engine/vendor/pond.js` is [ASCII Koi](https://github.com/pursurer/ascii-koi)'s own file, byte for byte (MIT), taken from commit `9bfdf52`. Its sister projects do the same thing for Codex and Claude; this is the T3 Code counterpart.
 
 ## Credits
 
 - [Liquid Glass in the Browser](https://kube.io/blog/liquid-glass-css-svg/) and [liquid-glass](https://github.com/archisvaze/liquid-glass) (MIT): the refraction and rim light math.
 - [liquid-glass-studio](https://github.com/iyinchao/liquid-glass-studio) (MIT): idea and reference for the glass.
-- [ascii](https://github.com/bas3line/ascii) (MIT): the black hole's ray table and gas rings. Its licence is in `src/wallpaper/engine/vendor/LICENSE-ascii`.
+- [ascii](https://github.com/bas3line/ascii) (MIT): the black hole's ray table and gas rings. Its licence is in [`licenses/ascii.txt`](../licenses/ascii.txt).

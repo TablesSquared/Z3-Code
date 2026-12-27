@@ -4,22 +4,17 @@ A personal build of [T3 Code](https://github.com/pingdotgg/t3code) and the tools
 
 ![Koi pond behind clear glass panels](docs/images/koi.webp)
 
-## What it adds
+## Install
+
+For Windows and Linux: [docs/Setup.md](docs/Setup.md) builds it from T3 Code 0.1.18 and `t3-build/zenith.patch`, and lists the parts that only run on Windows. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
+## Features
+
+### Work
 
 A second desktop for agents, so their tests stay off your screen:
 
 ![A Windows program on the hidden desktop, inside the Environment tab](docs/images/environment.webp)
-
-A music player for Spotify, drawn in characters:
-
-![The music player with a made-up song](docs/images/music.webp)
-
-Moving wallpapers, and games to play while agents work:
-
-| | |
-|---|---|
-| ![Black hole](docs/images/black-hole.webp) Black hole | ![Drum game](docs/images/taiko.webp) `/taiko` |
-| ![Floor game](docs/images/chunithm.webp) `/chunithm` | ![Doom](docs/images/doom.webp) `/doom` |
 
 | Feature | In short |
 |---|---|
@@ -33,45 +28,54 @@ Moving wallpapers, and games to play while agents work:
 | [Undo](docs/Features.md#undo-undo-and-redo) | `/undo` takes back the last message and the agent's file edits, not yours; `/redo` brings the files back |
 | [Account switcher](docs/Features.md#account-switcher-account) | A page to sign in several ChatGPT and Antigravity accounts; what is left of each account, and a switch in one click |
 | [Claude plugin bars](docs/Features.md#claude-plugin-bars) | The bars that Claude Code plugins draw, above the message box |
+| [Mods](docs/Features.md#mods) | Your own commands, popups and corner companions in a sealed frame, from a folder, a zip or GitHub; one page switches every mod and addition on or off |
+
+### Look
+
+| Feature | In short |
+|---|---|
 | [Wallpaper engine](docs/Features.md#wallpaper-engine) | Pictures, glass panels, snow, koi, a black hole and your own scenes |
+
+### Play and listen
+
+A music player for Spotify, drawn in characters, and games to play while agents work:
+
+![The music player with a made-up song](docs/images/music.webp)
+
+| | |
+|---|---|
+| ![Black hole](docs/images/black-hole.webp) Black hole | ![Drum game](docs/images/taiko.webp) `/taiko` |
+| ![Floor game](docs/images/chunithm.webp) `/chunithm` | ![Doom](docs/images/doom.webp) `/doom` |
+
+| Feature | In short |
+|---|---|
 | [Music player](docs/Features.md#music-player) | `/spotify`: controls, search, playlists, lyrics and a stem mixer |
 | [Sidekick](docs/Features.md#sidekick) | `/sidekick`: a character who explains each reply out loud, with a local model |
 | [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
-| [Mods](docs/Features.md#mods) | Your own commands, popups and corner companions in a sealed frame, from a folder, a zip or GitHub; one page switches every mod and addition on or off |
 
-Games, the player and the environment load only when you open them.
+Games, the player, the environment, Studio and Devices load only when you open them.
 
 Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch of teixeirabrunovmt-a11y/t3code](https://github.com/teixeirabrunovmt-a11y/t3code/tree/spaces), moved onto T3 Code 0.1.18. The calendar, plan icons, wallpapers, captain pictures and moods are ours.
 
-## What is in this repository
+## Folders
 
 | Folder | What it is |
 |---|---|
 | [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface (`zenith-files.patch`: its pictures and programs), and the scripts that build it: `build.ps1` for Windows, `build.sh` for Linux |
-| [`T3-wallpaper-engine/`](T3-wallpaper-engine) | Pictures, color looks, snow, koi, a black hole and your own scenes |
 | [`mods/`](mods) | The mods that come with the app, and [how to make one](mods/README.md) |
 | [`theme/`](theme) | The Cloudbreaker Evening theme |
-| [`captains/`](captains) | Rules and memory files for the three long-lived captain threads |
-| [`mission-control-bridge/`](mission-control-bridge) | The part of Mission Control that shares its schedule with the T3 calendar |
 | [`stems/`](stems) | The stem mixer: a program in Rust for Windows and Linux that turns vocals or instruments of the playing song down |
 | [`desktop-rust/`](desktop-rust) | Z3 Code, the desktop app with a Rust program in place of Electron (experimental) |
 | [`native/`](native) | A first try at a fully native interface with Rust and GPUI (experimental) |
-| [`claude-tools/`](claude-tools) | Skills `/lauran-tanning-it`, `/essay`, `/pitch`, `/incident`, and two guard hooks |
-| [`docs/`](docs) | [Setup](docs/Setup.md), [every feature in detail](docs/Features.md) and research |
-
-## Start
-
-For Windows and Linux. See [docs/Setup.md](docs/Setup.md); the parts that only run on Windows are listed there.
-
-## Stack
-
-T3 Code: Electron, React 19, TypeScript, Tailwind 4, Zustand, Vite+, and a Node.js server with Effect and SQLite. Wallpapers: canvas 2D and WebGL2. Mission Control: Python 3.12 standard library and SQLite (Google Calendar also needs python-dateutil and tzdata). The two talk through JSON files in `~/.t3/scratch`, without a port or a token.
-
-## Keep it current
+| [`doom/`](doom) | The Doom engine for `/doom`, with our changes |
+| [`ascii-profile/`](ascii-profile) | Turns one picture into an animated ASCII profile |
+| [`docs/`](docs) | [Setup](docs/Setup.md), [every feature in detail](docs/Features.md) and [the wallpaper engine](docs/Wallpaper.md) |
 
 The music player also has a repository of its own, [Z3-Music-Player](https://github.com/TablesSquared/Z3-Music-Player).
 
-`python ClaudeSetup/export_repos.py zenith` in the vault copies the live files here and reports emails, ID numbers, keys and personal paths. It does not touch the READMEs, `docs/`, `licenses/` or the build scripts.
+## Stack
+
+T3 Code: Electron, React 19, TypeScript, Tailwind 4, Zustand, Vite+, and a Node.js server with Effect and SQLite. Wallpapers: canvas 2D and WebGL2. Helpers for the environment, the simulation and Studio: plain Node.js and Python, run by the app on your computer.
 
 ## Credits
 
