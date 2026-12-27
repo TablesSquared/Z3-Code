@@ -23,6 +23,8 @@ const GUIDE = `# Drum game saves
 \`progress.json\` holds your best result for every track and level you finished, by the level's
 osu! number. The game reads it when it opens and writes it after each song. Copy it to another
 computer to take your progress along: results are merged and the better one is kept.
+
+\`songs.json\` holds the songs you played last and your favourites, for each game.
 `;
 
 export interface Save {

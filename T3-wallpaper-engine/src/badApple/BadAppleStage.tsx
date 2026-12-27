@@ -262,7 +262,7 @@ export default function BadAppleStage({
           ) : screen.name === "problem" ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
               <p role="alert">
-                <T>The film could not be loaded from osu.direct.</T>
+                <T>The film could not be loaded.</T>
               </p>
               <Button
                 size="xs"

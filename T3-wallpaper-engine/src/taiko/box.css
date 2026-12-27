@@ -1,5 +1,5 @@
 /* The frame of characters, shared by the game and the music player. */
-[data-taiko-box] {
+[data-taiko-cover] > [data-taiko-box] {
   position: absolute;
   inset: 0;
   padding: 0;
@@ -47,7 +47,7 @@
 [data-taiko-song] {
   display: grid;
   flex: none;
-  grid-template-columns: 2ch minmax(0, 1fr) auto auto 4.5ch;
+  grid-template-columns: 2ch minmax(0, 1fr) 2ch auto auto 4.5ch;
   gap: 8px;
   align-items: center;
   height: 22px;
@@ -66,6 +66,43 @@
   background: color-mix(in srgb, #f0663c 18%, transparent);
   font-size: 14px;
   opacity: 1;
+}
+
+[data-taiko-heart] {
+  color: light-dark(#c8203f, #ff6b81);
+  font-weight: 900;
+}
+
+[data-taiko-tabs] {
+  display: flex;
+  flex: none;
+  gap: 1ch;
+  align-items: center;
+  justify-content: space-between;
+  white-space: pre;
+}
+
+[data-taiko-tabs] button {
+  padding: 3px 0.5ch;
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+
+[data-taiko-tabs] button:hover {
+  color: var(--foreground);
+}
+
+[data-taiko-tabs] button[aria-pressed="true"] {
+  color: light-dark(#c8421a, #ff8a62);
+  font-weight: 700;
+}
+
+[data-taiko-tabs] button:focus-visible {
+  outline: 1px dashed currentColor;
+}
+
+[data-taiko-tabs] small {
+  color: var(--muted-foreground);
 }
 
 [data-taiko-crown] {
@@ -192,4 +229,49 @@
 
 [data-taiko-box] > :is([data-edge="right"], [data-corner="tr"], [data-corner="br"]) {
   right: 0;
+}
+
+[data-taiko-rows] {
+  position: relative;
+  flex: none;
+}
+
+[data-rolling] [data-taiko-rows] > [data-taiko-song] {
+  visibility: hidden;
+}
+
+/* its last rows lie exactly over the list it rolls to */
+[data-taiko-reel] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-taiko-reel] > div {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+}
+
+[data-taiko-song][data-lands] {
+  height: 30px;
+}
+
+[data-taiko-mark] {
+  position: absolute;
+  inset-inline: 0;
+  height: 30px;
+  border-block: 1px dashed #f0663c;
+  background: color-mix(in srgb, #f0663c 18%, transparent);
+  font-size: 14px;
+  line-height: 28px;
+}
+
+[data-taiko-tabs] [data-taiko-random] {
+  margin-inline-start: auto;
+}
+
+[data-taiko-tabs] [data-taiko-random]:disabled {
+  opacity: 0.4;
+  cursor: default;
 }

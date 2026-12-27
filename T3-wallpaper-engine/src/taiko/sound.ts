@@ -281,6 +281,13 @@ export class TaikoSound {
     }
   }
 
+  /** Two notes that sink, when a song was not cleared. */
+  sigh(): void {
+    const at = this.context.currentTime;
+    this.tone(this.mixer.effects, "triangle", at, hz(69), hz(67), 0.26, 0.4);
+    this.tone(this.mixer.effects, "triangle", at + 0.36, hz(64), hz(57), 0.26, 0.8);
+  }
+
   /** The rising breath of an arrow in the lane game. */
   air(): void {
     const at = this.context.currentTime;

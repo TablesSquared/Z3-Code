@@ -12,11 +12,17 @@ mod menu;
 mod picture;
 mod popouts;
 mod server;
+mod share;
 mod store;
 mod system;
 mod touchpad;
 
-use std::{path::PathBuf, sync::Arc, thread, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use capture::{Capture, Notice};
 use dropped::Dropped;
@@ -64,6 +70,9 @@ struct Options {
     home: PathBuf,
     dist: PathBuf,
     entry: PathBuf,
+    // [cheesecake] tests name other folders here, so they never touch the T3 Code app's real data
+    t3_home: Option<PathBuf>,
+    t3_profile: Option<PathBuf>,
 }
 
 const RELAUNCHED: &str = "ZENITH_RELAUNCHED";
@@ -101,6 +110,8 @@ fn options() -> Result<Options, String> {
             .as_ref()
             .map_or(source.join("apps/web/dist"), |p| p.join("web")),
         entry: packed.as_ref().map_or(server, |p| p.join("server/bin.mjs")),
+        t3_home: None,
+        t3_profile: None,
     };
     let mut args = std::env::args_os().skip(1);
     while let Some(name) = args.next() {
@@ -108,6 +119,8 @@ fn options() -> Result<Options, String> {
             Some("--home") => &mut options.home,
             Some("--web") => &mut options.dist,
             Some("--server") => &mut options.entry,
+            Some("--t3-home") => options.t3_home.insert(PathBuf::new()),
+            Some("--t3-profile") => options.t3_profile.insert(PathBuf::new()),
             _ => return Err(format!("Unknown option: {}", name.to_string_lossy())),
         };
         let value = args.next().ok_or("An option needs a path after it.")?;
@@ -126,7 +139,13 @@ fn options() -> Result<Options, String> {
 }
 
 fn start() -> Result<(), String> {
-    let Options { home, dist, entry } = options()?;
+    let Options {
+        home,
+        dist,
+        entry,
+        t3_home,
+        t3_profile,
+    } = options()?;
     let mut single = Single::claim(&home);
     // [cheesecake] after a relaunch the old copy needs a moment to be gone
     let mut tries = if std::env::var_os(RELAUNCHED).is_some() {
@@ -152,12 +171,19 @@ fn start() -> Result<(), String> {
             ))
             .show();
     }
-    let store = Arc::new(Store::open(home.clone()).map_err(|e| e.to_string())?);
-    let log = store.shell.join("server.log");
+    let mut store = Store::open(home).map_err(|e| e.to_string())?;
+    let installed = share::T3::find(t3_home, t3_profile);
+    let can_share = installed.is_some();
+    let t3 = installed.filter(|_| store.shared());
+    if let Some(t3) = &t3 {
+        std::fs::create_dir_all(&t3.home).map_err(|e| e.to_string())?;
+        store.data.clone_from(&t3.home);
+    }
+    let store = Arc::new(store);
     let helper_entry = entry
         .with_file_name("rustShell/helper")
         .with_extension(entry.extension().unwrap_or_default());
-    let server = Arc::new(Server::new(entry, home, log, store.exposed())?);
+    let server = Arc::new(Server::new(entry, store.clone(), t3)?);
 
     let event_loop = EventLoopBuilder::<Message>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -252,12 +278,29 @@ fn start() -> Result<(), String> {
     let mut ready = false;
     let mut covered = true;
     let mut away = false;
+    let mut hidden = false;
+    // [cheesecake] when to look again whether other windows cover this one; never while minimised
+    let mut look_at = Some(Instant::now());
     let mut relaunch = false;
     let mut trackpad: Option<touchpad::Reader> = None;
 
     event_loop.run(move |event, _, flow| {
-        *flow = ControlFlow::Wait;
         let eval = |script: String| drop(webview.evaluate_script(&script));
+        // [cheesecake] a page nobody can see stops drawing, as in a browser's background tab
+        let mut hide = |now: bool| {
+            if now != hidden {
+                hidden = now;
+                eval(format!("__zenith.away({now})"));
+            }
+        };
+        if look_at.is_some_and(|at| at <= Instant::now()) {
+            // [cheesecake] the main page also draws the small windows
+            let covered = popouts.none() && system::covered(window.hwnd());
+            hide(covered);
+            look_at =
+                Some(Instant::now() + Duration::from_millis(if covered { 150 } else { 2000 }));
+        }
+        *flow = look_at.map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
         match event {
             Event::UserEvent(Message::Reply { id, result }) => eval(reply(id, result)),
             Event::UserEvent(Message::Emit(name, value)) => {
@@ -354,6 +397,16 @@ fn start() -> Result<(), String> {
                         let on = *arg(0) != json!(false);
                         result = store.set_local(on).map(|()| Value::Null);
                         relaunch = result.is_ok() && on != local;
+                    }
+                    "sharing" => {
+                        let on = store.data != store.home;
+                        result = Ok(json!({ "available": can_share, "on": on }));
+                    }
+                    "setSharing" => {
+                        result = store
+                            .set_shared(*arg(0) == json!(true))
+                            .map(|()| Value::Null);
+                        relaunch = result.is_ok();
                     }
                     "relaunch" => relaunch = true,
                     "allowPopout" => popouts.allow(arg(0).as_str().unwrap_or_default()),
@@ -452,9 +505,11 @@ fn start() -> Result<(), String> {
                     window.set_visible(false);
                     *flow = ControlFlow::Exit;
                 }
-                // [cheesecake] minimised: the page keeps running and gives back memory it can spare
+                // [cheesecake] minimised: the page also gives back memory it can spare
                 WindowEvent::Resized(_) if away != window.is_minimized() => {
                     away = !away;
+                    hide(away);
+                    look_at = (!away).then(Instant::now);
                     let _ = webview.set_memory_usage_level(if away {
                         MemoryUsageLevel::Low
                     } else {
@@ -466,6 +521,7 @@ fn start() -> Result<(), String> {
                     eval(format!("__zenith.set({{scale:{scale_factor}}})"));
                 }
                 WindowEvent::Focused(true) => {
+                    hide(away);
                     let _ = webview.focus();
                     eval("__zenith.emit('badgeClear')".into());
                 }
@@ -563,6 +619,12 @@ fn open_webview(
     let dropped = Dropped::default();
     let paths = dropped.clone();
     let mut builder = WebViewBuilder::new_with_web_context(context);
+    #[cfg(feature = "inspect")]
+    {
+        builder = builder.with_additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9333",
+        );
+    }
     for script in scripts {
         builder = builder.with_initialization_script(script);
     }

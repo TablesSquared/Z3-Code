@@ -29,18 +29,22 @@ export interface GroundChart {
   readonly audioLeadIn: number;
   /** By time. */
   readonly notes: readonly GroundNote[];
-  /** Arrows over the ground, hit with one key wherever they are. */
+  /** Arrows over the ground, up or down, hit with one key wherever they are. */
   readonly airs: ReadonlyArray<{
     readonly time: number;
     readonly left: number;
     readonly width: number;
+    readonly down: boolean;
   }>;
   readonly bars: readonly number[];
 }
 
+/** Every so many arrows one points down. */
+const DOWN_EVERY = 3;
+
 /** An osu!mania chart has no air notes, so long holds end in one, never two within two beats. */
 function airNotes(notes: readonly GroundNote[], beatAt: (time: number) => number) {
-  const airs: { time: number; left: number; width: number }[] = [];
+  const airs: { time: number; left: number; width: number; down: boolean }[] = [];
   const ends = notes.filter((note) => note.end > note.time).toSorted((a, b) => a.end - b.end);
   const starts = new Set(ends.map((note) => note.time));
   for (const { time, end, steps } of ends) {
@@ -50,7 +54,7 @@ function airNotes(notes: readonly GroundNote[], beatAt: (time: number) => number
     if (starts.has(end) || end - time < beat * 0.95) continue;
     if (last && end - last.time < beat * 2) continue;
     const { left, width } = steps.at(-1)!;
-    airs.push({ time: end, left, width });
+    airs.push({ time: end, left, width, down: airs.length % DOWN_EVERY === DOWN_EVERY - 1 });
   }
   return airs;
 }

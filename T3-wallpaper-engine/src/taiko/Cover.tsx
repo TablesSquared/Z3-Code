@@ -10,7 +10,14 @@ import { setTaikoPlainCover, useTaikoStore } from "./store";
 /** Passing over a song does not load its picture. */
 const REST_MS = 250;
 
-export function Cover({ url }: { url: string | null }) {
+export function Cover({
+  url,
+  secret = false,
+}: {
+  url: string | null;
+  /** Loaded, but not shown yet. */
+  secret?: boolean;
+}) {
   const gt = useGT();
   const plain = useTaikoStore((state) => state.plainCover);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -19,7 +26,7 @@ export function Cover({ url }: { url: string | null }) {
     readonly picture: HTMLImageElement | null;
   } | null>(null);
   const now = loaded?.url === url ? loaded : null;
-  const picture = now?.picture ?? null;
+  const picture = secret ? null : (now?.picture ?? null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the picture through an image element, after a rest
   useEffect(() => {
@@ -67,7 +74,7 @@ export function Cover({ url }: { url: string | null }) {
         <canvas ref={canvas} aria-hidden />
       ) : (
         <span className="absolute inset-0 grid place-items-center">
-          {url === null || now ? <T>No picture</T> : "..."}
+          {secret ? "???" : url === null || now ? <T>No picture</T> : "..."}
         </span>
       )}
       <Box>{null}</Box>

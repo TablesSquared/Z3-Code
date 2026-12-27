@@ -98,7 +98,7 @@ try:
                 try:
                     input_path = temp / ("input-" + request_id + ".wav.b64")
                     source.write_bytes(base64.b64decode(input_path.read_bytes(), validate=True))
-                    message, result = converter.vc_single(speaker_id, str(source), pitch, f0_method, str(index) if index else "", index_rate, 0, 1.0, 0.33)
+                    message, result = converter.vc_single(speaker_id, str(source), pitch, f0_method, str(index) if index else "", index_rate, 0, 0, 0.33)
                     if not result or result[0] is None or result[1] is None:
                         raise RuntimeError(message)
                     sf.write(str(output), result[1], result[0])

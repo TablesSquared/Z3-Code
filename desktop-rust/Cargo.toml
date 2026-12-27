@@ -47,6 +47,10 @@ windows = { version = "0.62", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+[features]
+# [cheesecake] opens the page to test scripts on port 9333; never in a build for use
+inspect = []
+
 [build-dependencies]
 winresource = "0.1"
 

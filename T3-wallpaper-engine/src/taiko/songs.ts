@@ -1,4 +1,7 @@
-/** Song search and download from osu.direct. All of it is untrusted: shapes checked, sizes capped. */
+/**
+ * Song search and download from osu.direct, or from catboy.best while that one does not answer. All
+ * of it is untrusted: shapes checked, sizes capped.
+ */
 import * as Schema from "effect/Schema";
 import type JSZip from "jszip";
 
@@ -7,13 +10,14 @@ import type { SongOrder } from "./filter";
 import type { SongGame } from "./store";
 
 const API = "https://osu.direct/api";
+const SPARE = "https://catboy.best";
 const MAX_DOWNLOAD = 60 * 1024 * 1024;
 const MAX_CHART_BYTES = 4_000_000;
 const MAX_FILES = 400;
 const MAX_STRING = 120;
 const CACHE_SIZE = 40;
 const FIRST_PAGE = 50;
-/** The most osu.direct gives at once. */
+/** The most either site gives at once. */
 const PAGE = 100;
 /** Ranked and approved; then loved, qualified, pending, work in progress and graveyard. */
 const RANKED = "1,2";
@@ -72,7 +76,13 @@ function previewUrl(value: unknown): string | null {
   return value.startsWith("https://") ? value : null;
 }
 
-export function readSets(json: unknown, game: SongGame): SongSet[] {
+type Site = "main" | "spare";
+const BACKGROUNDS = {
+  main: `${API}/media/background`,
+  spare: `${SPARE}/preview/background`,
+} as const satisfies Record<Site, string>;
+
+export function readSets(json: unknown, game: SongGame, site: Site = "main"): SongSet[] {
   if (!Array.isArray(json)) throw new SongError({ problem: "server" });
   const sets: SongSet[] = [];
   for (const entry of json.slice(0, PAGE)) {
@@ -101,7 +111,7 @@ export function readSets(json: unknown, game: SongGame): SongSet[] {
       mapper: text(set.creator),
       bpm: number(set.bpm),
       preview: previewUrl(set.preview_url),
-      cover: difficulties[0]!.id > 0 ? `${API}/media/background/${difficulties[0]!.id}` : null,
+      cover: difficulties[0]!.id > 0 ? `${BACKGROUNDS[site]}/${difficulties[0]!.id}` : null,
       ranked: set.status === "ranked" || set.status === "approved",
       difficulties,
     });
@@ -109,13 +119,58 @@ export function readSets(json: unknown, game: SongGame): SongSet[] {
   return sets;
 }
 
+/** A song from the save folder, which may have been edited by hand. */
+export function keptSet(value: unknown): SongSet | null {
+  const set = record(value);
+  const id = number(set?.id);
+  if (!set || !Number.isSafeInteger(id) || id === 0 || !Array.isArray(set.difficulties))
+    return null;
+  const difficulties = set.difficulties
+    .slice(0, 60)
+    .map(record)
+    .filter((each) => each !== null)
+    .map((each) => ({
+      id: number(each.id),
+      version: text(each.version),
+      stars: number(each.stars),
+      seconds: number(each.seconds),
+    }));
+  if (difficulties.length === 0) return null;
+  const { cover } = set;
+  const known = Object.values(BACKGROUNDS).some(
+    (site) => typeof cover === "string" && cover.startsWith(`${site}/`),
+  );
+  return {
+    id,
+    title: text(set.title),
+    artist: text(set.artist),
+    mapper: text(set.mapper),
+    bpm: number(set.bpm),
+    preview: previewUrl(set.preview),
+    cover: known ? (cover as string) : null,
+    ranked: set.ranked === true,
+    difficulties,
+  };
+}
+
+/** A site that has not begun to answer by then counts as down. */
+const PATIENCE_MS = 12_000;
+
 async function request(url: string, signal: AbortSignal): Promise<Response> {
   let response: Response;
+  const silent = new AbortController();
+  const timer = setTimeout(() => silent.abort(), PATIENCE_MS);
   try {
-    response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
+    response = await fetch(url, {
+      signal: AbortSignal.any([signal, silent.signal]),
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
   } catch (error) {
     if (signal.aborted) throw error;
     throw new SongError({ problem: "offline" });
+  } finally {
+    clearTimeout(timer);
   }
   if (response.status === 429) throw new SongError({ problem: "busy" });
   if (!response.ok) throw new SongError({ problem: "server" });
@@ -123,7 +178,7 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
 }
 
 const RETRIES_MS = [700, 2_000];
-/** Longer than this and osu.direct looked for the file itself, in vain. */
+/** Longer than this and the site looked for the file itself, in vain. */
 const LOOKED_MS = 5_000;
 
 const rest = (ms: number, signal: AbortSignal) =>
@@ -152,6 +207,52 @@ async function insist<T>(ask: () => Promise<T>, signal: AbortSignal): Promise<T>
     }
   }
   return ask();
+}
+
+/** The second site is asked as well when the first is silent for this long. */
+const HEDGE_MS = 2_000;
+const AVOID_MS = 10 * 60_000;
+/** Until then the first site is left alone, because it did not answer. */
+let avoidUntil = 0;
+
+/**
+ * Asks osu.direct, and catboy.best too once that one fails or stays silent. The first answer counts;
+ * when both fail, the second site's reason does.
+ */
+export async function eitherSite<T>(
+  ask: (site: Site, signal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (performance.now() < avoidUntil) {
+    return ask("spare", signal).catch((error: unknown) => {
+      if (!signal.aborted) avoidUntil = 0;
+      throw error;
+    });
+  }
+  const over = new AbortController();
+  const both = AbortSignal.any([signal, over.signal]);
+  let silent = true;
+  const main = ask("main", both).finally(() => {
+    silent = false;
+  });
+  const failed = main.then(
+    () => new Promise<void>(() => {}),
+    () => undefined,
+  );
+  const spare = Promise.race([rest(HEDGE_MS, both), failed]).then(async () => {
+    both.throwIfAborted();
+    const answer = await ask("spare", both);
+    if (silent) avoidUntil = performance.now() + AVOID_MS;
+    return answer;
+  });
+  try {
+    return await Promise.any([main, spare]);
+  } catch {
+    signal.throwIfAborted();
+    return await spare;
+  } finally {
+    over.abort();
+  }
 }
 
 /** The list in the chosen order. Unknown difficulties, and names that only half match, go last. */
@@ -188,7 +289,7 @@ export function mergeSets(
 export interface SongList {
   readonly game: SongGame;
   readonly words: string;
-  /** The order osu.direct was asked for; only matters without words. */
+  /** The order the site was asked for; only matters without words. */
   readonly order: SongOrder;
   readonly sets: ReadonlyArray<SongSet>;
   readonly ranked: number | null;
@@ -216,20 +317,31 @@ export async function moreSongs(list: SongList, signal: AbortSignal): Promise<So
   const amount = list.sets.length === 0 ? FIRST_PAGE : PAGE;
   const page = async (status: string, offset: number | null) => {
     if (offset === null) return { sets: [], next: null };
-    const params = new URLSearchParams({
-      mode: MODES[list.game].number,
+    const mode = MODES[list.game].number;
+    const main = new URLSearchParams({
+      mode,
       amount: String(amount),
       offset: String(offset),
       query: words,
       status,
     });
-    if (words === "") params.set("sort", SORTS[list.order]);
-    return insist(async () => {
-      const response = await request(`${API}/v2/search?${params}`, signal);
+    if (words === "") main.set("sort", SORTS[list.order]);
+    // [cheesecake] knows no order: without words the newest come first
+    const spare = new URLSearchParams({
+      mode,
+      limit: String(amount),
+      offset: String(offset),
+      q: words,
+    });
+    for (const each of status.split(",")) spare.append("status", each);
+    const ask = async (site: Site, until: AbortSignal) => {
+      const url = site === "main" ? `${API}/v2/search?${main}` : `${SPARE}/api/v2/search?${spare}`;
+      const response = await request(url, until);
       const json: unknown = await response.json().catch(() => null);
-      const sets = readSets(json, list.game).filter(({ id }) => !missing.has(id));
+      const sets = readSets(json, list.game, site).filter(({ id }) => !missing.has(id));
       return { sets, next: (json as unknown[]).length < amount ? null : offset + amount };
-    }, signal);
+    };
+    return eitherSite((site, until) => insist(() => ask(site, until), until), signal);
   };
   // [cheesecake] without words the unranked charts wait until the ranked ones run out
   const wait = words === "" && list.ranked !== null;
@@ -266,7 +378,7 @@ export async function searchSongs(
 
 export const clearSongCache = () => cache.clear();
 
-/** Sets the site lists without having their file; mostly pending ones. */
+/** Sets the sites list without having their file; mostly pending ones. */
 const missing = new Set<number>();
 export const isMissing = (id: number) => missing.has(id);
 
@@ -276,13 +388,20 @@ export async function downloadSet(
   signal: AbortSignal,
   progress: (done: number | null) => void,
 ): Promise<Uint8Array> {
-  const response = await insist(() => request(`${API}/d/${id}`, signal), signal).catch(
-    (error: unknown) => {
+  const ask = (site: string) => insist(() => request(`${site}/d/${id}`, signal), signal);
+  // [cheesecake] one after the other: a song file is too large to fetch twice
+  const response = await (performance.now() < avoidUntil ? ask(SPARE) : ask(API))
+    .catch((error: unknown) => {
+      if (signal.aborted || !isSongError(error)) throw error;
+      const wasSpare = performance.now() < avoidUntil;
+      if (!wasSpare && error.problem === "offline") avoidUntil = performance.now() + AVOID_MS;
+      return ask(wasSpare ? API : SPARE);
+    })
+    .catch((error: unknown) => {
       if (!isSongError(error) || error.problem !== "server") throw error;
       missing.add(id);
       throw new SongError({ problem: "missing" });
-    },
-  );
+    });
   missing.delete(id);
   const total = Number(response.headers.get("content-length")) || 0;
   if (total > MAX_DOWNLOAD) throw new SongError({ problem: "large" });

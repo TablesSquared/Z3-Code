@@ -2,6 +2,9 @@
 (() => {
   if (window.top !== window || window.desktopBridge) return;
   const state = __STATE__;
+  // [cheesecake] the text above is from the launch; T3 Code may have taken or given back the server
+  const kept = sessionStorage.getItem("z3-servers");
+  if (kept) state.bootstraps = JSON.parse(kept);
   const waiting = new Map();
   const events = new Map();
   let nextId = 1;
@@ -33,6 +36,56 @@
     return btoa(text);
   };
 
+  // [cheesecake] minimised or covered: the page counts as hidden and draws no frames. The web view
+  // itself stays, so the taskbar preview keeps its picture and nothing flashes on the way back
+  let away = false;
+  const held = new Map();
+  const moved = new Map();
+  const frame = window.requestAnimationFrame.bind(window);
+  const cancel = window.cancelAnimationFrame.bind(window);
+  window.requestAnimationFrame = (draw) => {
+    if (!away) return frame(draw);
+    const id = -nextId++;
+    held.set(id, draw);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    if (id >= 0) return cancel(id);
+    held.delete(id);
+    if (moved.has(id)) cancel(moved.get(id));
+    moved.delete(id);
+  };
+  const looks = (name, value) => {
+    const real = Object.getOwnPropertyDescriptor(Document.prototype, name).get;
+    Object.defineProperty(document, name, {
+      configurable: true,
+      get: () => (away ? value : real.call(document)),
+    });
+  };
+  looks("hidden", true);
+  looks("visibilityState", "hidden");
+  const still = new CSSStyleSheet();
+  still.replaceSync("*, ::before, ::after { animation-play-state: paused !important; }");
+  const setAway = (now) => {
+    if (now === away) return;
+    away = now;
+    document.adoptedStyleSheets = [
+      ...document.adoptedStyleSheets.filter((sheet) => sheet !== still),
+      ...(away ? [still] : []),
+    ];
+    if (!away) {
+      for (const [id, draw] of held) {
+        const run = (time) => {
+          moved.delete(id);
+          draw(time);
+        };
+        moved.set(id, frame(run));
+      }
+      held.clear();
+    }
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  };
+
   const serverReady = () => state.bootstraps.some((entry) => entry.bootstrapToken);
   Object.defineProperty(window, "__zenith", {
     value: Object.freeze({
@@ -45,10 +98,15 @@
       set(patch) {
         const was = serverReady();
         Object.assign(state, patch);
+        if (patch.bootstraps) {
+          const open = patch.bootstraps.map(({ bootstrapToken, ...entry }) => entry);
+          sessionStorage.setItem("z3-servers", JSON.stringify(open));
+        }
         // [cheesecake] the page looks for its server every 3 s; this saves the wait
         if (!was && serverReady()) window.dispatchEvent(new Event("z3-server-ready"));
       },
       emit,
+      away: setAway,
     }),
   });
 
@@ -136,6 +194,8 @@
       await call("importT3");
       await call("relaunch");
     },
+    getSharing: () => call("sharing"),
+    setSharing: (on) => call("setSharing", on),
     getHostEnvironmentId: () => call("hostEnvironmentId"),
     getLocalEnvironmentBearerToken: (rejected) => call("bearerToken", rejected ?? null),
     getClientSettings: () => call("getClientSettings"),

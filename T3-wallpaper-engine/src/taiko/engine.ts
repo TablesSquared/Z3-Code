@@ -2,9 +2,14 @@
  * The one frame loop: the mascot, the lane and the effects, timed by the sound's clock. Everything
  * it draws is a sprite made earlier, so a frame allocates nothing.
  */
+import type { DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
+
 import type { PoseName } from "./art";
 import { frameAt, type SheetName } from "./sheets";
 import type { Chart, ChartObject, NoteKind } from "./chart";
+import type { Tap } from "./drum/calibrate";
+import { type DrumFit, kindAt, type PadSize } from "./drum/drum";
+import { drawFinale, FINALE_MS, FINALE_REST, type Verdict, verdictOf } from "./finale";
 import {
   advance,
   CLEAR_GAUGE,
@@ -37,6 +42,8 @@ const MENU_REST = 12;
 const RECORD_MS = 2_400;
 const COUNT_STEP = 600;
 const SPIN_MS = 620;
+/** [cheesecake] two hands on one zone this close together are one hit, as on a big note */
+const TOGETHER_MS = 25;
 
 interface Particle {
   at: number;
@@ -52,6 +59,11 @@ export interface EngineHooks {
   readonly laidOut: (menuLeft: number) => void;
   readonly pressed: (kind: NoteKind) => void;
   readonly hit: (result: HitResult) => void;
+}
+
+/** A run of the practice chart. */
+export interface DrumPractice {
+  readonly done: (summary: Summary, taps: readonly Tap[]) => void;
 }
 
 export type Scene = "menu" | "play" | "results";
@@ -74,6 +86,9 @@ export class Engine {
   private gone = new Uint8Array(0);
   private chart: Chart | null = null;
   private endsAt = 0;
+  private finaleAt = Infinity;
+  /** How the song went, from the finale on. */
+  private verdict: Verdict | null = null;
   private paused = false;
   /** Starts the song once the frames are steady. */
   private pending: { readonly warmup: Warmup; readonly begin: () => void } | null = null;
@@ -112,6 +127,12 @@ export class Engine {
   private shown: HTMLCanvasElement | null = null;
   private drawn = "";
   private dead = false;
+  /** How the touchpad or phone is read as a drum, while it plays. */
+  private drum: DrumFit | null = null;
+  private practice: DrumPractice | null = null;
+  private taps: Tap[] = [];
+  private touching: ReadonlySet<number> = new Set();
+  private readonly tappedAt = { don: -1e9, ka: -1e9 };
   /** Another game has the stage. */
   private resting = false;
 
@@ -201,8 +222,10 @@ export class Engine {
   /** `musicAfter` seconds of quiet first, so a jingle can finish. */
   menu(musicAfter = 0): void {
     this.scene = "menu";
+    this.practice = null;
     this.resting = false;
     this.play = null;
+    this.verdict = null;
     this.pending = null;
     this.chart = null;
     this.paused = false;
@@ -222,14 +245,23 @@ export class Engine {
     this.jumpAt = cleared ? performance.now() : -1e9;
   }
 
-  start(chart: Chart, buffer: AudioBuffer, best = 0): void {
+  start(chart: Chart, buffer: AudioBuffer, best = 0, practice: DrumPractice | null = null): void {
     this.scene = "play";
+    this.practice = practice;
+    this.taps = [];
     this.chart = chart;
     this.play = createPlay(chart);
     this.gone = new Uint8Array(chart.objects.length);
     this.endsAt = chart.objects.reduce((end, object) => Math.max(end, object.end), 0) + 2_000;
     this.endsAt = Math.min(this.endsAt, buffer.duration * 1000 + 1_000);
     this.endsAt = Math.max(this.endsAt, chart.objects.at(-1)!.end + 600);
+    this.verdict = null;
+    this.finaleAt = Infinity;
+    if (!practice) {
+      this.finaleAt =
+        chart.objects.reduce((end, { end: at }) => Math.max(end, at), 0) + FINALE_REST;
+      this.endsAt = Math.max(this.endsAt, this.finaleAt + FINALE_MS);
+    }
     this.paused = false;
     this.countdownAt = 0;
     this.beatIndex = 0;
@@ -261,6 +293,13 @@ export class Engine {
     this.draw(performance.now());
   }
 
+  /** Goes on to the results. False while there are still notes to play. */
+  skipFinale(): boolean {
+    if (this.scene !== "play" || this.paused || this.verdict === null) return false;
+    this.endsAt = 0;
+    return true;
+  }
+
   /** Stops the menus and their music while the game is out of sight. */
   hide(hidden: boolean): void {
     if (this.scene === "play") return;
@@ -285,7 +324,29 @@ export class Engine {
     this.toastAt = performance.now();
   }
 
-  press(kind: NoteKind, at: number): void {
+  setDrum(fit: DrumFit | null): void {
+    this.drum = fit;
+    this.touching = new Set();
+  }
+
+  /** Every finger that is on the touchpad or phone right now. Only landing hits the drum. */
+  pads(touches: readonly DesktopTrackpadTouch[], pad: PadSize, at: number): void {
+    const before = this.touching;
+    this.touching = new Set(touches.map(([id]) => id));
+    if (!this.drum || !this.play) return;
+    for (const [id, x, y] of touches) {
+      if (before.has(id)) continue;
+      if (this.practice && !this.paused && !this.pending) {
+        this.taps.push({ time: this.sound.time(at) });
+      }
+      const kind = kindAt(x, y, this.drum, pad);
+      const together = at - this.tappedAt[kind] <= TOGETHER_MS;
+      this.tappedAt[kind] = at;
+      if (!together) this.press(kind, at, this.drum.late);
+    }
+  }
+
+  press(kind: NoteKind, at: number, late = 0): void {
     const now = performance.now();
     this.keyAt[kind] = now;
     // [cheesecake] in a song the drum and lane light up; a change to the page per press costs frames
@@ -294,7 +355,7 @@ export class Engine {
     this.hitAt = now;
     this.hitKind = kind;
     if (this.pending) return this.sound.hit(kind);
-    const time = this.sound.time(at);
+    const time = this.sound.time(at) - late;
     // notes that got away count first, so a drop below the mark can be won back aloud
     advance(this.play, time, this.missed);
     const before = this.play.gauge;
@@ -446,11 +507,19 @@ export class Engine {
     const play = this.play;
     const time = this.songTime(now);
     if (!this.paused) {
-      advance(play, time, this.missed);
+      advance(play, time - Math.max(0, this.drum?.late ?? 0), this.missed);
       if (time >= this.endsAt) {
         this.scene = "results";
-        this.hooks.finished(summarize(play));
+        const { practice, taps } = this;
+        this.practice = null;
+        if (practice) practice.done(summarize(play), taps);
+        else this.hooks.finished(summarize(play));
         return;
+      }
+      if (this.verdict === null && time >= this.finaleAt) {
+        this.verdict = verdictOf(summarize(play));
+        if (this.verdict === "fail") this.sound.sigh();
+        else this.sound.cheer(this.verdict);
       }
     }
     const beat = this.songBeat(time);
@@ -529,6 +598,9 @@ export class Engine {
     this.drawGauge(layout, sprites, now);
     this.drawEffects(layout, sprites, now);
     this.drawMascot(layout, sprites, now, beat);
+    if (this.verdict) {
+      drawFinale(context, sprites.finale(this.verdict), time - this.finaleAt, beat, still);
+    }
     this.drawNumber(sprites.score, play.score, layout.inkWidth - CORNER * dpr, 6 * dpr, 1, 7);
     const done = Math.min(1, Math.max(0, time / this.endsAt));
     const bar = sprites.progress[1];
@@ -861,8 +933,8 @@ export class Engine {
       return step === 0 ? "stretch" : (`spin${step as 1 | 2 | 3 | 4 | 5}` satisfies PoseName);
     }
     const half = !still && (Math.floor(beat) & 1) === 1;
-    if (this.scene === "results") {
-      if (!this.cleared) return "fail";
+    if (this.scene === "results" || this.verdict) {
+      if (this.verdict ? this.verdict === "fail" : !this.cleared) return "fail";
       return half ? "clearB" : "clearA";
     }
     if (now - this.hitAt < 130) return this.hitKind === "don" ? "hitLeft" : "hitRight";
@@ -882,6 +954,7 @@ export class Engine {
     const { sheets } = this.theme;
     const spin = now - this.jumpAt;
     if (this.scene === "play" && spin >= 0 && spin < (sheets.jump?.ms ?? 0)) return ["jump", spin];
+    if (this.verdict) return [this.verdict === "fail" ? "fail" : "clear", beat];
     if (this.scene === "results") return [this.cleared ? "clear" : "fail", beat];
     const hit = this.hitKind === "don" ? "hit-red" : "hit-blue";
     const struck = now - this.hitAt;

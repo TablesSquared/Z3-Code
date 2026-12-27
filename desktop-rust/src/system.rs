@@ -4,8 +4,10 @@ use std::{ffi::c_void, path::Path};
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
+            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT,
+            WPARAM,
         },
+        Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
         System::{
             Com::IDataObject,
             Ole::{DROPEFFECT_COPY, OleInitialize},
@@ -18,8 +20,10 @@ use windows::{
                 SHDoDragDrop, SetWindowSubclass,
             },
             WindowsAndMessaging::{
-                ASFW_ANY, AllowSetForegroundWindow, DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC,
-                SC_KEYMENU, WM_SYSCOMMAND,
+                ASFW_ANY, AllowSetForegroundWindow, DEVICE_NOTIFY_CALLBACK, GW_HWNDPREV,
+                GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW, IsIconic,
+                IsWindowVisible, PBT_APMRESUMEAUTOMATIC, SC_KEYMENU, WM_SYSCOMMAND, WS_EX_LAYERED,
+                WS_EX_TRANSPARENT,
             },
         },
     },
@@ -136,6 +140,72 @@ pub fn drag_file(window: isize, path: &Path) -> bool {
             })
     };
     dragged.is_ok()
+}
+
+/// Another window hides all of this one: other programs' windows above it, one of which is as large.
+pub fn covered(hwnd: isize) -> bool {
+    let own = HWND(hwnd as _);
+    if unsafe { GetForegroundWindow() } == own {
+        return false;
+    }
+    let bounds = |of: HWND| {
+        let mut rect = RECT::default();
+        unsafe {
+            DwmGetWindowAttribute(
+                of,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&raw mut rect).cast(),
+                size_of::<RECT>() as u32,
+            )
+        }
+        .ok()
+        .map(|()| rect)
+    };
+    let cloaked = |of: HWND| {
+        let mut why = 0u32;
+        let _ = unsafe {
+            DwmGetWindowAttribute(
+                of,
+                DWMWA_CLOAKED,
+                (&raw mut why).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+        why != 0
+    };
+    // [cheesecake] on another virtual desktop
+    if cloaked(own) {
+        return true;
+    }
+    let Some(ours) = bounds(own) else {
+        return false;
+    };
+    let mut above = own;
+    // [cheesecake] a limit, as the order may change while it is read
+    for _ in 0..500 {
+        let Ok(next) = (unsafe { GetWindow(above, GW_HWNDPREV) }) else {
+            return false;
+        };
+        above = next;
+        let style = unsafe { GetWindowLongPtrW(above, GWL_EXSTYLE) } as u32;
+        // [cheesecake] layered windows may be see-through
+        if style & (WS_EX_LAYERED | WS_EX_TRANSPARENT).0 != 0
+            || !unsafe { IsWindowVisible(above) }.as_bool()
+            || unsafe { IsIconic(above) }.as_bool()
+            || cloaked(above)
+        {
+            continue;
+        }
+        if bounds(above).is_some_and(|it| {
+            it.left <= ours.left
+                && it.top <= ours.top
+                && it.right >= ours.right
+                && it.bottom >= ours.bottom
+        }) {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ Moving wallpapers, and games to play while agents work:
 | [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
 | [Usage](docs/Features.md#usage) | What is left of each plan, and what each skill, MCP server and subagent spends |
 | [Undo](docs/Features.md#undo-undo-and-redo) | `/undo` takes back the last message and the agent's file edits, not yours; `/redo` brings the files back |
-| [Account switcher](docs/Features.md#account-switcher-account) | What is left of each account of a provider, and a switch in one click |
+| [Account switcher](docs/Features.md#account-switcher-account) | A page to sign in several ChatGPT and Antigravity accounts; what is left of each account, and a switch in one click |
 | [Claude plugin bars](docs/Features.md#claude-plugin-bars) | The bars that Claude Code plugins draw, above the message box |
 | [Wallpaper engine](docs/Features.md#wallpaper-engine) | Pictures, glass panels, snow, koi, a black hole and your own scenes |
 | [Music player](docs/Features.md#music-player) | `/spotify`: controls, search, playlists, lyrics and a stem mixer |
@@ -102,6 +102,6 @@ Z3 Code stands on other people's work. Licence texts are in [`licenses/`](licens
 | [three.js](https://github.com/mrdoob/three.js) | MIT | Draws the robots |
 | [trimesh](https://github.com/mikedh/trimesh), [pycollada](https://github.com/pycollada/pycollada) | MIT; BSD-3-Clause | Read the meshes for Gazebo |
 
-**Services and programs it talks to:** [osu.direct](https://osu.direct) and [osu!](https://osu.ppy.sh) (songs and charts, which belong to their artists and mappers), [LRCLIB](https://github.com/tranxuanthang/lrclib) (lyrics, only when switched on), [Ollama](https://ollama.com), [Kokoro](https://github.com/hexgrad/kokoro), [VOICEVOX](https://github.com/VOICEVOX/voicevox) and [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (the sidekick's words and voices).
+**Services and programs it talks to:** [osu.direct](https://osu.direct), [catboy.best](https://catboy.best) and [osu!](https://osu.ppy.sh) (songs and charts, which belong to their artists and mappers), [LRCLIB](https://github.com/tranxuanthang/lrclib) (lyrics, only when switched on), [Ollama](https://ollama.com), [Kokoro](https://github.com/hexgrad/kokoro), [VOICEVOX](https://github.com/VOICEVOX/voicevox) and [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (the sidekick's words and voices).
 
 **Ideas only, no code:** [liquid-glass-studio](https://github.com/iyinchao/liquid-glass-studio) for the look of the glass. The dancing mascot is drawn after the one in Claude Code, which belongs to Anthropic. The drum and floor games use their own art and sounds, and nothing from Bandai Namco or SEGA.

@@ -160,6 +160,10 @@ impl Popouts {
         Ok(page)
     }
 
+    pub fn none(&self) -> bool {
+        self.open.borrow().is_empty()
+    }
+
     pub fn reveal(&self, name: &str) {
         if let Some(popout) = self.open.borrow().iter().find(|p| p.name == name) {
             crate::reveal(&popout.window);

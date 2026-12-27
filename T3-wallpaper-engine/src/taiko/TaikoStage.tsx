@@ -5,7 +5,7 @@
 import "./taiko.css";
 
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { DesktopTrackpad } from "@t3tools/contracts/ipc";
+import type { DesktopTrackpad, DesktopTrackpadTouch } from "@t3tools/contracts/ipc";
 import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -29,22 +29,43 @@ import { GroundEngine } from "./ground/engine";
 import { layoutKeys, readRange, saveRange, USUAL_RANGE, type KeyRange } from "./ground/keys";
 import { KeySetup } from "./ground/KeySetup";
 import { type Fit, fitTo, practiceBeats, practiceChart, USUAL_FIT } from "./ground/calibrate";
+import { drumBeats, drumPractice, lateness } from "./drum/calibrate";
+import { type DrumFit, PHONE_DRUM, USUAL_DRUM } from "./drum/drum";
+import { DrumSetup } from "./drum/DrumSetup";
 import { InputChoice, type Outcome, TrackpadSetup } from "./ground/TrackpadSetup";
 import {
-  findTrackpad,
+  mayHaveTrackpad,
+  openTrackpad,
+  PHONE_FIT,
+  readDrum,
   readSavedFit,
   readQuiet,
   readTrackpadOn,
+  saveDrum,
   saveFit,
   saveTrackpadOn,
   watchTrackpad,
 } from "./ground/trackpad";
-import type { Summary } from "./judge";
+import type { HitResult, Summary } from "./judge";
+import { PhoneControl } from "./phone/PhoneControl";
+import { usePhone } from "./phone/usePhone";
 import { Box } from "./Box";
-import { Bubble, Levels, Loading, PauseMenu, Results, SongWheel, useProblemText } from "./Menus";
+import {
+  Bubble,
+  Levels,
+  Loading,
+  PauseMenu,
+  Results,
+  SongWheel,
+  useProblemText,
+  WHEEL_ROWS,
+  wheelStart,
+} from "./Menus";
+import type { Roll } from "./Reel";
 import { keyName, readPrefs, RESERVED_KEYS, savePrefs } from "./prefs";
 import type { Labels, Theme } from "./scene";
 import { loadSaves, savePlay, useSaves } from "./saves";
+import { dress, scanMascots, useMascots } from "./mascots";
 import { scanSheets, useSheets } from "./sheets";
 import {
   arrange,
@@ -63,6 +84,15 @@ import {
   type SongSet,
 } from "./songs";
 import { readSounds } from "./kit";
+import {
+  loadShelves,
+  rememberPlayed,
+  shelfList,
+  TABS,
+  toggleFavourite,
+  useShelves,
+  type SongTab,
+} from "./shelf";
 import { TaikoSound } from "./sound";
 import { closeTaiko, setTaikoPlaying, useTaikoStore, type SongGame } from "./store";
 import { TaikoEvilControl, TaikoStyleControl, TaikoWidthControl } from "./TaikoSettings";
@@ -79,6 +109,15 @@ const PREVIEW_REST_MS = 500;
 const RESIZE_REST_MS = 130;
 const SHRINK_MS = 400;
 const KEY_LIT_MS = 110;
+/** Rows that roll by on the way to a random song. */
+const ROLL_ROWS = 24;
+
+/** The highlighted song of each tab. */
+const TOP: Readonly<Record<SongTab, number>> = { all: 0, recent: 0, favourites: 0 };
+
+/** Ctrl+D, or Command+D on a Mac: the bookmark key, so the search field can keep the letters. */
+const isFavouriteKey = ({ code, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent) =>
+  code === "KeyD" && ctrlKey !== metaKey && !altKey && !shiftKey;
 
 type Screen =
   | { readonly name: "songs" }
@@ -133,14 +172,21 @@ export default function TaikoStage({
   const wide = useTaikoStore((state) => state.wide);
   const evil = useTaikoStore((state) => state.evil);
   const folderTarget = useFolders((state) => state.target);
-  const sheets = useSheets((state) =>
-    game === "chunithm" ? (state.lane ?? state.sheets) : state.sheets,
-  );
+  const folderSheets = useSheets();
+  const picked = useMascots((state) => state.sheets);
+  const sheets = dress(game, folderSheets, picked);
   const [screen, setScreen] = useState<Screen>({ name: "songs" });
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<Search>(null);
   const [attempt, setAttempt] = useState(0);
-  const [highlight, setHighlight] = useState(0);
+  const shelf = useShelves((state) => state[game]);
+  const [tab, setTab] = useState<SongTab>("all");
+  const [places, setPlaces] = useState(TOP);
+  const setHighlight = (at: number) => setPlaces((from) => ({ ...from, [tab]: at }));
+  /** The song under the pointer, until a key or the wheel moves the list. */
+  const [pointed, setPointed] = useState<SongSet | null>(null);
+  /** The list is rolling to the highlighted song. */
+  const [roll, setRoll] = useState<Roll<SongSet> | null>(null);
   const [level, setLevel] = useState(0);
   const [paused, setPaused] = useState(false);
   const [pauseAt, setPauseAt] = useState(0);
@@ -151,9 +197,18 @@ export default function TaikoStage({
   const [setup, setSetup] = useState<{ readonly next: (() => void) | null } | null>(null);
   /** The touchpad, where its fingers can be read. */
   const [pad, setPad] = useState<DesktopTrackpad | null>(null);
-  const [padWanted, setPadWanted] = useState(readTrackpadOn);
+  /** It was looked for, and there is none. */
+  const [padless, setPadless] = useState(false);
+  const [padWanted, setPadWanted] = useState(() => readTrackpadOn(game));
   const padOn = pad !== null && padWanted;
-  const [fit, setFit] = useState(readSavedFit);
+  const phone = usePhone(folderTarget);
+  const byPhone = phone.pad !== null;
+  /** What the fingers play on: a connected phone goes before the touchpad. */
+  const device = phone.pad ?? (padOn ? pad : null);
+  const [fits, setFits] = useState(() => ({ pad: readSavedFit(), phone: readSavedFit(true) }));
+  const [drums, setDrums] = useState(() => ({ pad: readDrum(false), phone: readDrum(true) }));
+  const fit = byPhone ? fits.phone : fits.pad;
+  const drum = byPhone ? drums.phone : drums.pad;
   /** The practice chart runs: to measure the player, or to try the fit. */
   const [practice, setPractice] = useState<"measure" | "try" | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -191,6 +246,11 @@ export default function TaikoStage({
     combo: (count) => gt`${{ count }} combo!`,
     mapper: (name) => gt`chart by ${{ name }} · osu!`,
     record: gt`NEW RECORD!`,
+    verdict: {
+      full: gt`FULL CLEAR!`,
+      clear: gt`CLEARED!`,
+      fail: gt`NOT CLEARED`,
+    },
     volume: (percent) => gt`Volume ${{ percent }}%`,
   };
 
@@ -199,11 +259,15 @@ export default function TaikoStage({
   const [shownFilter, setShownFilter] = useState(filter);
   if (shownFilter !== filter) {
     setShownFilter(filter);
-    setHighlight(0);
+    setPlaces(TOP);
+    setRoll(null);
   }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the save file when the game opens
-  useEffect(() => loadSaves(folderTarget), [folderTarget]);
+  useEffect(() => {
+    loadSaves(folderTarget);
+    loadShelves(folderTarget);
+  }, [folderTarget]);
 
   const finished = useStableCallback((summary: Summary) => {
     const { engine, sound, song } = kept.current;
@@ -223,6 +287,14 @@ export default function TaikoStage({
     });
     root.current?.focus();
   });
+  const heard = useStableCallback((result: HitResult) => {
+    if (practice === null) evilHit(result);
+    // the first run of the lanes only measures, so its misses mean nothing
+    if (game === "chunithm" && practice === "measure") return;
+    if (byPhone && (result === "good" || result === "ok" || result === "bad")) {
+      phone.send({ t: "hit", result });
+    }
+  });
   const speedText = useStableCallback((speed: number) => gt`Note speed ${{ speed }}`);
   const light_ = useStableCallback((kind: NoteKind) => {
     const cap = caps.current[kind];
@@ -239,7 +311,7 @@ export default function TaikoStage({
       art.current!,
       lettering.current!,
       sound,
-      { finished, laidOut: setMenuLeft, pressed: light_, hit: evilHit },
+      { finished, laidOut: setMenuLeft, pressed: light_, hit: heard },
       labels,
       { light, reducedMotion, style, sheets },
       canvasFor(useWallpaper.getState().renderer),
@@ -248,7 +320,7 @@ export default function TaikoStage({
       ? new GroundEngine(
           floor.current,
           sound,
-          { finished, hit: evilHit, speed: speedText },
+          { finished, hit: heard, speed: speedText },
           labels,
           { light, reducedMotion, style, sheets },
           layoutKeys(readRange() ?? USUAL_RANGE),
@@ -284,7 +356,7 @@ export default function TaikoStage({
       clearSongCache();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the look is applied by the effect below; the engine must outlive every render
-  }, [finished, light_, speedText]);
+  }, [finished, heard, light_, speedText]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sprites and sounds are on disk, and nothing tells when they change
   useEffect(() => {
@@ -294,6 +366,7 @@ export default function TaikoStage({
       newest += 1;
       const turn = newest;
       void scanSheets(game === "chunithm").catch(() => {});
+      void scanMascots(folderTarget).catch(() => {});
       void readSounds(folderTarget).then(
         (files) => (turn === newest ? kept.current.sound?.useOwn(files) : undefined),
         () => {},
@@ -304,17 +377,19 @@ export default function TaikoStage({
     return () => window.removeEventListener("focus", scan);
   }, [folderTarget, game]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the desktop app once whether it can read the touchpad
+  const padSought = padWanted || setup !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the touchpad is read by a program outside the page, kept only while it is wanted
   useEffect(() => {
-    if (game !== "chunithm") return undefined;
-    let live = true;
-    void findTrackpad().then((found) => {
-      if (live) setPad(found);
+    if (!padSought) return undefined;
+    const letGo = openTrackpad(folderTarget, (found) => {
+      setPad(found);
+      setPadless(found === null);
     });
     return () => {
-      live = false;
+      letGo();
+      setPad(null);
     };
-  }, [game]);
+  }, [padSought, folderTarget]);
 
   const applyLook = useEffectEvent((look: Theme) => {
     kept.current.engine?.setLook(look, labels);
@@ -326,19 +401,38 @@ export default function TaikoStage({
   }, [light, reducedMotion, style, sheets]);
 
   const playing = practice !== null || (screen.name === "play" && !paused);
-  const playedPad = padOn && playing ? pad : null;
+  const playedPad = playing ? device : null;
+  const watchSetup = useStableCallback(
+    (onTouches: (touches: readonly DesktopTrackpadTouch[]) => void, onProblem: () => void) =>
+      byPhone ? phone.watch(onTouches) : watchTrackpad(onTouches, onProblem),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the touchpad, outside React, only while a song runs
   useEffect(() => {
     const box = view.current;
     if (playedPad === null || !box) return undefined;
     // measured without the old fit, so it cannot lead the hand
-    kept.current.ground?.setFit(practice === "measure" ? null : fit);
+    const store = kept.current;
+    store.ground?.setFit(practice === "measure" ? null : fit);
+    if (!store.ground) store.engine?.setDrum(drum);
+    const play = (touches: readonly DesktopTrackpadTouch[], at: number) =>
+      (store.ground ?? store.engine)?.pads(touches, playedPad, at);
+    const letGo = () => {
+      store.ground?.setFit(null);
+      store.engine?.setDrum(null);
+    };
+    if (byPhone) {
+      const stop = phone.watch(play);
+      return () => {
+        stop();
+        letGo();
+      };
+    }
     const { left, top, width, height } = box.getBoundingClientRect();
     // [cheesecake] two fingers scroll and pinch; the chat must stay where it is
     const still = (event: WheelEvent) => event.preventDefault();
     box.addEventListener("wheel", still, { passive: false });
     const stop = watchTrackpad(
-      (touches) => kept.current.ground?.pads(touches, playedPad, performance.now()),
+      (touches) => play(touches, performance.now()),
       () => setPad(null),
       { x: left + width / 2, y: top + height / 2 },
       readQuiet(),
@@ -346,9 +440,25 @@ export default function TaikoStage({
     return () => {
       box.removeEventListener("wheel", still);
       stop();
-      kept.current.ground?.setFit(null);
+      letGo();
     };
-  }, [playedPad, fit, practice]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the phone's watch never changes
+  }, [playedPad, byPhone, fit, drum, practice]);
+  const title = "set" in screen ? screen.set.title : "";
+  const { send, url: phoneUrl } = phone;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the phone, outside this page, what to show
+  useEffect(() => {
+    if (phoneUrl === null) return;
+    send({
+      t: "state",
+      game,
+      playing: playing || setup !== null || screen.name === "play",
+      paused: paused && screen.name === "play",
+      title,
+      light,
+      drum: drums.phone,
+    });
+  }, [phoneUrl, send, game, playing, setup, paused, screen.name, title, light, drums.phone]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the wallpaper, outside this tree, rests while a song runs
   useEffect(() => {
     // a paused game in another chat must not wake it
@@ -365,7 +475,8 @@ export default function TaikoStage({
     return endEvil;
   }, [holding]);
 
-  const searching = screen.name === "songs";
+  const picking = screen.name === "songs";
+  const searching = picking && tab === "all";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the song list for what is typed, after a rest
   useEffect(() => {
     if (!searching) return;
@@ -385,10 +496,16 @@ export default function TaikoStage({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new attempt searches again
   }, [game, query, order, searching, attempt]);
 
-  const list = search !== null && "sets" in search ? search : null;
+  const list =
+    tab !== "all"
+      ? shelfList(shelf, tab, game, query, order)
+      : search !== null && "sets" in search
+        ? search
+        : null;
   const narrow = (from: SongList) =>
     arrange(from, order).filter((set) => fittingLevel(set, filter, saves) >= 0);
   const sets = list ? narrow(list) : null;
+  const highlight = Math.min(places[tab], Math.max(0, (sets?.length ?? 1) - 1));
   const filtered = activeFilters(filter) > 0;
   /** More songs may land above the highlight, which stays on its song. */
   const grow = useStableCallback((next: SongList) => {
@@ -430,7 +547,7 @@ export default function TaikoStage({
       controller.abort();
     };
   }, [more, filtered, grow]);
-  const preview = searching && !away ? (sets?.[highlight]?.preview ?? null) : null;
+  const preview = picking && !away && roll === null ? (sets?.[highlight]?.preview ?? null) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the highlighted song's preview in an audio element
   useEffect(() => {
     if (preview === null) return;
@@ -482,7 +599,7 @@ export default function TaikoStage({
     const store = kept.current;
     const { sound, engine } = store;
     if (!difficulty || !sound || !engine) return;
-    if (store.ground && readRange() === null && range === null && !(pad && readTrackpadOn())) {
+    if (store.ground && readRange() === null && range === null && device === null) {
       setLevel(index);
       return setSetup({ next: () => void load(set, index) });
     }
@@ -534,6 +651,7 @@ export default function TaikoStage({
       setScreen({ name: "play", set });
       root.current?.focus({ preventScroll: true });
       if (store.ground) engine.rest();
+      rememberPlayed(folderTarget, game, set);
       song.begin(useSaves.getState().saves[song.id]?.score ?? 0);
       // [cheesecake] the window was left while the song loaded, so no blur is coming to pause it
       const page = root.current?.ownerDocument;
@@ -554,19 +672,27 @@ export default function TaikoStage({
   };
 
   const pickInput = (trackpad: boolean) => {
-    saveTrackpadOn(trackpad);
+    saveTrackpadOn(trackpad, game);
     setPadWanted(trackpad);
   };
 
   const leaveSetup = () => {
+    setRebinding(null);
     setSetup(null);
     setOutcome(null);
     root.current?.focus({ preventScroll: true });
   };
 
+  const deviceName = byPhone ? "phone" : "pad";
   const keepFit = (next: Fit) => {
-    saveFit(next);
-    setFit(next);
+    // the lanes are drawn on the phone, so they stay where they are
+    const kept = byPhone ? { ...next, left: PHONE_FIT.left, right: PHONE_FIT.right } : next;
+    saveFit(kept, byPhone);
+    setFits((from) => ({ ...from, [deviceName]: kept }));
+  };
+  const keepDrum = (next: DrumFit) => {
+    saveDrum(next, byPhone);
+    setDrums((from) => ({ ...from, [deviceName]: next }));
   };
 
   const endPractice = (next: Outcome | null) => {
@@ -581,20 +707,29 @@ export default function TaikoStage({
 
   const startPractice = (run: "measure" | "try") => {
     const { abort, engine, ground, sound } = kept.current;
-    if (!engine || !ground || !sound) return;
+    if (!engine || !sound || device === null) return;
     abort?.abort();
     root.current?.focus({ preventScroll: true });
     // it takes the floor from a song that is paused behind the setup
     if (screen.name !== "songs") setScreen({ name: "levels", set: screen.set });
     setPaused(false);
     setPractice(run);
+    const title = run === "measure" ? gt`Calibration` : gt`Test run`;
+    if (!ground) {
+      const beats = drumPractice(title);
+      engine.start(beats, sound.beats(drumBeats(beats)), 0, {
+        done: ({ good, ok, bad }, taps) =>
+          practised({ hits: good + ok, of: good + ok + bad, late: lateness(beats, taps) }),
+      });
+      return;
+    }
     engine.rest();
-    const chart = practiceChart(run === "measure" ? gt`Calibration` : gt`Test run`);
+    const chart = practiceChart(title);
     ground.start(chart, sound.beats(practiceBeats(chart)), 0, {
       blind: run === "measure",
-      done: ({ good, ok, bad }, samples) => {
+      done: ({ good, ok, bad }, samples, traces) => {
         if (run === "try") return practised({ hits: good + ok, of: good + ok + bad });
-        const found = fitTo(chart, samples);
+        const found = fitTo(chart, samples, traces);
         if (found !== null) keepFit(found);
         practised(found === null ? "unclear" : "fitted");
       },
@@ -656,7 +791,7 @@ export default function TaikoStage({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sound and the frame loop stop while another chat is on screen
   useLayoutEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- the game, outside React, stops here and the menu says so
+    // oxlint-disable-next-line react/set-state-in-effect -- a song pauses the moment another chat covers it
     visited(!away);
     return () => visited(false);
   }, [away]);
@@ -677,10 +812,56 @@ export default function TaikoStage({
   const escape = () => {
     if (screen.name !== "play") back();
     else if (paused) goOn();
-    else pause();
+    else if (!kept.current.engine?.skipFinale()) pause();
+  };
+
+  const pickTab = (next: SongTab) => {
+    if (next === tab) return;
+    kept.current.sound?.blip("move");
+    setPointed(null);
+    setRoll(null);
+    setTab(next);
+  };
+
+  const tick = useStableCallback(() => kept.current.sound?.blip("move"));
+  const landed = useStableCallback(() => {
+    setRoll(null);
+    kept.current.sound?.blip("choose");
+    say();
+  });
+  const random =
+    sets === null || sets.length < 2
+      ? null
+      : () => {
+          const other = Math.floor(Math.random() * (sets.length - 1));
+          const next = other >= highlight ? other + 1 : other;
+          const from = wheelStart(highlight, sets.length);
+          setPointed(null);
+          setHighlight(next);
+          if (reducedMotion) return landed();
+          setRoll({
+            passing: [
+              ...sets.slice(from, from + WHEEL_ROWS),
+              ...Array.from(
+                { length: ROLL_ROWS },
+                () => sets[Math.floor(Math.random() * sets.length)]!,
+              ),
+            ],
+          });
+        };
+
+  const favour = () => {
+    if (roll) return;
+    const set = pointed ?? sets?.[highlight];
+    if (!set) return;
+    kept.current.sound?.blip("choose");
+    toggleFavourite(folderTarget, game, set);
+    if (tab === "favourites") setPointed(null);
   };
 
   const move = (step: number) => {
+    setPointed(null);
+    setRoll(null);
     const count =
       screen.name === "songs"
         ? (sets?.length ?? 0)
@@ -696,6 +877,7 @@ export default function TaikoStage({
   };
 
   const confirm = () => {
+    if (roll) return landed();
     if (screen.name === "songs") {
       // [cheesecake] until the search is answered, the list still shows the words before
       const set = list?.words === wordsOf(query) ? sets?.[highlight] : undefined;
@@ -719,11 +901,43 @@ export default function TaikoStage({
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const active = root.current?.ownerDocument.activeElement;
-    // the key setup listens for itself
-    if (setup !== null && practice === null) return;
+    const inside = active != null && root.current?.contains(active) === true;
+    if (inside && rebinding !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || ["Control", "Alt", "Meta", "Shift"].includes(event.key)) return;
+      if (event.code !== "Escape") {
+        if (RESERVED_KEYS.has(event.code)) return;
+        bind(rebinding, event.code);
+      }
+      setRebinding(null);
+      return;
+    }
+    // the other setups listen for themselves
+    if (setup !== null && practice === null) {
+      if (!inside || game !== "taiko" || device !== null) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const enter = event.code === "Enter" || event.code === "NumpadEnter";
+      const kind = event.code === prefs.don ? "don" : event.code === prefs.ka ? "ka" : null;
+      if (event.code !== "Escape" && !enter && kind === null) return;
+      if (enter && active.tagName === "BUTTON") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (kind === null) return leaveSetup();
+      light_(kind);
+      kept.current.sound?.hit(kind);
+      return;
+    }
     if (closing.current || !active || !root.current?.contains(active)) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
     const { code } = event;
+    if (picking && isFavouriteKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) favour();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     // Escape elsewhere stops the running agent, so every key the game uses stops here
     const take = () => {
       event.preventDefault();
@@ -732,14 +946,6 @@ export default function TaikoStage({
     if (practice !== null) {
       take();
       if (code === "Escape" && !event.repeat) endPractice(null);
-      return;
-    }
-    if (rebinding !== null) {
-      take();
-      if (event.repeat) return;
-      if (code !== "Escape" && RESERVED_KEYS.has(code)) return;
-      if (code !== "Escape") bind(rebinding, code);
-      setRebinding(null);
       return;
     }
     if (code === "Escape") {
@@ -758,6 +964,7 @@ export default function TaikoStage({
         take();
         return ground.changeSpeed(code === "ArrowRight" ? 1 : -1);
       }
+      if (enter && kept.current.engine?.skipFinale()) return take();
       if (paused) {
         const last = pauseChoices.length - 1;
         const up = code === "ArrowUp" || (drum === "don" && !ground);
@@ -784,6 +991,16 @@ export default function TaikoStage({
       if (!event.repeat) confirm();
       return;
     }
+    // with words in the search field these two move its cursor
+    if (picking && query === "" && !event.shiftKey) {
+      const side = code === "ArrowLeft" ? -1 : code === "ArrowRight" ? 1 : 0;
+      if (side !== 0) {
+        take();
+        const next = TABS[TABS.indexOf(tab) + side];
+        if (next !== undefined) pickTab(next);
+        return;
+      }
+    }
     const [less, more] =
       screen.name === "levels" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
     let step = code === less ? -1 : code === more ? 1 : 0;
@@ -800,6 +1017,9 @@ export default function TaikoStage({
     kept.current.ground?.key(event.code, false, false, event.timeStamp);
   });
   const onAway = useEffectEvent(() => pause());
+  const { watchPause } = phone;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the pause button is on the phone
+  useEffect(() => watchPause(() => onAway()), [watchPause]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listeners: the keys while the stage has focus, and pausing when the window goes away
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => onKey(event);
@@ -854,8 +1074,8 @@ export default function TaikoStage({
             : gt`Blue key: ${{ name }}. Press to change it.`
         }
         onClick={() => {
-          if (screen.name === "play") pause();
           setRebinding(kind);
+          root.current?.focus({ preventScroll: true });
         }}
       >
         <span aria-hidden>{`.${line}.\n|${middle}|\n'${line}'`}</span>
@@ -881,7 +1101,11 @@ export default function TaikoStage({
     >
       <div data-taiko-panel>
         <GlassPane part="box" />
-        <div data-taiko-view ref={view}>
+        <div
+          data-taiko-view
+          ref={view}
+          style={{ cursor: padOn && !byPhone && playing ? "none" : undefined }}
+        >
           <canvas ref={art} data-taiko-art aria-hidden />
           <canvas ref={lettering} aria-hidden />
           {game === "chunithm" && (
@@ -918,22 +1142,77 @@ export default function TaikoStage({
             />
           )}
           {practice !== null ? null : setup !== null ? (
-            padOn ? (
+            game === "taiko" ? (
+              device === null ? (
+                <div
+                  data-taiko-paused
+                  data-taiko-setup
+                  role="dialog"
+                  aria-label={gt`Set up the drum`}
+                >
+                  <Box>
+                    {mayHaveTrackpad(folderTarget) && (
+                      <InputChoice trackpad={padWanted} onPick={pickInput} />
+                    )}
+                    <p>
+                      {!padWanted ? (
+                        <T>Try your two keys, or pick one below to change it.</T>
+                      ) : padless ? (
+                        <T>No touchpad was found. Play with the keys, or with a phone.</T>
+                      ) : (
+                        <T>Looking for the touchpad...</T>
+                      )}
+                    </p>
+                    {!padWanted && (
+                      <div data-taiko-caps>
+                        {cap("don")}
+                        {cap("ka")}
+                      </div>
+                    )}
+                    <div>
+                      <Button size="xs" onClick={leaveSetup}>
+                        <T>Done (Enter)</T>
+                      </Button>
+                    </div>
+                  </Box>
+                </div>
+              ) : (
+                <DrumSetup
+                  pad={device}
+                  phone={byPhone}
+                  watch={watchSetup}
+                  fit={drum}
+                  outcome={outcome}
+                  endsSong={screen.name === "play"}
+                  usual={byPhone ? PHONE_DRUM : USUAL_DRUM}
+                  onTry={() => startPractice("try")}
+                  onFit={(next) => {
+                    keepDrum(next);
+                    setOutcome(null);
+                  }}
+                  choice={byPhone ? null : <InputChoice trackpad onPick={pickInput} />}
+                  onDone={leaveSetup}
+                  onCancel={leaveSetup}
+                />
+              )
+            ) : device !== null ? (
               <TrackpadSetup
-                pad={pad}
+                pad={device}
+                phone={byPhone}
+                watch={watchSetup}
                 fit={fit}
                 outcome={outcome}
                 endsSong={screen.name === "play"}
                 onPractice={startPractice}
                 onReset={
-                  fit === USUAL_FIT
+                  fit === (byPhone ? PHONE_FIT : USUAL_FIT)
                     ? null
                     : () => {
-                        keepFit(USUAL_FIT);
+                        keepFit(byPhone ? PHONE_FIT : USUAL_FIT);
                         setOutcome(null);
                       }
                 }
-                choice={<InputChoice trackpad onPick={pickInput} />}
+                choice={byPhone ? null : <InputChoice trackpad onPick={pickInput} />}
                 onDone={() => {
                   leaveSetup();
                   setup.next?.();
@@ -958,14 +1237,33 @@ export default function TaikoStage({
               {screen.name === "songs" ? (
                 <SongWheel
                   inputRef={searchInput}
+                  game={game}
+                  tab={tab}
+                  onTab={(next) => {
+                    pickTab(next);
+                    searchInput.current?.focus({ preventScroll: true });
+                  }}
+                  onPoint={setPointed}
                   query={query}
                   sets={sets}
+                  looking={
+                    list !== null &&
+                    (list.words !== wordsOf(query) || (list.words === "" && list.order !== order))
+                  }
                   checked={more === null ? null : more.sets.length}
-                  problem={search !== null && "problem" in search ? search.problem : null}
+                  problem={
+                    tab === "all" && search !== null && "problem" in search ? search.problem : null
+                  }
                   highlight={highlight}
+                  roll={roll}
+                  onRandom={random}
+                  onTick={tick}
+                  onLanded={landed}
                   onQuery={(next) => {
+                    setRoll(null);
                     setQuery(next);
-                    setHighlight(0);
+                    setPointed(null);
+                    setPlaces(TOP);
                   }}
                   onStep={move}
                   onChoose={chooseSet}
@@ -984,7 +1282,7 @@ export default function TaikoStage({
                   onBack={back}
                 />
               ) : screen.name === "loading" ? (
-                <Loading done={screen.done} />
+                <Loading game={game} done={screen.done} />
               ) : screen.name === "problem" ? (
                 <Box className="m-auto">
                   <p role="alert">{problemText(screen.problem)}</p>
@@ -1017,6 +1315,7 @@ export default function TaikoStage({
           )}
         </div>
         <div data-taiko-corner>
+          {folderTarget !== null && <PhoneControl phone={phone} />}
           <TaikoEvilControl />
           <TaikoStyleControl />
           <TaikoWidthControl />
@@ -1028,32 +1327,60 @@ export default function TaikoStage({
         <div data-taiko-keys>
           {game === "taiko" ? (
             <>
-              {cap("don")}
-              {cap("ka")}
+              {device !== null && playing ? (
+                <span>
+                  {practice === "measure" && !byPhone ? (
+                    <T>
+                      On each beat: red is the half circle at the bottom of the pad, blue around it.
+                    </T>
+                  ) : (
+                    <T>Red: tap the half circle at the bottom. Blue: tap around it.</T>
+                  )}
+                </span>
+              ) : (
+                <span>{gt`Red: ${{ red: keyName(prefs.don) }}. Blue: ${{ blue: keyName(prefs.ka) }}.`}</span>
+              )}
             </>
           ) : (
             <>
               <span>
-                {practice === null ? (
-                  <T>Green arrows: Space, or swipe up. Note speed: left and right.</T>
+                {practice === null && byPhone ? (
+                  <T>
+                    Green arrows: flick up. Red: flick down. Note speed: left and right on the
+                    keyboard.
+                  </T>
+                ) : practice === null ? (
+                  <T>
+                    Green arrows: Space, or swipe up. Red: Space, or swipe down. Note speed: left
+                    and right.
+                  </T>
                 ) : (
-                  <T>Tap each bar on the beat, then follow the trail with one finger.</T>
+                  <T>
+                    Tap each bar on the beat, follow the trail with one finger, then flick: forward
+                    at green arrows, back at red ones.
+                  </T>
                 )}
               </span>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={setup !== null}
-                onClick={() => {
-                  pause();
-                  root.current?.focus({ preventScroll: true });
-                  setSetup({ next: null });
-                }}
-              >
-                {pad === null ? <T>Set keys</T> : <T>Set keys or trackpad</T>}
-              </Button>
             </>
           )}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={setup !== null}
+            onClick={() => {
+              pause();
+              root.current?.focus({ preventScroll: true });
+              setSetup({ next: null });
+            }}
+          >
+            {byPhone ? (
+              <T>Set phone</T>
+            ) : padless || !mayHaveTrackpad(folderTarget) ? (
+              <T>Set keys</T>
+            ) : (
+              <T>Set keys or trackpad</T>
+            )}
+          </Button>
           <Button
             size="xs"
             variant="ghost"

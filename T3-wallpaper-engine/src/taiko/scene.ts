@@ -32,6 +32,7 @@ import {
   textSprite,
   type Cell,
 } from "./ascii";
+import { buildFinale, type Finale, type Verdict } from "./finale";
 import { frameAt, type Sheet, type SheetName, type Sheets } from "./sheets";
 import type { TaikoStyle } from "./store";
 
@@ -57,6 +58,8 @@ export interface Labels {
   readonly ready: string;
   /** Shown when a song passes its best score so far. */
   readonly record: string;
+  /** What the end of a chart says. */
+  readonly verdict: Readonly<Record<Verdict, string>>;
   readonly combo: (count: number) => string;
   readonly mapper: (name: string) => string;
   readonly volume: (percent: number) => string;
@@ -403,6 +406,20 @@ export function buildSprites(layout: Layout, theme: Theme, labels: Labels) {
       return sheet ? ownSprite(standW, standH, cell, sheet, frame) : blank(1, 1);
     });
 
+  const finales = new Map<Verdict, Finale>();
+  const finale = (verdict: Verdict) => {
+    const made =
+      finales.get(verdict) ??
+      buildFinale(
+        { ...layout, from: layout.ringX + (layout.big >> 1) },
+        { blocks, sprite, once },
+        verdict,
+        labels.verdict[verdict],
+      );
+    finales.set(verdict, made);
+    return made;
+  };
+
   const segment = Math.max(2, Math.round(gauge.w / 50));
   const gaugeStrip = (color: (index: number) => string) => {
     const canvas = blank(segment * 50, gauge.h);
@@ -558,7 +575,9 @@ export function buildSprites(layout: Layout, theme: Theme, labels: Labels) {
         for (let i = 0; i < (sheets[name]?.frames ?? 0); i += 1) own(name, i);
       }
       for (let step = 0; step < 10; step += 1) rainbow(step);
+      for (const verdict of ["full", "clear", "fail"] as const) finale(verdict);
     },
+    finale,
     prepared: (use: (picture: HTMLCanvasElement) => void) => drawn.forEach(use),
     ready: textSprite(labels.ready, 20 * dpr, "#ffd23f", INK),
     don: head(DON, note, false, sheets["note-red"]),
@@ -694,7 +713,11 @@ export function paintBackdrop(
     art,
     lettering: [
       [sprites.text(song.title, 15, title, room), 4 * dpr, 2 * dpr],
-      [sprites.text(labels.mapper(song.mapper), 10, credit, room), 4 * dpr, 23 * dpr],
+      ...(song.mapper === ""
+        ? []
+        : ([
+            [sprites.text(labels.mapper(song.mapper), 10, credit, room), 4 * dpr, 23 * dpr],
+          ] as const)),
       [clear, (gauge.x + sprites.segment * 40) * f, gauge.y * f - clear.height + 3 * dpr],
     ] as const,
   };

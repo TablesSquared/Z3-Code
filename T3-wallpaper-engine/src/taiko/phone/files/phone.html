@@ -1,0 +1,1518 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <title>Controller</title>
+    <style>
+      :root {
+        --bg: #0e0b0b;
+        --panel: #14100f;
+        --fg: #fff6e6;
+        --muted: #b3a797;
+        --accent: #f0492f;
+        --good: #ffd23f;
+        --ok: #9fd8ff;
+        --bad: #ff7d8e;
+      }
+      html[data-theme="light"] {
+        --bg: #f7f1e6;
+        --panel: #fffaf0;
+        --fg: #1d1714;
+        --muted: #6d6152;
+        --accent: #d63c22;
+        --good: #a86200;
+        --ok: #1677ab;
+        --bad: #c8203f;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          Consolas, "Cascadia Mono", "DejaVu Sans Mono", Menlo, "Roboto Mono", ui-monospace,
+          monospace;
+      }
+      .app {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background: var(--bg);
+      }
+      #pad {
+        position: absolute;
+        inset: 0;
+        touch-action: none;
+      }
+      #cv {
+        display: block;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .hud {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 4;
+      }
+      .title-pill,
+      .hit-word,
+      .flick-hint,
+      .portrait-hint {
+        position: absolute;
+        padding: 3px 1ch;
+        background: var(--panel);
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .title-pill {
+        top: max(10px, env(safe-area-inset-top));
+        left: max(12px, env(safe-area-inset-left));
+        max-width: min(38vw, 340px);
+        overflow: hidden;
+        font-size: 13px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+      }
+      .pause-btn {
+        position: absolute;
+        top: max(6px, env(safe-area-inset-top));
+        right: max(8px, env(safe-area-inset-right));
+        min-width: 44px;
+        min-height: 44px;
+        padding: 4px 6px;
+        border: 0;
+        background: var(--panel);
+        color: var(--fg);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.1;
+        pointer-events: auto;
+        touch-action: none;
+        cursor: pointer;
+        outline: none;
+      }
+      #pauseArt {
+        display: block;
+        white-space: pre;
+      }
+      .hit-word {
+        top: max(12px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 20px;
+        font-weight: 900;
+        opacity: 0;
+        transition: opacity 180ms ease-out;
+      }
+      .hit-word[data-on="1"] {
+        opacity: 1;
+        transition: none;
+      }
+      .hit-word[data-res="good"] {
+        color: var(--good);
+      }
+      .hit-word[data-res="ok"] {
+        color: var(--ok);
+      }
+      .hit-word[data-res="bad"] {
+        color: var(--bad);
+      }
+      .flick-hint,
+      .portrait-hint {
+        left: 50%;
+        transform: translateX(-50%);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .flick-hint {
+        bottom: max(14px, env(safe-area-inset-bottom));
+      }
+      .portrait-hint {
+        bottom: max(48px, calc(env(safe-area-inset-bottom) + 34px));
+      }
+      .overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 8;
+        display: grid;
+        place-items: center;
+        padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: color-mix(in srgb, var(--bg) 72%, transparent);
+      }
+      .card {
+        position: relative;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 22px;
+        align-items: center;
+        justify-content: center;
+        width: min(100%, 560px);
+        max-height: 100%;
+        padding: 22px 24px;
+        background: var(--panel);
+        text-align: center;
+      }
+      .edge,
+      .corner {
+        position: absolute;
+        overflow: hidden;
+        font-size: 14px;
+        color: var(--muted);
+        line-height: 1;
+        white-space: pre;
+        contain: paint;
+      }
+      .edge.t,
+      .edge.b {
+        right: 1ch;
+        left: 1ch;
+        height: 1em;
+      }
+      .edge.l,
+      .edge.r {
+        top: 1em;
+        bottom: 1em;
+        width: 1ch;
+      }
+      .t {
+        top: 0;
+      }
+      .b {
+        bottom: 0;
+      }
+      .l {
+        left: 0;
+      }
+      .r {
+        right: 0;
+      }
+      #art {
+        flex: none;
+        width: 132px;
+        height: 132px;
+      }
+      .words {
+        display: flex;
+        flex: 1 1 230px;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+      .tag {
+        color: var(--good);
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .msg {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+      .sub {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
+      }
+      .btn {
+        min-height: 44px;
+        padding: 6px 8px;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      .btn::before {
+        content: "[ ";
+      }
+      .btn::after {
+        content: " ]";
+      }
+      .btn:active,
+      .btn.primary {
+        background: var(--accent);
+        color: #fff;
+      }
+      .btn:focus-visible {
+        outline: 1px dashed currentColor;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .hit-word,
+        .flick-hint {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div id="pad" aria-label="Touch controller"><canvas id="cv"></canvas></div>
+      <div class="hud">
+        <div id="titlePill" class="title-pill" hidden></div>
+        <div id="hitWord" class="hit-word" aria-live="off"></div>
+        <button id="pauseBtn" class="pause-btn" type="button" aria-label="Hold to pause" hidden>
+          <span id="pauseArt" aria-hidden="true"></span>
+        </button>
+        <div id="flickHint" class="flick-hint" hidden>^ flick up &nbsp; v flick down</div>
+        <div id="portraitHint" class="portrait-hint" hidden>&lt;( Turn your phone sideways )</div>
+      </div>
+      <div id="overlay" class="overlay">
+        <div class="card">
+          <canvas id="art" width="264" height="264" aria-hidden="true"></canvas>
+          <div class="words">
+            <div id="ovTag" class="tag">== CONNECTING ==</div>
+            <p id="ovMsg" class="msg">Connecting to computer...</p>
+            <p id="ovSub" class="sub" hidden></p>
+            <div class="actions">
+              <button id="useBtn" class="btn primary" type="button" hidden>Use this phone</button>
+              <button id="fsBtn" class="btn" type="button" hidden>Full screen</button>
+              <button id="vibeBtn" class="btn" type="button" aria-pressed="true">
+                Vibration: on
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        "use strict";
+
+        const VIBE_KEY = "taiko:phone:vibrate";
+        const PAUSE_HOLD_MS = 350;
+        const CELLS = 16;
+        const FLICK_MM = 5;
+        const FLICK_MS = 120;
+        const FLICK_REST_MS = 70;
+        const RECONNECT_MIN = 500;
+        const RECONNECT_MAX = 5000;
+        const HINT_TOUCHES = 5;
+
+        function clamp01(v) {
+          return v < 0 ? 0 : v > 1 ? 1 : v;
+        }
+        function round4(v) {
+          return Math.round(v * 10000) / 10000;
+        }
+        function pxToMm(px) {
+          return Math.round(((px * 25.4) / 160) * 100) / 100;
+        }
+
+        function toShare(clientX, clientY, rect) {
+          const x = rect.width > 0 ? round4(clamp01((clientX - rect.left) / rect.width)) : 0;
+          const y = rect.height > 0 ? round4(clamp01((clientY - rect.top) / rect.height)) : 0;
+          return [x, y];
+        }
+
+        function createIdMap() {
+          const map = new Map();
+          const used = new Set();
+          function get(rawId) {
+            let id = map.get(rawId);
+            if (id !== undefined) return id;
+            id = 0;
+            while (used.has(id)) id += 1;
+            map.set(rawId, id);
+            used.add(id);
+            return id;
+          }
+          function sync(rawIds) {
+            const active = new Set(rawIds);
+            for (const [rawId, id] of map) {
+              if (!active.has(rawId)) {
+                map.delete(rawId);
+                used.delete(id);
+              }
+            }
+            return rawIds.map(get);
+          }
+          function clear() {
+            map.clear();
+            used.clear();
+          }
+          return { get, sync, clear };
+        }
+
+        function drumZone(x, y, drum, width, height) {
+          const dx = (x - drum.x) * width;
+          const dy = (y - drum.y) * height;
+          const kind = Math.hypot(dx, dy) <= drum.r * height ? "don" : "ka";
+          return { kind, side: x < drum.x ? "left" : "right" };
+        }
+
+        function parseIncoming(raw) {
+          let msg;
+          try {
+            msg = JSON.parse(raw);
+          } catch {
+            return null;
+          }
+          if (!msg || typeof msg !== "object") return null;
+          if (msg.t === "hit") {
+            return msg.result === "good" || msg.result === "ok" || msg.result === "bad"
+              ? { t: "hit", result: msg.result }
+              : null;
+          }
+          if (msg.t === "state") {
+            const d = msg.drum;
+            if (
+              (msg.game === "taiko" || msg.game === "chunithm") &&
+              typeof msg.playing === "boolean" &&
+              typeof msg.paused === "boolean" &&
+              typeof msg.title === "string" &&
+              typeof msg.light === "boolean" &&
+              d &&
+              typeof d === "object" &&
+              Number.isFinite(d.x) &&
+              Number.isFinite(d.y) &&
+              Number.isFinite(d.r)
+            ) {
+              return {
+                t: "state",
+                game: msg.game,
+                playing: msg.playing,
+                paused: msg.paused,
+                title: msg.title,
+                light: msg.light,
+                drum: { x: d.x, y: d.y, r: d.r },
+              };
+            }
+          }
+          return null;
+        }
+
+        const pad = document.getElementById("pad");
+        const cv = document.getElementById("cv");
+        const ctx = cv.getContext("2d", { alpha: false });
+        const titlePill = document.getElementById("titlePill");
+        const hitWord = document.getElementById("hitWord");
+        const pauseBtn = document.getElementById("pauseBtn");
+        const pauseArt = document.getElementById("pauseArt");
+        const flickHint = document.getElementById("flickHint");
+        const portraitHint = document.getElementById("portraitHint");
+        const overlay = document.getElementById("overlay");
+        const ovTag = document.getElementById("ovTag");
+        const ovMsg = document.getElementById("ovMsg");
+        const ovSub = document.getElementById("ovSub");
+        const useBtn = document.getElementById("useBtn");
+        const fsBtn = document.getElementById("fsBtn");
+        const vibeBtn = document.getElementById("vibeBtn");
+        const card = document.querySelector(".card");
+        for (const [name, words] of [
+          ["edge t", "-".repeat(120)],
+          ["edge b", "-".repeat(120)],
+          ["edge l", "|\n".repeat(60)],
+          ["edge r", "|\n".repeat(60)],
+          ["corner t l", "+"],
+          ["corner t r", "+"],
+          ["corner b l", "+"],
+          ["corner b r", "+"],
+        ]) {
+          const part = document.createElement("span");
+          part.className = name;
+          part.setAttribute("aria-hidden", "true");
+          part.textContent = words;
+          card.append(part);
+        }
+
+        const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+        let reducedMotion = motionQuery.matches;
+        motionQuery.addEventListener("change", (e) => {
+          reducedMotion = e.matches;
+          requestRender();
+        });
+
+        function readVibe() {
+          try {
+            return window.localStorage.getItem(VIBE_KEY) !== "off";
+          } catch {
+            return true;
+          }
+        }
+        function saveVibe(on) {
+          try {
+            window.localStorage.setItem(VIBE_KEY, on ? "on" : "off");
+          } catch {}
+        }
+
+        let vibeOn = readVibe();
+        function syncVibeBtn() {
+          vibeBtn.textContent = vibeOn ? "Vibration: on" : "Vibration: off";
+          vibeBtn.setAttribute("aria-pressed", vibeOn ? "true" : "false");
+        }
+        syncVibeBtn();
+        vibeBtn.addEventListener("click", () => {
+          vibeOn = !vibeOn;
+          saveVibe(vibeOn);
+          syncVibeBtn();
+          if (vibeOn && typeof navigator.vibrate === "function") navigator.vibrate(8);
+        });
+
+        const canFs =
+          typeof document.documentElement.requestFullscreen === "function" &&
+          document.fullscreenEnabled !== false;
+        fsBtn.addEventListener("click", () => {
+          if (!canFs) return;
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          else document.documentElement.requestFullscreen().catch(() => {});
+        });
+        function updateFsBtn() {
+          const show = canFs && conn === "open" && (!state.playing || state.paused);
+          fsBtn.hidden = !show;
+          if (show)
+            fsBtn.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+        }
+        document.addEventListener("fullscreenchange", () => {
+          updateFsBtn();
+          measurePad(true);
+        });
+
+        const state = {
+          game: "taiko",
+          playing: false,
+          paused: false,
+          title: "",
+          light: window.matchMedia("(prefers-color-scheme: light)").matches,
+          drum: { x: 0.5, y: 1, r: 0.66 },
+        };
+
+        let conn = "connecting";
+        let ws = null;
+        let retryMs = RECONNECT_MIN;
+        let retryTimer = 0;
+
+        let padRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+        let padDpr = Math.min(window.devicePixelRatio || 1, 2);
+        let lastPortrait = window.innerHeight > window.innerWidth;
+        let lastHello = "";
+
+        const ids = createIdMap();
+        const activeFingers = new Map();
+        const zoneGlow = { "don-left": 0, "don-right": 0, "ka-left": 0, "ka-right": 0 };
+        const ripples = [];
+        const streaks = [];
+        let edgeFlash = { color: "", alpha: 0 };
+        let hitTimer = 0;
+        /** Seconds since each part of the drum was struck. */
+        const knocks = { "don-left": 9, "don-right": 9, "ka-left": 9, "ka-right": 9 };
+        const laneGlow = new Array(CELLS).fill(0);
+        const sparks = [];
+        let sweep = 1;
+        let lastTouch = { x: 0.5, y: 0.5 };
+        let chunithmTouches = 0;
+        let rafId = 0;
+
+        let moveLock = false;
+        let moveDirty = false;
+        let moveAt = 0;
+        let moveTouches = [];
+
+        function eventTime(e) {
+          const now = performance.now();
+          const ts = e.timeStamp;
+          const t =
+            typeof ts === "number" && Number.isFinite(ts) && Math.abs(now - ts) < 5000 ? ts : now;
+          return Math.round(t * 100) / 100;
+        }
+
+        function sendJson(obj) {
+          if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+        }
+
+        function sendHello() {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          const w = pxToMm(padRect.width);
+          const h = pxToMm(padRect.height);
+          if (w <= 0 || h <= 0) return;
+          const key = w + "x" + h;
+          if (key === lastHello) return;
+          lastHello = key;
+          sendJson({ t: "hello", w, h });
+        }
+
+        function measurePad(forceHello) {
+          const r = pad.getBoundingClientRect();
+          const width = r.width || window.innerWidth;
+          const height = r.height || window.innerHeight;
+          const changed = width !== padRect.width || height !== padRect.height;
+          padRect = { left: r.left, top: r.top, width, height };
+          padDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+          const cw = Math.max(1, Math.round(width * padDpr));
+          const ch = Math.max(1, Math.round(height * padDpr));
+          if (cv.width !== cw || cv.height !== ch) {
+            cv.width = cw;
+            cv.height = ch;
+          }
+
+          const portrait = height > width;
+          portraitHint.hidden = !portrait || !state.playing || state.paused;
+          if (portrait !== lastPortrait) {
+            lastPortrait = portrait;
+            clearTouches(true);
+          }
+          if (changed || forceHello) {
+            if (forceHello) lastHello = "";
+            sendHello();
+          }
+          requestRender();
+        }
+
+        function syncUi() {
+          document.documentElement.setAttribute("data-theme", state.light ? "light" : "dark");
+          const isPlaying = conn === "open" && state.playing && !state.paused;
+          const isPaused = conn === "open" && state.playing && state.paused;
+
+          pauseBtn.hidden = !isPlaying;
+          titlePill.hidden = !(conn === "open" && state.playing && state.title);
+          if (!titlePill.hidden) titlePill.textContent = state.title;
+          portraitHint.hidden = !(isPlaying && padRect.height > padRect.width);
+          flickHint.hidden = !(
+            isPlaying &&
+            state.game === "chunithm" &&
+            chunithmTouches < HINT_TOUCHES
+          );
+
+          if (isPlaying) {
+            overlay.hidden = true;
+            requestRender();
+            return;
+          }
+
+          if (overlay.hidden && !reducedMotion) {
+            card.animate(
+              [
+                { opacity: 0, transform: "translateY(14px) scale(0.97)" },
+                { opacity: 1, transform: "none" },
+              ],
+              { duration: 180, easing: "ease-out" },
+            );
+          }
+          overlay.hidden = false;
+          paintArt();
+          useBtn.hidden = conn !== "taken";
+          vibeBtn.hidden = conn === "taken" || conn === "badkey";
+          updateFsBtn();
+
+          if (conn === "connecting") {
+            ovTag.textContent = "== CONNECTING ==";
+            ovMsg.textContent = "Connecting to computer...";
+            ovSub.hidden = true;
+          } else if (conn === "lost") {
+            ovTag.textContent = "== OFFLINE ==";
+            ovMsg.textContent = "Connection lost";
+            ovSub.textContent = "Reconnecting...";
+            ovSub.hidden = false;
+          } else if (conn === "taken") {
+            ovTag.textContent = "== DISCONNECTED ==";
+            ovMsg.textContent = "Another phone took over";
+            ovSub.hidden = true;
+          } else if (conn === "badkey") {
+            ovTag.textContent = "== INVALID KEY ==";
+            ovMsg.textContent = "Scan the code again";
+            ovSub.hidden = true;
+          } else if (isPaused) {
+            ovTag.textContent = "== PAUSED ==";
+            ovMsg.textContent = state.title || "Paused";
+            ovSub.textContent = "Resume on your computer";
+            ovSub.hidden = false;
+          } else {
+            ovTag.textContent = "== READY ==";
+            ovMsg.textContent = "Pick a song on your computer";
+            ovSub.hidden = true;
+          }
+          requestRender();
+        }
+
+        function clearTouches(sendEmpty) {
+          const hadFingers = activeFingers.size > 0;
+          ids.clear();
+          activeFingers.clear();
+          moveDirty = false;
+          moveTouches = [];
+          if (sendEmpty && hadFingers) {
+            sendJson({ t: "pad", at: Math.round(performance.now() * 100) / 100, f: [] });
+          }
+          requestRender();
+        }
+
+        function showHit(result) {
+          hitWord.textContent = result === "bad" ? "BAD" : "* " + result.toUpperCase() + " *";
+          hitWord.dataset.res = result;
+          hitWord.dataset.on = "1";
+          clearTimeout(hitTimer);
+          hitTimer = setTimeout(() => {
+            hitWord.dataset.on = "0";
+          }, 180);
+          edgeFlash = { color: result, alpha: 0.75 };
+          if (!reducedMotion) {
+            hitWord.animate(
+              [
+                { transform: "translateX(-50%) scale(1.45)" },
+                { transform: "translateX(-50%) scale(1)" },
+              ],
+              { duration: 130, easing: "ease-out" },
+            );
+          }
+          if (result !== "bad") {
+            sweep = 0;
+            const color = result === "good" ? "#ffe45c" : "#b8dcff";
+            spark(lastTouch.x, lastTouch.y, result === "good" ? 12 : 6, color);
+          }
+          requestRender();
+          if (vibeOn && typeof navigator.vibrate === "function") {
+            if (result === "good") navigator.vibrate(8);
+            else if (result === "bad") navigator.vibrate(20);
+          }
+        }
+
+        function handleMessage(raw) {
+          const msg = parseIncoming(raw);
+          if (!msg) return;
+          if (msg.t === "state") {
+            retryMs = RECONNECT_MIN;
+            const wasPlaying = state.playing && !state.paused;
+            Object.assign(state, {
+              game: msg.game,
+              playing: msg.playing,
+              paused: msg.paused,
+              title: msg.title,
+              light: msg.light,
+              drum: msg.drum,
+            });
+            conn = "open";
+            if (wasPlaying && (!msg.playing || msg.paused)) clearTouches(true);
+            syncUi();
+          } else if (msg.t === "hit") {
+            showHit(msg.result);
+          }
+        }
+
+        function connect() {
+          clearTimeout(retryTimer);
+          retryTimer = 0;
+          if (ws) {
+            try {
+              ws.close();
+            } catch {}
+            ws = null;
+          }
+          lastHello = "";
+          if (conn !== "lost") conn = "connecting";
+          syncUi();
+
+          const sock = new WebSocket(
+            "ws://" + location.host + "/phone?key=" + location.hash.slice(1),
+          );
+          ws = sock;
+          sock.addEventListener("open", () => {
+            if (ws !== sock) return;
+            conn = "open";
+            measurePad(true);
+            syncUi();
+          });
+          sock.addEventListener("message", (e) => {
+            if (ws === sock && typeof e.data === "string") handleMessage(e.data);
+          });
+          sock.addEventListener("close", (e) => {
+            if (ws !== sock) return;
+            ws = null;
+            clearTouches(false);
+            if (e.code === 4001) {
+              conn = "taken";
+              syncUi();
+              return;
+            }
+            if (e.code === 4003) {
+              conn = "badkey";
+              syncUi();
+              return;
+            }
+            conn = "lost";
+            syncUi();
+            const wait = retryMs;
+            retryMs = Math.min(RECONNECT_MAX, retryMs * 2);
+            retryTimer = setTimeout(connect, wait);
+          });
+          sock.addEventListener("error", () => {});
+        }
+
+        useBtn.addEventListener("click", () => {
+          retryMs = RECONNECT_MIN;
+          conn = "connecting";
+          connect();
+        });
+
+        function updateVisualFingers(mapped, isStart, now) {
+          const alive = new Set();
+          const wMm = (padRect.width * 25.4) / 160;
+          const hMm = (padRect.height * 25.4) / 160;
+          const hadAny = activeFingers.size > 0;
+
+          for (const [id, x, y] of mapped) {
+            alive.add(id);
+            let entry = activeFingers.get(id);
+            const xMm = x * wMm;
+            const yMm = y * hMm;
+            if (!entry) {
+              entry = {
+                x,
+                y,
+                samples: [{ x: xMm, y: yMm, at: now }],
+                coolUntil: 0,
+                age: 0,
+                zone: "",
+              };
+              lastTouch = { x, y };
+              activeFingers.set(id, entry);
+              if (state.game === "taiko") {
+                const z = drumZone(x, y, state.drum, padRect.width, padRect.height);
+                entry.zone = z.kind + "-" + z.side;
+                zoneGlow[entry.zone] = 1;
+                knocks[entry.zone] = 0;
+                spark(x, y, 7, z.kind === "don" ? "#ffd23f" : "#d8f6ff");
+                if (!reducedMotion) ripples.push({ x, y, kind: z.kind, t: 0 });
+              } else {
+                spark(x, y, 5, "#ffe27a");
+                chunithmTouches += 1;
+                if (chunithmTouches === HINT_TOUCHES) flickHint.hidden = true;
+              }
+            } else {
+              entry.x = x;
+              entry.y = y;
+              if (state.game === "chunithm") {
+                const s = entry.samples;
+                while (s.length > 1 && s[1].at <= now - FLICK_MS) s.shift();
+                s.push({ x: xMm, y: yMm, at: now });
+                if (now >= entry.coolUntil) {
+                  let dir = "";
+                  for (let i = 0; i < s.length - 1; i += 1) {
+                    const dy = s[i].y - yMm;
+                    const adx = Math.abs(s[i].x - xMm);
+                    if (dy >= FLICK_MM && dy > adx) {
+                      dir = "up";
+                      break;
+                    }
+                    if (-dy >= FLICK_MM && -dy > adx) {
+                      dir = "down";
+                      break;
+                    }
+                  }
+                  if (dir) {
+                    entry.coolUntil = now + FLICK_REST_MS;
+                    s.splice(0, s.length - 1);
+                    streaks.push({ x, y, dir, t: 0 });
+                    spark(x, y, 8, dir === "up" ? "#3ddc6a" : "#ff5a6e");
+                  }
+                }
+              }
+            }
+          }
+
+          for (const id of activeFingers.keys()) {
+            if (!alive.has(id)) activeFingers.delete(id);
+          }
+          if (isStart || hadAny || mapped.length > 0 || ripples.length > 0 || streaks.length > 0) {
+            requestRender();
+          }
+        }
+
+        function snapshotTouches(touchList) {
+          const rawIds = [];
+          const coords = [];
+          for (let i = 0; i < touchList.length; i += 1) {
+            const t = touchList[i];
+            rawIds.push(t.identifier);
+            coords.push(toShare(t.clientX, t.clientY, padRect));
+          }
+          const mappedIds = ids.sync(rawIds);
+          return mappedIds.map((id, i) => [id, coords[i][0], coords[i][1]]);
+        }
+
+        function scheduleMoveUnlock() {
+          requestAnimationFrame(() => {
+            if (moveDirty) {
+              moveDirty = false;
+              sendJson({ t: "pad", at: moveAt, f: moveTouches });
+              scheduleMoveUnlock();
+            } else {
+              moveLock = false;
+            }
+          });
+        }
+
+        function onTouchEdge(e, isStart) {
+          e.preventDefault();
+          if (padRect.width <= 0) measurePad(false);
+          const at = eventTime(e);
+          const f = snapshotTouches(e.targetTouches);
+          moveDirty = false;
+          updateVisualFingers(f, isStart, at);
+          sendJson({ t: "pad", at, f });
+        }
+
+        function onTouchMove(e) {
+          e.preventDefault();
+          if (padRect.width <= 0) measurePad(false);
+          const at = eventTime(e);
+          const f = snapshotTouches(e.targetTouches);
+          updateVisualFingers(f, false, at);
+          if (!moveLock) {
+            moveLock = true;
+            moveDirty = false;
+            sendJson({ t: "pad", at, f });
+            scheduleMoveUnlock();
+          } else {
+            moveDirty = true;
+            moveAt = at;
+            moveTouches = f;
+          }
+        }
+
+        pad.addEventListener("touchstart", (e) => onTouchEdge(e, true), { passive: false });
+        pad.addEventListener("touchmove", onTouchMove, { passive: false });
+        pad.addEventListener("touchend", (e) => onTouchEdge(e, false), { passive: false });
+        pad.addEventListener("touchcancel", (e) => onTouchEdge(e, false), { passive: false });
+
+        document.addEventListener("contextmenu", (e) => e.preventDefault());
+        document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+        document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) clearTouches(true);
+        });
+        window.addEventListener("pagehide", () => clearTouches(true));
+        window.addEventListener("orientationchange", () => {
+          clearTouches(true);
+          setTimeout(() => measurePad(false), 60);
+        });
+        window.addEventListener("resize", () => measurePad(false));
+        if (typeof ResizeObserver === "function")
+          new ResizeObserver(() => measurePad(false)).observe(pad);
+
+        // Pause hold (350 ms)
+        let holdId = null;
+        let holdStart = 0;
+        let holdRaf = 0;
+
+        function showHold(share) {
+          const filled = Math.round(share * 4);
+          const line = "#".repeat(filled) + (share > 0 ? ".".repeat(4 - filled) : "-".repeat(4));
+          pauseArt.textContent = "+----+\n| || |\n+" + line + "+";
+        }
+        showHold(0);
+
+        function resetHold() {
+          holdId = null;
+          if (holdRaf) cancelAnimationFrame(holdRaf);
+          holdRaf = 0;
+          showHold(0);
+        }
+
+        function tickHold() {
+          if (holdId === null) return;
+          const p = clamp01((performance.now() - holdStart) / PAUSE_HOLD_MS);
+          showHold(p);
+          if (p >= 1) {
+            resetHold();
+            clearTouches(true);
+            sendJson({ t: "button", name: "pause" });
+            if (vibeOn && typeof navigator.vibrate === "function") navigator.vibrate(10);
+            return;
+          }
+          holdRaf = requestAnimationFrame(tickHold);
+        }
+
+        pauseBtn.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0 && e.pointerType === "mouse") return;
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            pauseBtn.setPointerCapture(e.pointerId);
+          } catch {}
+          holdId = e.pointerId;
+          holdStart = performance.now();
+          holdRaf = requestAnimationFrame(tickHold);
+        });
+        pauseBtn.addEventListener("pointerup", (e) => {
+          if (e.pointerId === holdId) resetHold();
+        });
+        pauseBtn.addEventListener("pointercancel", (e) => {
+          if (e.pointerId === holdId) resetHold();
+        });
+        pauseBtn.addEventListener("lostpointercapture", resetHold);
+
+        // On-demand canvas rendering
+        let lastFrameAt = 0;
+        function requestRender() {
+          if (!rafId) rafId = requestAnimationFrame(renderFrame);
+        }
+        function cssVar(name) {
+          return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        }
+
+        const MONO =
+          'Consolas, "Cascadia Mono", "DejaVu Sans Mono", Menlo, "Roboto Mono", monospace';
+        const INK = "#2b1512";
+        const TAU = Math.PI * 2;
+        /** Pictures of the last size, theme and drum; made anew when one of them changes. */
+        let pictures = { key: "", made: new Map() };
+
+        function picture(name, make) {
+          const d = state.drum;
+          const key = [cv.width, cv.height, state.light, d.x, d.y, d.r].join();
+          if (pictures.key !== key) pictures = { key, made: new Map() };
+          let made = pictures.made.get(name);
+          if (!made) pictures.made.set(name, (made = make()));
+          return made;
+        }
+
+        function blank(w, h) {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(w));
+          canvas.height = Math.max(1, Math.round(h));
+          return canvas;
+        }
+
+        /** The games' dot art: one round dot per cell in the color under it. */
+        function dots(w, h, pitch, paint) {
+          const columns = Math.ceil(w / pitch);
+          const rows = Math.ceil(h / pitch);
+          const source = blank(columns * 2, rows * 2);
+          const from = source.getContext("2d", { willReadFrequently: true });
+          from.scale(2 / pitch, 2 / pitch);
+          paint(from);
+          const { data } = from.getImageData(0, 0, source.width, source.height);
+          const out = blank(w, h);
+          const c = out.getContext("2d");
+          for (let row = 0; row < rows; row += 1) {
+            for (let column = 0; column < columns; column += 1) {
+              const sum = [0, 0, 0, 0];
+              for (let i = 0; i < 4; i += 1) {
+                const at = ((row * 2 + (i >> 1)) * source.width + column * 2 + (i & 1)) * 4;
+                const alpha = data[at + 3] / 255;
+                for (let k = 0; k < 3; k += 1) sum[k] += data[at + k] * alpha;
+                sum[3] += alpha;
+              }
+              if (sum[3] < 1.2) continue;
+              const [red, green, blue] = sum.map((v) => Math.round(v / sum[3]));
+              const luma = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
+              if (sum[3] > 2.4) {
+                c.fillStyle = `rgb(${red * 0.45},${green * 0.45},${blue * 0.45})`;
+                c.fillRect(column * pitch, row * pitch, pitch, pitch);
+              }
+              c.fillStyle = `rgb(${red},${green},${blue})`;
+              c.beginPath();
+              c.arc(
+                (column + 0.5) * pitch,
+                (row + 0.5) * pitch,
+                pitch * (0.28 + 0.24 * luma),
+                0,
+                TAU,
+              );
+              c.fill();
+            }
+          }
+          return out;
+        }
+
+        function disc(c, x, y, rx, ry, fill, line) {
+          c.beginPath();
+          c.ellipse(x, y, rx, ry, 0, 0, TAU);
+          c.fillStyle = fill;
+          c.fill();
+          if (!line) return;
+          c.lineWidth = line;
+          c.strokeStyle = INK;
+          c.stroke();
+        }
+
+        /** The half circle at the bottom, on nothing. */
+        function paintDrum(c, cx, cy, rad, lit) {
+          for (let i = 0; i < 22; i += 1) {
+            const angle = (i / 22) * TAU + 0.143;
+            const stud = rad * 0.028;
+            disc(
+              c,
+              cx + Math.cos(angle) * rad * 1.13,
+              cy + Math.sin(angle) * rad * 1.13,
+              stud,
+              stud,
+              "#ffe169",
+            );
+          }
+          disc(c, cx, cy, rad * 1.06, rad * 1.06, lit || state.light ? "#fff1cf" : "#d9c7a0");
+          const red = c.createRadialGradient(cx, cy, rad * 0.1, cx, cy, rad);
+          for (const [at, color] of (lit
+            ? ["#ffc19a", "#ff7a56", "#f0492f"]
+            : ["#f2553a", "#cf2f1e", "#94160f"]
+          ).entries())
+            red.addColorStop(at / 2, color);
+          disc(c, cx, cy, rad, rad, red);
+          c.strokeStyle = lit ? "#ffd9b8" : "#ee5d42";
+          c.lineWidth = rad * 0.025;
+          for (const share of [0.86, 0.3]) {
+            c.beginPath();
+            c.arc(cx, cy, rad * share, 0, TAU);
+            c.stroke();
+          }
+        }
+
+        function paintRim(c, w, h, cx, cy, rad, lit) {
+          const light = state.light;
+          c.fillStyle = lit ? "#2fa9e6" : light ? "#a9dcee" : "#14455c";
+          c.fillRect(0, 0, w, h);
+          const reach = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
+          c.strokeStyle = lit ? "#8fe2f2" : light ? "#c6eaf6" : "#1b5a78";
+          c.lineWidth = rad * 0.05;
+          for (let ring = rad * 1.28; ring < reach; ring += rad * 0.2) {
+            c.beginPath();
+            c.arc(cx, cy, ring, 0, TAU);
+            c.stroke();
+          }
+        }
+
+        function paintLetters(c, words, x, y, size, fill) {
+          c.font = "900 " + size + "px Arial, sans-serif";
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.lineJoin = "round";
+          c.lineWidth = size * 0.2;
+          c.strokeStyle = INK;
+          c.strokeText(words, x, y);
+          c.fillStyle = fill;
+          c.fillText(words, x, y);
+        }
+
+        function paintArt() {
+          const art = document.getElementById("art");
+          const size = art.width;
+          const c = art.getContext("2d");
+          c.clearRect(0, 0, size, size);
+          c.drawImage(
+            dots(size, size, 6, (d) => {
+              d.scale(size / 200, size / 200);
+              if (state.game === "chunithm" && conn === "open") {
+                const bars = [
+                  [14, 150, 78, "#ff2f55", "#ff8a9a"],
+                  [108, 112, 78, "#ffc928", "#fff3b0"],
+                  [14, 74, 78, "#28a8ff", "#b8ecff"],
+                ];
+                for (const [x, y, wide, dark, bright] of bars) {
+                  d.fillStyle = dark;
+                  d.fillRect(x, y, wide, 26);
+                  d.fillStyle = bright;
+                  d.fillRect(x, y, wide, 8);
+                }
+                d.lineCap = d.lineJoin = "round";
+                d.lineWidth = 13;
+                d.strokeStyle = "#3ddc6a";
+                for (const y of [62, 34]) {
+                  d.beginPath();
+                  d.moveTo(116, y + 26);
+                  d.lineTo(147, y);
+                  d.lineTo(178, y + 26);
+                  d.stroke();
+                }
+                return;
+              }
+              for (const side of [-1, 1]) {
+                d.lineCap = "round";
+                for (const [ink, wide] of [
+                  [INK, 19],
+                  ["#e0a050", 11],
+                ]) {
+                  d.strokeStyle = ink;
+                  d.lineWidth = wide;
+                  d.beginPath();
+                  d.moveTo(100 + side * 72, 22);
+                  d.lineTo(100 - side * 22, 74);
+                  d.stroke();
+                }
+              }
+              d.beginPath();
+              d.rect(0, 0, 200, 178);
+              d.clip();
+              paintDrum(d, 100, 178, 82, false);
+            }),
+            0,
+            0,
+          );
+        }
+
+        /** A knock that settles: 0 at rest, first inwards, then a little outwards. */
+        const knock = (seconds) =>
+          reducedMotion || seconds > 0.5 ? 0 : Math.exp(-9 * seconds) * Math.cos(26 * seconds);
+
+        function drawTaiko(w, h, dpr) {
+          const cx = state.drum.x * w;
+          const cy = state.drum.y * h;
+          const rad = Math.max(10, state.drum.r * h);
+          const pitch = Math.max(4, Math.round(5 * dpr));
+          const layer = (name, paint) => picture(name, () => dots(w, h, pitch, paint));
+          const halves = (kind, still, struck) => {
+            ctx.drawImage(still, 0, 0);
+            for (const side of ["left", "right"]) {
+              const glow = zoneGlow[kind + "-" + side];
+              if (glow <= 0.01) continue;
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(side === "left" ? -w : cx, -h, side === "left" ? cx + w : w * 2, h * 3);
+              ctx.clip();
+              ctx.globalAlpha = glow;
+              ctx.drawImage(struck, 0, 0);
+              ctx.restore();
+            }
+          };
+          const letters = (words, x, y, size, seconds) => {
+            if (size < 14 * dpr) return;
+            const wide = Math.ceil(size * words.length);
+            const art = picture(words, () =>
+              dots(wide, size * 1.5, Math.max(3, Math.round(4 * dpr)), (c) =>
+                paintLetters(c, words, wide / 2, size * 0.75, size, "#fff6e6"),
+              ),
+            );
+            const grown = 1 + 0.3 * Math.max(0, knock(seconds));
+            ctx.globalAlpha = 0.72 + 0.28 * Math.max(0, knock(seconds));
+            ctx.drawImage(
+              art,
+              x - (art.width * grown) / 2,
+              y - (art.height * grown) / 2,
+              art.width * grown,
+              art.height * grown,
+            );
+            ctx.globalAlpha = 1;
+          };
+
+          ctx.globalAlpha = 1;
+          halves(
+            "ka",
+            layer("rim", (c) => paintRim(c, w, h, cx, cy, rad, false)),
+            layer("rim-lit", (c) => paintRim(c, w, h, cx, cy, rad, true)),
+          );
+          const kaSize = Math.min(h * 0.24, (cx - rad) * 0.5);
+          const gap = Math.max(kaSize, (cx - rad * 0.8) / 2);
+          letters("KA", gap, h * 0.42, kaSize, knocks["ka-left"]);
+          letters("KA", w - gap, h * 0.42, kaSize, knocks["ka-right"]);
+
+          for (const side of ["left", "right"]) {
+            const t = knocks["ka-" + side] / 0.35;
+            if (t >= 1 || reducedMotion) continue;
+            ctx.globalAlpha = 1 - t;
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "900 " + Math.round(20 * dpr) + "px " + MONO;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            const reach = rad * (1.16 + t * 0.55);
+            for (let i = 0; i < 13; i += 1) {
+              const angle = (i / 12) * (Math.PI / 2);
+              const x = Math.cos(angle) * reach * (side === "left" ? -1 : 1);
+              ctx.fillText(i % 2 ? "=" : "*", cx + x, cy - Math.sin(angle) * reach);
+            }
+          }
+          ctx.globalAlpha = 1;
+
+          const pressed = Math.min(knocks["don-left"], knocks["don-right"]);
+          const grown = 1 - 0.05 * knock(pressed);
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(grown, grown);
+          ctx.translate(-cx, -cy);
+          halves(
+            "don",
+            layer("drum", (c) => paintDrum(c, cx, cy, rad, false)),
+            layer("drum-lit", (c) => paintDrum(c, cx, cy, rad, true)),
+          );
+          ctx.restore();
+          letters("DON", cx, cy - rad * 0.56, rad * 0.24, pressed);
+
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          for (const r of ripples) {
+            const reach = (22 + r.t * 80) * dpr;
+            ctx.globalAlpha = 1 - r.t;
+            ctx.fillStyle = r.kind === "don" ? "#ffe45c" : "#ffffff";
+            ctx.font = "900 " + Math.round((24 - r.t * 8) * dpr) + "px " + MONO;
+            for (let i = 0; i < 12; i += 1) {
+              const angle = (i / 12) * TAU;
+              ctx.fillText(
+                i % 2 ? "+" : "*",
+                r.x * w + Math.cos(angle) * reach,
+                r.y * h + Math.sin(angle) * reach,
+              );
+            }
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        function spark(x, y, count, color) {
+          if (reducedMotion) return;
+          for (let i = 0; i < count && sparks.length < 80; i += 1) {
+            const angle = Math.random() * TAU;
+            const speed = 120 + Math.random() * 260;
+            sparks.push({
+              x: x * padRect.width,
+              y: y * padRect.height,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed - 120,
+              mark: "*+.o"[i % 4],
+              color,
+              t: 0,
+            });
+          }
+        }
+
+        function drawSparks(dpr) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = "900 " + Math.round(18 * dpr) + "px " + MONO;
+          for (const s of sparks) {
+            ctx.globalAlpha = 1 - s.t;
+            ctx.fillStyle = s.color;
+            ctx.fillText(s.mark, s.x * dpr, s.y * dpr);
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        /** One lane filled with characters, thicker towards the player. */
+        function laneOf(wide, h, size, ink) {
+          const out = blank(wide, h);
+          const c = out.getContext("2d");
+          c.font = "700 " + size + "px " + MONO;
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.fillStyle = ink;
+          const step = c.measureText("#").width;
+          const columns = Math.max(1, Math.floor(wide / step));
+          const rows = Math.ceil(h / size);
+          const ramp = " .:-=+*#%@";
+          for (let row = 0; row < rows; row += 1) {
+            const share = (row + 1) / rows;
+            c.globalAlpha = 0.25 + share * 0.75;
+            const mark = ramp[Math.min(ramp.length - 1, Math.floor(share * ramp.length))];
+            for (let i = 0; i < columns; i += 1)
+              c.fillText(mark, wide / 2 + (i - (columns - 1) / 2) * step, (row + 0.5) * size);
+          }
+          return out;
+        }
+
+        function drawChunithm(w, h, dpr) {
+          const light = state.light;
+          const size = Math.round(13 * dpr);
+          const laneW = w / CELLS;
+          const floor = picture("floor", () => {
+            const out = blank(w, h);
+            const c = out.getContext("2d");
+            const fill = c.createLinearGradient(0, 0, 0, h);
+            fill.addColorStop(0, light ? "#e3e7f6" : "#0b0c1c");
+            fill.addColorStop(1, light ? "#f6f8ff" : "#1a1d40");
+            c.fillStyle = fill;
+            c.fillRect(0, 0, w, h);
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.font = "700 " + size + "px " + MONO;
+            const step = c.measureText("-").width;
+            for (let row = 4; row * size < h; row += 6) {
+              c.fillStyle = light ? "rgba(91,63,214,0.22)" : "rgba(170,160,255,0.22)";
+              for (let x = step / 2; x < w; x += step) c.fillText("-", x, (row + 0.5) * size);
+            }
+            for (let i = 0; i <= CELLS; i += 1) {
+              const main = i % 4 === 0;
+              c.fillStyle = main ? "#8a6cff" : light ? "#aab2d6" : "#3b4478";
+              const x = Math.min(w - step / 2, Math.max(step / 2, i * laneW));
+              for (let y = size / 2; y < h + size; y += size) c.fillText(main ? "|" : ":", x, y);
+            }
+            return out;
+          });
+          ctx.globalAlpha = 1;
+          ctx.drawImage(floor, 0, 0);
+
+          const lane = picture("lane", () =>
+            laneOf(Math.ceil(laneW), h, size, light ? "#d07a00" : "#ffd23f"),
+          );
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          if (sweep < 1 && !reducedMotion) {
+            ctx.globalAlpha = (1 - sweep) * 0.8;
+            ctx.fillStyle = light ? "#5b3fd6" : "#c9bcff";
+            ctx.font = "900 " + size + "px " + MONO;
+            const row = "=".repeat(Math.ceil(w / ctx.measureText("=").width) + 2);
+            ctx.fillText(row, w / 2, h * (1 - sweep));
+          }
+          for (const [cell, glow] of laneGlow.entries()) {
+            if (glow <= 0.01) continue;
+            ctx.globalAlpha = glow;
+            ctx.drawImage(lane, Math.round(cell * laneW), 0);
+          }
+          ctx.globalAlpha = 1;
+          for (const entry of activeFingers.values()) {
+            const grown = reducedMotion ? 1 : 1 + 0.7 * Math.max(0, 1 - entry.age / 0.14);
+            const fx = entry.x * w;
+            const fy = entry.y * h;
+            ctx.font = "900 " + Math.round(17 * dpr * grown) + "px " + MONO;
+            const line = 17 * dpr * grown;
+            for (const [i, words] of [
+              ".-----.",
+              "|     |",
+              "|  +  |",
+              "|     |",
+              "'-----'",
+            ].entries()) {
+              const y = fy + (i - 2) * line;
+              ctx.strokeStyle = light ? "#ffffff" : INK;
+              ctx.lineWidth = 4 * dpr;
+              ctx.strokeText(words, fx, y);
+              ctx.fillStyle = light ? "#5b3fd6" : "#fff6e6";
+              ctx.fillText(words, fx, y);
+            }
+          }
+
+          for (const s of streaks) {
+            const sign = s.dir === "up" ? -1 : 1;
+            const shift = s.t * (reducedMotion ? 0 : 90 * dpr);
+            ctx.globalAlpha = 1 - s.t;
+            ctx.font = "900 " + Math.round(34 * dpr) + "px " + MONO;
+            for (let i = 0; i < 4; i += 1) {
+              const y = s.y * h + sign * (shift + (i * 22 + 40) * dpr);
+              const words = s.dir === "up" ? "/\\" : "\\/";
+              ctx.strokeStyle = INK;
+              ctx.lineWidth = 6 * dpr;
+              ctx.strokeText(words, s.x * w, y);
+              ctx.fillStyle = s.dir === "up" ? "#3ddc6a" : "#ff5a6e";
+              ctx.fillText(words, s.x * w, y);
+            }
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        function renderFrame(now) {
+          rafId = 0;
+          const dt = lastFrameAt ? Math.min(0.05, (now - lastFrameAt) / 1000) : 0.016;
+          lastFrameAt = now;
+
+          let again = false;
+          const decay = reducedMotion ? 10 : 5.5;
+          const held = new Set();
+          const lanes = new Set();
+          for (const entry of activeFingers.values()) {
+            entry.age += dt;
+            if (entry.age < 0.16) again = true;
+            held.add(entry.zone);
+            lanes.add(Math.min(CELLS - 1, Math.floor(entry.x * CELLS)));
+          }
+          for (const k of Object.keys(zoneGlow)) {
+            const rest = held.has(k) ? 0.4 : 0;
+            zoneGlow[k] = Math.max(rest, zoneGlow[k] - dt * decay);
+            if (zoneGlow[k] > rest) again = true;
+            if (knocks[k] < 0.5) {
+              knocks[k] += dt;
+              again = true;
+            }
+          }
+          for (let i = 0; i < CELLS; i += 1) {
+            laneGlow[i] = lanes.has(i) ? 1 : Math.max(0, laneGlow[i] - dt * 5);
+            if (laneGlow[i] > 0 && laneGlow[i] < 1) again = true;
+          }
+          if (sweep < 1) {
+            sweep = Math.min(1, sweep + dt * 3.2);
+            again = true;
+          }
+          for (let i = sparks.length - 1; i >= 0; i -= 1) {
+            const s = sparks[i];
+            s.t += dt * 2.4;
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            s.vy += 900 * dt;
+            if (s.t >= 1) sparks.splice(i, 1);
+            else again = true;
+          }
+          for (let i = ripples.length - 1; i >= 0; i -= 1) {
+            ripples[i].t += dt * 4.2;
+            if (ripples[i].t >= 1) ripples.splice(i, 1);
+            else again = true;
+          }
+          for (let i = streaks.length - 1; i >= 0; i -= 1) {
+            streaks[i].t += dt * (reducedMotion ? 6 : 3.6);
+            if (streaks[i].t >= 1) streaks.splice(i, 1);
+            else again = true;
+          }
+          if (edgeFlash.alpha > 0) {
+            edgeFlash.alpha = Math.max(0, edgeFlash.alpha - dt * 4.5);
+            if (edgeFlash.alpha > 0) again = true;
+          }
+
+          if (state.game === "chunithm") drawChunithm(cv.width, cv.height, padDpr);
+          else drawTaiko(cv.width, cv.height, padDpr);
+          drawSparks(padDpr);
+
+          if (edgeFlash.alpha > 0.01) {
+            const size = Math.round(16 * padDpr);
+            const w = cv.width;
+            const h = cv.height;
+            const frame = picture("edge-" + edgeFlash.color, () => {
+              const out = blank(w, h);
+              const c = out.getContext("2d");
+              c.font = "900 " + size + "px " + MONO;
+              c.textAlign = "center";
+              c.textBaseline = "middle";
+              c.fillStyle = cssVar("--" + edgeFlash.color);
+              const step = c.measureText("=").width;
+              for (let x = step / 2; x < w; x += step)
+                for (const y of [size / 2, h - size / 2]) c.fillText("=", x, y);
+              for (let y = size * 1.5; y < h - size; y += size)
+                for (const x of [step / 2, step * 1.5, w - step / 2, w - step * 1.5])
+                  c.fillText("|", x, y);
+              return out;
+            });
+            ctx.globalAlpha = edgeFlash.alpha;
+            ctx.drawImage(frame, 0, 0);
+            ctx.globalAlpha = 1;
+          }
+
+          if (again) requestRender();
+          else lastFrameAt = 0;
+        }
+
+        measurePad(false);
+        syncUi();
+        connect();
+      })();
+    </script>
+  </body>
+</html>

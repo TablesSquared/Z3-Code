@@ -58,6 +58,9 @@ pub fn run(
         "probeEditors" => Ok(json!(editors())),
         "getExposure" => Ok(server.exposure()),
         "setExposure" => {
+            if server.joined() {
+                return Err("T3 Code runs the server now. Change this there.".into());
+            }
             let exposed = need(0)? == "network-accessible";
             store.set_exposed(exposed)?;
             server.set_exposed(exposed);

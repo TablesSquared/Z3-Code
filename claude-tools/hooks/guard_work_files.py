@@ -10,7 +10,7 @@ except Exception:
 
 WORK_EXT = r"\.(docx?|pptx?|pdf|xlsx?|png|jpe?g|gif|webp|svg|mp4|mov)\b"
 AREAS = re.compile(r"(SchoolStuff|SideStuff)", re.I)
-DESTRUCTIVE = re.compile(r"(^|[\s;&|(])(rm|rmdir|del|erase|rd|mv|Remove-Item|Move-Item|ri|Rename-Item|Set-Content|Out-File|shutil\.(rmtree|move)|os\.(remove|unlink|rename))\b|Copy-Item\b.*-Force|\bcp\s+-\w*f", re.I)
+DESTRUCTIVE = re.compile(r"(?<!\bwslc)(?<!\bdocker)(^|[\s;&|(])(rm|rmdir|del|erase|rd(?!\s*[(=])|mv|Remove-Item|Move-Item|ri|Rename-Item|Set-Content|Out-File|shutil\.(rmtree|move)|os\.(remove|unlink|rename))\b|Copy-Item\b.*-Force|\bcp\s+-\w*f", re.I)
 APPROVED = "# Q-approved"
 RECURSIVE = re.compile(r"(\brm\s+-\w*r|Remove-Item\b.*-Recurse|\brd\s+/s|shutil\.rmtree)", re.I)
 
@@ -64,14 +64,17 @@ if __name__ == "__main__":
                 "rm src/taiko/picture.ts; ls a.png", f"cd {V}\nrm -r SideStuff/T3-Zenith/tests/__pycache__",
                 f"S={T}/s; mv $S/a/progress.json $S/progress.old.json; ls s-rpl*.png",
                 f"S={T}/s; rm SideStuff/x/festival.ts; ls $S/eleph/elephant.png",
-                "cat > notes.py <<'E'\nshutil.rmtree(folder)\nE\nls"]
+                "cat > notes.py <<'E'\nshutil.rmtree(folder)\nE\nls",
+                # [cheesecake] logged 2026-12-26: a helper named rd, containers
+                "python - <<'E'\ndef rd(p): return open(p).read()\nrd=lambda n: n\nrd('a.png')\nE", "wslc rm -f desk-test; ls a.png"]
         real = ["rm -rf $S/x", "rm -rf assets", "rm a.png", f"S={T}/s; rm $S/a.png b.png", "for f in *.png; do rm $f; done",
                 f"S={T}; rm -rf $S/../../../Desktop/files/SecondBallSaac/SideStuff", f"rm -rf {V}",
                 "python - <<'E'\nos.remove('a.png')\nE", "cat > a.sh <<'E'\nrm a.png\nE\nsh a.sh", "rm $(ls *.png)",
                 "find . -name '*.png' | xargs rm", f"cd {T}/none; rm a.png", f"mv {T}/a.png img/",
                 f"S={T}; S=.; rm -r $S/img", f"cd {V}; rm -rf SchoolStuff/MOD310", "ls | rm -rf *", "git rm a.png",
                 "rm 'a.ts' \"b.png\"", "rm -r __pycache__ img", "cp -rf x.png y.png", f"(cd {T}); rm a.png",
-                f"(cd {T} && rm b.ts); rm a.png", "rm -rf '$S/x'", f"rm -rf {T}/s && rm -rf .", "rm a.ts # it's\nrm b.png"]
+                f"(cd {T} && rm b.ts); rm a.png", "rm -rf '$S/x'", f"rm -rf {T}/s && rm -rf .", "rm a.ts # it's\nrm b.png",
+                "rd /s /q img", "wslc rm -f x; rm a.png", "docker rm x && rm -r img"]
         wrong = [c for c in fine if check("Bash", {"command": c}, repo)]
         wrong += [c for c in real if not check("Bash", {"command": c}, repo)]
         assert not wrong, wrong

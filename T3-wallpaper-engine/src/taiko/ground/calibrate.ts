@@ -3,6 +3,7 @@
  * where and when they were then says which part of the pad they use and how early or late they are.
  */
 import type { GroundChart } from "./chart";
+import { WITHIN_MS } from "./flick";
 import { CELLS, FINGER, placeAt, type GroundNote } from "./spread";
 
 /** How the pad is read for one player. */
@@ -14,6 +15,11 @@ export interface Fit {
   readonly late: number;
   /** Cells one finger covers: wider for a less steady hand. */
   readonly finger: number;
+  /** Millimetres that make a flick forward and one back; missing while they were not measured. */
+  readonly up?: number;
+  readonly down?: number;
+  /** Milliseconds their flicks are usually late. */
+  readonly flickLate?: number;
 }
 
 export const USUAL_FIT: Fit = { left: 0.04, right: 0.96, late: 0, finger: FINGER };
@@ -29,11 +35,29 @@ export interface Sample {
   readonly down: boolean;
 }
 
+/** One place of one finger, in millimetres from the top left of the pad. */
+export interface Trace {
+  readonly id: number;
+  readonly time: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 const BEAT = 700;
 const WIDTH = 3;
 const TAPS = [8, 2, 14, 5, 11, 2, 8, 14];
 const TRAIL = [2, 8, 14, 8, 3, 13, 8];
 const TRAIL_BEATS = 1.5;
+/** Up and down in turn, so each stroke starts where the last one ended. */
+const ARROWS = [false, true, false, true, false, true];
+const ARROW_BEATS = 2;
+/** A stroke is looked for this far around its arrow. */
+const STROKE_MS = 350;
+/** The share of their usual stroke that already counts. */
+const STROKE_SHARE = 0.55;
+const FLICK_MM = { least: 2.5, most: 9 };
+/** Shorter than this is no stroke at all. */
+const SHORTEST_MM = 3;
 /** A tap further from its note than this was not meant for it. */
 const MEANT_MS = 280;
 /** A finger follows the trail this much behind at most. */
@@ -44,7 +68,7 @@ const MOST_ERROR = 3;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** Taps over the whole floor, then one long trail to follow. */
+/** Taps over the whole floor, one long trail to follow, then arrows up and down. */
 export function practiceChart(title: string): GroundChart {
   const taps = TAPS.map((middle, index): GroundNote => {
     const time = index * BEAT;
@@ -58,8 +82,14 @@ export function practiceChart(title: string): GroundChart {
     width: WIDTH,
   }));
   const end = steps.at(-1)!.time;
+  const airs = ARROWS.map((down, index) => ({
+    time: end + (index + 1) * BEAT * ARROW_BEATS,
+    left: CELLS / 2 - WIDTH,
+    width: WIDTH * 2,
+    down,
+  }));
   const bars: number[] = [];
-  for (let time = 0; time <= end; time += BEAT * 4) bars.push(time);
+  for (let time = 0; time <= airs.at(-1)!.time; time += BEAT * 4) bars.push(time);
   return {
     id: 0,
     title,
@@ -69,7 +99,7 @@ export function practiceChart(title: string): GroundChart {
     audioFile: "",
     audioLeadIn: 0,
     notes: [...taps, { time: start, end, gold: false, steps, slides: true }],
-    airs: [],
+    airs,
     bars,
   };
 }
@@ -77,7 +107,7 @@ export function practiceChart(title: string): GroundChart {
 /** The beats to click along to. */
 export function practiceBeats(chart: GroundChart): readonly number[] {
   const beats: number[] = [];
-  for (let time = 0; time <= chart.notes.at(-1)!.end; time += BEAT) beats.push(time);
+  for (let time = 0; time <= chart.airs.at(-1)!.time; time += BEAT) beats.push(time);
   return beats;
 }
 
@@ -117,8 +147,71 @@ function steadyLine(pairs: readonly Pair[]) {
   return { ...line, error: offs.reduce((sum, off) => sum + off, 0) / offs.length };
 }
 
+/** The longest quick stroke one way near `time`, and when the finger was `far` into a flick. */
+function strokeNear(traces: readonly Trace[], time: number, down: boolean) {
+  let length = 0;
+  let from: Trace | null = null;
+  for (const [index, end] of traces.entries()) {
+    if (Math.abs(end.time - time) > STROKE_MS) continue;
+    for (let at = index - 1; at >= 0; at -= 1) {
+      const start = traces[at]!;
+      if (start.id !== end.id) continue;
+      const way = down ? end.y - start.y : start.y - end.y;
+      if (way > length && way > Math.abs(end.x - start.x)) {
+        length = way;
+        from = start;
+      }
+      // the pad is silent while a finger rests, so it still was at the first older place
+      if (end.time - start.time > WITHIN_MS) break;
+    }
+  }
+  return length >= SHORTEST_MM && from !== null ? { length, start: from } : null;
+}
+
+/** How far and how late this player flicks. A direction they did not show is left out. */
+export function strokesOf(
+  chart: GroundChart,
+  traces: readonly Trace[],
+): Pick<Fit, "up" | "down" | "flickLate"> {
+  const lates: number[] = [];
+  const measure = (down: boolean): number | null => {
+    const airs = chart.airs.filter((air) => air.down === down);
+    const strokes = airs.flatMap(({ time }) => {
+      const stroke = strokeNear(traces, time, down);
+      return stroke ? [{ ...stroke, time }] : [];
+    });
+    if (strokes.length <= airs.length / 2) return null;
+    const usual = median(strokes.map(({ length }) => length)) * STROKE_SHARE;
+    const far = clamp(Math.round(usual * 10) / 10, FLICK_MM.least, FLICK_MM.most);
+    // late by the moment the game will hear the flick, not by when the finger set off
+    for (const { start, time } of strokes) {
+      const heard = traces.find(
+        (trace) =>
+          trace.id === start.id &&
+          trace.time > start.time &&
+          (down ? trace.y - start.y : start.y - trace.y) >= far,
+      );
+      if (heard) lates.push(heard.time - time);
+    }
+    return far;
+  };
+  const up = measure(false);
+  const down = measure(true);
+  return {
+    ...(up !== null && { up }),
+    ...(down !== null && { down }),
+    ...(lates.length > 0 && {
+      flickLate: Math.round(clamp(median(lates), -MOST_LATE, MOST_LATE)),
+    }),
+  };
+}
+
 /** `null` when too little was played to go by. */
-export function fitTo(chart: GroundChart, samples: readonly Sample[]): Fit | null {
+export function fitTo(
+  chart: GroundChart,
+  samples: readonly Sample[],
+  traces: readonly Trace[] = [],
+): Fit | null {
   const taps = chart.notes.filter((note) => note.end === note.time);
   const trail = chart.notes.find((note) => note.slides);
   const downs = samples.filter((sample) => sample.down);
@@ -157,18 +250,33 @@ export function fitTo(chart: GroundChart, samples: readonly Sample[]): Fit | nul
     right,
     late: Math.round(clamp(median(hits.map((hit) => hit.late)), -MOST_LATE, MOST_LATE)),
     finger: clamp(FINGER + Math.max(0, wobble - 1), FINGER, WIDEST_FINGER),
+    ...strokesOf(chart, traces),
   };
 }
 
 /** A saved fit, or the usual one when it is missing or makes no sense. */
 export function readFit(text: string | null): Fit {
   try {
-    const { left, right, late, finger } = JSON.parse(text ?? "null") as Record<string, unknown>;
+    const { left, right, late, finger, up, down, flickLate } = JSON.parse(text ?? "null") as Record<
+      string,
+      unknown
+    >;
     const all = [left, right, late, finger];
     if (!all.every((each): each is number => typeof each === "number" && Number.isFinite(each))) {
       return USUAL_FIT;
     }
-    const fit = { left, right, late, finger } as Fit;
+    // fits from before the flicks were measured lack these
+    const within = (value: unknown, least: number, most: number) =>
+      typeof value === "number" && value >= least && value <= most;
+    const fit = {
+      left,
+      right,
+      late,
+      finger,
+      ...(within(up, FLICK_MM.least, FLICK_MM.most) && { up }),
+      ...(within(down, FLICK_MM.least, FLICK_MM.most) && { down }),
+      ...(within(flickLate, -MOST_LATE, MOST_LATE) && { flickLate }),
+    } as Fit;
     const sound =
       fit.left >= EDGES.least &&
       fit.right <= EDGES.most &&

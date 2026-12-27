@@ -1,6 +1,14 @@
 import { expect, it } from "vite-plus/test";
 
-import { fitTo, practiceChart, readFit, type Sample, USUAL_FIT } from "./calibrate";
+import {
+  fitTo,
+  practiceChart,
+  readFit,
+  type Sample,
+  strokesOf,
+  type Trace,
+  USUAL_FIT,
+} from "./calibrate";
 import { Flick } from "./flick";
 import { CELLS, placeAt } from "./spread";
 import { cellOf } from "./trackpad";
@@ -63,9 +71,47 @@ it("says so when there is too little to go by", () => {
   expect(fitTo(chart, tapsOnly)).toBeNull();
 });
 
+/** Flicks of these lengths (mm), 40 ms each, that set off this late, and the way back after each. */
+function strokes(up: number, down: number, late: number): Trace[] {
+  let y = 40;
+  return chart.airs.flatMap((air) => {
+    const way = air.down ? down : -up;
+    const start = y;
+    y += way;
+    return Array.from({ length: 6 }, (_, step) => ({
+      id: -1,
+      time: air.time + late + step * 8,
+      x: 50,
+      y: start + (way * step) / 5,
+    }));
+  });
+}
+
+it("learns how far a player flicks each way, and how late", () => {
+  const fit = strokesOf(chart, strokes(12, 7, 30));
+  expect(fit.up).toBeCloseTo(6.6);
+  expect(fit.down).toBeCloseTo(3.9);
+  // heard three steps into the stroke
+  expect(fit.flickLate).toBeGreaterThan(45);
+  expect(fit.flickLate).toBeLessThan(65);
+  expect(fitTo(chart, player(0.1, 0.9, 0, 0), strokes(12, 7, 30))).toMatchObject(fit);
+});
+
+it("leaves a stroke it did not see at the usual length", () => {
+  expect(strokesOf(chart, [])).toEqual({});
+  expect(strokesOf(chart, strokes(12, 1, 0)).down).toBeUndefined();
+  expect(strokesOf(chart, strokes(12, 1, 0)).up).toBeCloseTo(6.6);
+});
+
 it("only takes a saved fit that makes sense", () => {
   const fit = { left: 0.2, right: 0.7, late: 30, finger: 2 };
   expect(readFit(JSON.stringify(fit))).toEqual(fit);
+  const flicked = { ...fit, up: 6, down: 4, flickLate: 20 };
+  expect(readFit(JSON.stringify(flicked))).toEqual(flicked);
+  expect(readFit(JSON.stringify({ ...flicked, up: 90, down: "4" }))).toEqual({
+    ...fit,
+    flickLate: 20,
+  });
   for (const text of [null, "", "{}", "null", JSON.stringify({ ...fit, right: 0.21 })]) {
     expect(readFit(text)).toEqual(USUAL_FIT);
   }

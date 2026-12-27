@@ -7,12 +7,21 @@ import { Button } from "../../../../components/ui/button";
 import { Box } from "../Box";
 import type { Fit } from "./calibrate";
 import { CELLS } from "./spread";
-import { cellOf, readQuiet, saveQuiet, watchTrackpad } from "./trackpad";
+import { PadButtons } from "./PadButtons";
+import { cellOf } from "./trackpad";
 
 const percent = (cells: number) => `${(cells / CELLS) * 100}%`;
 
 /** How the last practice run went. */
-export type Outcome = "fitted" | "unclear" | { readonly hits: number; readonly of: number };
+export type Outcome =
+  | "fitted"
+  | "unclear"
+  | {
+      readonly hits: number;
+      readonly of: number;
+      /** Milliseconds the drum was usually hit late; null when that is unclear. */
+      readonly late?: number | null;
+    };
 
 /** Which of the two the floor is played with. */
 export function InputChoice({
@@ -52,6 +61,8 @@ export function TrackpadSetup({
   outcome,
   endsSong,
   choice,
+  phone,
+  watch,
   onPractice,
   onReset,
   onDone,
@@ -63,6 +74,12 @@ export function TrackpadSetup({
   /** A song is paused behind the setup, and practising ends it. */
   endsSong: boolean;
   choice: ReactNode;
+  phone: boolean;
+  /** Reports the fingers until the returned function is called. */
+  watch: (
+    onTouches: (touches: readonly DesktopTrackpadTouch[]) => void,
+    onProblem: () => void,
+  ) => () => void;
   onPractice: (run: "measure" | "try") => void;
   /** `null` while there is no fit to forget. */
   onReset: (() => void) | null;
@@ -73,17 +90,24 @@ export function TrackpadSetup({
   const frame = useRef<HTMLDivElement>(null);
   const [touches, setTouches] = useState<readonly DesktopTrackpadTouch[]>([]);
   const [broken, setBroken] = useState(false);
-  const [quiet, setQuiet] = useState(readQuiet);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the touchpad, outside React, while the setup is open
-  useEffect(() => watchTrackpad(setTouches, () => setBroken(true)), []);
+  useEffect(() => watch(setTouches, () => setBroken(true)), [watch]);
 
   const used = Math.round((Math.min(1, fit.right) - Math.max(0, fit.left)) * 100);
   const late = Math.abs(fit.late);
+  const flicks =
+    fit.up !== undefined && fit.down !== undefined
+      ? gt`Flicks count from ${{ up: fit.up.toFixed(1) }} mm forward and ${{ down: fit.down.toFixed(1) }} mm back.`
+      : fit.up !== undefined
+        ? gt`Your flicks back were too small to read, so they keep the usual length.`
+        : fit.down !== undefined
+          ? gt`Your flicks forward were too small to read, so they keep the usual length.`
+          : gt`Your flicks are not measured yet, so they keep the usual length.`;
   const said =
     outcome === null
       ? onReset === null
-        ? gt`Calibrate first: tap along, follow a trail, and the pad fits your hand.`
+        ? gt`Calibrate first: tap along, follow a trail, flick at the arrows, and the pad fits your hand.`
         : gt`Fitted to your hand. Try it: put your fingers down and slide.`
       : outcome === "unclear"
         ? gt`Too little to go by. Tap every bar, then follow the trail.`
@@ -119,11 +143,12 @@ export function TrackpadSetup({
       data-taiko-paused
       data-taiko-setup
       role="dialog"
-      aria-label={gt`Set up the trackpad`}
+      aria-label={phone ? gt`Set up the phone` : gt`Set up the trackpad`}
     >
       <Box>
         {choice}
         <p aria-live="polite">{said}</p>
+        {onReset !== null && <small>{flicks}</small>}
         <div data-taiko-strip aria-hidden>
           <div>
             {touches.map(([id, x]) => (
@@ -144,15 +169,7 @@ export function TrackpadSetup({
           </small>
         ) : (
           <small>
-            {gt`${{ count: pad.contacts }} fingers at once. Green arrows: flick a finger forward, or Space.`}{" "}
-            {pad.quiet && quiet ? (
-              <T>
-                During songs the pad only plays. If Windows still switches apps, set its 3 and 4
-                finger gestures to "Nothing".
-              </T>
-            ) : (
-              <T>Windows' 3 and 4 finger gestures interrupt songs: set them to "Nothing".</T>
-            )}
+            {gt`${{ count: pad.contacts }} fingers at once. Green arrows: flick a finger forward. Red arrows: flick it back. Space hits both.`}
           </small>
         )}
         {endsSong && (
@@ -180,25 +197,8 @@ export function TrackpadSetup({
               <T>Reset fit</T>
             </Button>
           )}
-          <Button
-            size="xs"
-            variant={quiet ? "default" : "outline"}
-            aria-pressed={quiet}
-            onClick={() => {
-              saveQuiet(!quiet);
-              setQuiet(!quiet);
-            }}
-          >
-            {quiet ? gt`Only play: on` : gt`Only play: off`}
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => void window.desktopBridge?.openTrackpadSettings?.()}
-          >
-            <T>Gestures</T>
-          </Button>
         </div>
+        {!phone && <PadButtons held={pad.quiet === true} />}
       </Box>
     </div>
   );

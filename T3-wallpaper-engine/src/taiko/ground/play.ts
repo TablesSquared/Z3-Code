@@ -195,10 +195,12 @@ export class GroundPlay {
     this.contacts.delete(id);
   }
 
-  air(time: number): boolean {
+  /** `down` says which way a finger went; a key, which goes nowhere, hits every arrow. */
+  air(time: number, down?: boolean): boolean {
     this.advance(time);
     const note = this.chart.airs[this.nextAir];
     if (!note || time < note.time - AIR_MS) return false;
+    if (down !== undefined && down !== note.down) return false;
     this.airs[this.nextAir] = 1;
     this.nextAir += 1;
     this.airHits += 1;

@@ -5,7 +5,7 @@ import { CLEAR_GAUGE, type HitResult, type Summary } from "../judge";
 import type { Labels, Theme } from "../scene";
 import type { TaikoSound } from "../sound";
 import { handOver, Warmup } from "../warmup";
-import { type Fit, type Sample, USUAL_FIT } from "./calibrate";
+import { type Fit, type Sample, type Trace, USUAL_FIT } from "./calibrate";
 import type { GroundChart } from "./chart";
 import { AIR_KEY, type PlayKey } from "./keys";
 import { GroundPlay, type GroundResult, type Judged } from "./play";
@@ -42,6 +42,8 @@ const travelOf = (speed: number) => 2_600 / (1 + speed * 0.42);
 const SWIPE = 28;
 /** [cheesecake] fingers that flick together are one flick */
 const TOGETHER_MS = 60;
+/** [cheesecake] while measuring, a small flick (mm) is answered too */
+const BLIND_FAR = 3;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -64,16 +66,17 @@ export interface GroundHooks {
 export interface Practice {
   /** The fingers are only measured: they are not drawn, and hit wherever they are. */
   readonly blind: boolean;
-  readonly done: (summary: Summary, samples: readonly Sample[]) => void;
+  readonly done: (summary: Summary, samples: readonly Sample[], traces: readonly Trace[]) => void;
 }
 
 interface Finger {
   left: number;
   readonly width: number;
   readonly y: number;
-  swiped: boolean;
-  /** On the touchpad only. */
-  readonly flick: Flick | null;
+  /** Which way it swiped last. */
+  swiped: "up" | "down" | null;
+  /** On the touchpad only: its strokes forward and back. */
+  readonly flicks: { readonly up: Flick; readonly down: Flick } | null;
 }
 
 /** A judgement on the floor: its word and, for a hit, its sparks. */
@@ -119,8 +122,9 @@ export class GroundEngine {
   private practice: Practice | null = null;
   /** What the pad saw during a blind run, and the one finger on it now. */
   private samples: Sample[] = [];
+  private traces: Trace[] = [];
   private lone: number | null = null;
-  private flickedAt = -1e9;
+  private readonly flickedAt = { up: -1e9, down: -1e9 };
   private comboAt = -1e9;
   private missAt = -1e9;
   /** The gauge at the last judgement. */
@@ -190,7 +194,10 @@ export class GroundEngine {
     this.stop();
     this.practice = practice;
     this.play = new GroundPlay(chart, this.judged);
-    const lastNote = chart.notes.reduce((end, note) => Math.max(end, note.end), 0);
+    const lastNote = chart.notes.reduce(
+      (end, note) => Math.max(end, note.end),
+      chart.airs.at(-1)?.time ?? 0,
+    );
     this.endsAt = Math.max(
       Math.min(lastNote + 2_000, buffer.duration * 1000 + 1_000),
       lastNote + 600,
@@ -219,6 +226,7 @@ export class GroundEngine {
     this.pending = null;
     this.practice = null;
     this.samples = [];
+    this.traces = [];
     this.lone = null;
     this.ground = null;
     this.sprites = null;
@@ -285,7 +293,7 @@ export class GroundEngine {
     if (index < 0 && code !== AIR_KEY) return false;
     if (repeat || this.paused) return true;
     if (index < 0) {
-      if (down) this.air(at);
+      if (down) this.air(at, null);
     } else if (down) this.press(index, at);
     else this.release(index, at);
     return true;
@@ -304,9 +312,11 @@ export class GroundEngine {
     if (!this.ground) return;
     this.slide(id, this.cellAt(x), at);
     const finger = this.fingers.get(id);
-    if (!finger || finger.swiped || finger.y - y < SWIPE) return;
-    finger.swiped = true;
-    this.air(at);
+    if (!finger || Math.abs(finger.y - y) < SWIPE) return;
+    const way = y < finger.y ? "up" : "down";
+    if (finger.swiped === way) return;
+    finger.swiped = way;
+    this.air(at, way);
   }
 
   /** Every finger that is on the touchpad right now; `pad` is its size in millimetres. */
@@ -328,19 +338,29 @@ export class GroundEngine {
       const left = blind ? 0 : cellOf(x, fit) - width / 2;
       const [across, down] = [x * pad.width, y * pad.height];
       const finger = this.fingers.get(id);
+      if (blind && !this.paused && !this.pending) {
+        this.traces.push({ id, time: this.sound.time(at), x: across, y: down });
+      }
       if (finger) {
         this.slide(id, left, at);
-        if (finger.flick?.move(across, down, at) && at - this.flickedAt > TOGETHER_MS) {
-          this.flickedAt = at;
-          this.air(at);
-        }
+        if (finger.flicks?.up.move(across, down, at)) this.flicked("up", at);
+        if (finger.flicks?.down.move(across, -down, at)) this.flicked("down", at);
       } else {
-        this.land(id, left, width, down, at, new Flick(across, down, at));
+        this.land(id, left, width, down, at, {
+          up: new Flick(across, down, at, blind ? BLIND_FAR : fit.up),
+          down: new Flick(across, -down, at, blind ? BLIND_FAR : fit.down),
+        });
         if (blind && !this.paused && !this.pending) {
           this.samples.push({ time: this.sound.time(at), x, down: true });
         }
       }
     }
+  }
+
+  private flicked(way: "up" | "down", at: number): void {
+    if (at - this.flickedAt[way] <= TOGETHER_MS) return;
+    this.flickedAt[way] = at;
+    this.air(at, way);
   }
 
   /** The song as the player hears it: one who is always late by the same bit is on time. */
@@ -354,11 +374,11 @@ export class GroundEngine {
     width: number,
     y: number,
     at: number,
-    flick: Flick | null,
+    flicks: Finger["flicks"],
   ): void {
     if (!this.ground || !this.play || this.paused) return;
     if (left < -width || left > CELLS) return;
-    this.fingers.set(id, { left, width, y, swiped: false, flick });
+    this.fingers.set(id, { left, width, y, swiped: null, flicks });
     this.sound.hit("ka");
     if (this.pending) return;
     this.play.press(FIRST_FINGER + id, left, left + width, this.playTime(at));
@@ -393,8 +413,13 @@ export class GroundEngine {
     if (!this.pending) this.play.release(index, this.playTime(at));
   }
 
-  private air(at: number): void {
-    if (!this.pending && this.play?.air(this.playTime(at))) this.sound.air();
+  /** `way` is where a finger went; `null` is the key, which hits every arrow. */
+  private air(at: number, way: "up" | "down" | null): void {
+    if (this.pending || !this.play) return;
+    // a finger's own lateness; the key is hit like any other
+    const late = way === null ? undefined : this.fit?.flickLate;
+    const time = late === undefined ? this.playTime(at) : this.sound.time(at) - late;
+    if (this.play.air(time, way === null ? undefined : way === "down")) this.sound.air();
   }
 
   private readonly judged = ({ kind, index, result, left, width }: Judged) => {
@@ -408,7 +433,7 @@ export class GroundEngine {
     effect.width = width;
     effect.result = result;
     effect.isAir = kind === "air";
-    if (this.practice === null) this.hooks.hit(result);
+    this.hooks.hit(result);
     const before = this.gauge;
     this.gauge = play.gauge;
     if (result === "bad") {
@@ -475,9 +500,9 @@ export class GroundEngine {
       }
       if (time >= this.endsAt) {
         const summary = play.summary();
-        const { practice, samples } = this;
+        const { practice, samples, traces } = this;
         this.stop();
-        if (practice) practice.done(summary, samples);
+        if (practice) practice.done(summary, samples, traces);
         else this.hooks.finished(summary);
         return;
       }
@@ -526,7 +551,8 @@ export class GroundEngine {
       if (play.airs[i] !== 0 || depth < PASSED) continue;
       const size = ground.sizeAt(depth);
       const lift = 2.4 + bob * 4;
-      this.arrow(c, ground, sprites.pick(sprites.arrows, size), airs[i]!, size, lift);
+      const look = airs[i]!.down ? sprites.downArrows : sprites.arrows;
+      this.arrow(c, ground, sprites.pick(look, size), airs[i]!, size, lift);
     }
     this.drawHits(c, ground, sprites, now);
     this.drawHud(c, ground, sprites, now, play);

@@ -36,9 +36,13 @@ The Windows side is the real Windows desktop: your wallpaper, icons, taskbar and
 | Good for | Websites, web apps, Linux programs | Windows programs (`.exe`) |
 | Needs | WSL; the first setup downloads about 1.7 GB | No download; about 280 MB of memory |
 | Separate from your files and accounts | Yes | **No** |
-| Turns itself off | 10 minutes after the last use | 10 minutes after the last use, or 1 minute after its last window closes |
+| Turns itself off | About 30 seconds after the agents say they are done, else 5 minutes after the last use | The same, or 1 minute after its last window closes |
 
 A thread that uses one says "Using environment", "Using browser" or "Using Windows environment" in color, and the tab gets a dot.
+
+A desktop that you are looking at, or that another thread still uses, stays on. Your files there stay when it turns off; running programs do not.
+
+**Extra environments.** All threads share one Linux desktop. For rare, very heavy work an agent can ask for one of its own and gives the reason. You choose "Don't allow" or "Allow once"; there is no "Allow for all", so it asks every time. At most two exist at once, each used only by the thread that asked. An extra shows beside Linux and Windows on the Environments page, turns off when its agent is done, and keeps its files until you remove it.
 
 **Agents need your permission for each side.** "Agents can use it" is a separate switch for Linux and for Windows. Windows starts switched off.
 
@@ -89,7 +93,7 @@ Press Alt+C. Two calendars on one page, and each can be hidden. Yours has Google
 
 ## Usage
 
-**Plan icons.** The Usage button in the sidebar shows each plan as an icon, with a ring for what is left of its tightest limit.
+**Plan icons.** The Usage button in the sidebar shows each provider as one icon, with a ring for what is left of the tightest limit. Several accounts of a provider are rings around the same icon; hover to see which is which, from the outside in.
 
 **Sources.** Tokens and estimated cost per skill, MCP server, subagent and plugin, read from the logs of Claude Code and Codex on this computer.
 
@@ -105,9 +109,20 @@ Press Alt+C. Two calendars on one page, and each can be hidden. Yours has Google
 
 ## Account switcher: `/account`
 
-With two or more accounts of one provider, a button beside the model shows the name of the account and what is left of its plan. One click lists all of them with each limit and its reset time; another click switches this chat. `/account` opens the same list, or the form for a new account when there is only one.
+With two or more accounts of one provider, a button beside the model shows the name of the account and what is left of its plan. One click lists all of them with each limit and its reset time; another click switches this chat. `/account` opens the same list, or the Accounts page when there is only one ChatGPT or Antigravity account.
 
-- An account is a provider setup with its own configuration folder: Settings, Providers, Add provider.
+**ChatGPT and Antigravity accounts** have their own page: the person icon in the sidebar, or `Alt+A`.
+
+1. Press **Add account** beside ChatGPT or Antigravity. The sign-in page opens in your browser.
+2. Sign in. The browser may pick the account it already knows; for another one, copy the sign-in link into a private window. If Antigravity's page shows a code, paste it into the field on the account and press **Connect**.
+3. Press **Use** on an account to go back to your chat with it.
+
+The page shows the plan and the limits of every account, and renames, signs out or removes them. The first account of each provider cannot be removed.
+
+- ChatGPT accounts share your chats, skills and plugins; each keeps its own sign-in. On Windows without Developer Mode, an added account also starts with its own `config.toml` and `hooks.json`.
+- Every Antigravity account has its own profile. If its limits do not show, press **Show limits** and allow usage access.
+- Accounts of other providers: Settings, Providers, Add provider.
+- The page can be switched off in Settings, Mods.
 - A chat that moves to another account continues with a shortened history.
 - Switching is always your click. T3 Code itself advises against several Codex accounts; check your provider's terms.
 
@@ -181,11 +196,19 @@ Several games can be open above the message box at once; drag the handle between
 
 A two-key drum game under the chat, drawn in colored dots or as fine pixel blocks. A full gauge turns into a moving rainbow. The wallpaper rests while a song runs. You can animate the mascot yourself: a folder per state (`idle`, `miss`, `combo`) with numbered text frames, timed by `config.json`, in `drum-game/sprites` in Scratch.
 
+The short way is Settings → Mods → Rhythm games → **Mascot pictures**: pick or drop one picture and the game stretches it into every move. Miss, combo, cleared and not cleared can have a picture of their own, a plain background is removed, and each game can have its own mascot. The pictures stay on your computer.
+
 Effects, notes, the ring and the drum take folders too. The drum sounds are made by the game; your own `don.wav`, `ka.wav` and others in `drum-game/sounds` replace them (Settings has a button that opens the folder and a list of the names). The skull button turns on evil mode: new replies show only as you hit notes, and in full when the song ends or you close the game.
 
 A button in the game switches between the full chat width and the width of the message box. `python ascii-profile/ascii_profile.py picture.png --install` makes the mascot frames from any picture: it stretches the whole picture and puts anime marks (anger, sparkle, heart, drop) on its corner. Song search lists ranked charts first and marks the others as unranked.
 
-The list keeps loading as you scroll, through every taiko chart osu.direct has. Songs and charts come from [osu.direct](https://osu.direct) while you play and are kept in memory only. It loads when the command is used, and can be switched off in Settings, Appearance, Wallpaper.
+The list keeps loading as you scroll, through every taiko chart the site has. Songs and charts come from [osu.direct](https://osu.direct) while you play, or from [catboy.best](https://catboy.best) while osu.direct does not answer, and are kept in memory only. The second site knows no order by popularity, so without a search its newest charts come first. It loads when the command is used, and can be switched off in Settings, Appearance, Wallpaper.
+
+**Recent** and **Favourites** are tabs beside the full list; `Ctrl+D` marks the song under the pointer. **Random song** rolls the list and stops on one of the loaded songs.
+
+"Set keys or trackpad" opens the controls. On a Windows laptop's precision touchpad (experimental) the drum is a half circle on the bottom edge: taps inside it are red, taps around it are blue. A slider sets the size of the half circle and another one the timing; a test run tells how early or late you tap.
+
+At the end of a chart, small Claudes come out over the lane with the outcome: sad when the song was not cleared, happy when it was, and in a moving rainbow after a full combo. It stays a moment before the results; Esc or Enter skips it.
 
 **Filter** narrows the song list by difficulty, stars, result, length and ranked charts, and sets the order. The highlighted song shows its picture as ASCII; click it for the plain picture.
 
@@ -195,15 +218,21 @@ Best scores, clears and full combos are saved in `drum-game/saves/progress.json`
 
 ![Notes coming down the floor](images/chunithm.webp)
 
-Notes come down one wide floor of 16 cells in perspective, and can be one cell wide or all of it. Red notes are tapped, gold ones always count as good, orange bands are held, blue bands wander over the floor and are followed, and green arrows take Space or a swipe up.
+Notes come down one wide floor of 16 cells in perspective, and can be one cell wide or all of it. Red notes are tapped, gold ones always count as good, orange bands are held, blue bands wander over the floor and are followed, green arrows take Space or a swipe up, and red arrows take Space or a swipe down.
 
 The first time, you set your keys: pick the rows of the keyboard, then press the key furthest left and the one furthest right, and each row is spread over the whole floor. More keys aim better; "Set keys" changes them at any time. The floor also takes the mouse and touch, and a finger can slide along.
 
-In the Rust desktop app it can also be played on a precision touchpad (experimental): several fingers tap, hold and slide, and a flick up takes the arrows. "Calibrate" runs a short practice chart with a trail to follow and fits the pad to the hand: which part of it is used, how early or late the taps are, and how steady they are.
+On a Windows laptop it can also be played on its precision touchpad (experimental), in T3 Code and in the Rust desktop app: several fingers tap, hold and slide, a flick forward takes the green arrows and a flick back the red ones. "Calibrate" runs a short practice chart (bars to tap, a trail to follow, then arrows both ways) and fits the pad to the hand: which part of it is used, how early or late the taps and flicks are, how steady the taps are, and how far a flick goes in each direction. "Test run" plays the same chart with that fit.
 
-"Only play" (on by default) keeps the pad for the game during a song: Windows' three and four finger gestures, scrolling, zooming and clicks are held back. A folder `chunithm` in the sprites folder gives the game a character of its own. Left and right set the note speed.
+In T3 Code a small helper reads the fingers. It is compiled on your PC the first time, runs only while a game needs it and ends by itself. It keeps the pointer still and holds back clicks and scrolling during a song. Windows' three and four finger gestures are a Windows setting: press "Windows gestures" in the trackpad setup once, and the game switches them off while a song runs and back on afterwards.
 
-It plays osu!mania charts from [osu.direct](https://osu.direct), whose 1 to 10 lanes are laid out over the floor by the game (the same way each time); an arrow is added after long holds, as those charts have none. Songs, filters, saved scores, evil mode and both drawing styles are shared with the drum game. Its art and sounds are its own; nothing in it comes from SEGA.
+"Only play" (on by default) keeps the pad for the game during a song, in T3 Code and in the Rust app. A folder `chunithm` in the sprites folder gives the game a character of its own. Left and right set the note speed.
+
+It plays osu!mania charts from the same sites, whose 1 to 10 lanes are laid out over the floor by the game (the same way each time); an arrow is added after long holds, every third one pointing down, as those charts have none. Songs, filters, saved scores, evil mode and both drawing styles are shared with the drum game. Its art and sounds are its own; nothing in it comes from SEGA.
+
+### A phone as the pad
+
+Experimental, for both games. The phone button in the game starts a small web server on your computer and shows a code to scan and the link to copy; the phone then is the drum or the floor, drawn in the style of the game, with its own settings. Both devices must be on the same network, and some school or guest networks keep devices apart (a hotspot works). The server runs only while this mode is on and the game is open.
 
 ### Tetris
 
@@ -227,4 +256,4 @@ It needs `DOOM1.WAD` from the free shareware version in `~/.t3/scratch/doom/`; t
 
 `/bad-apple` plays Bad Apple!! above the message box, as wide as that box. "Pixel ASCII" draws it in fine characters. "Past chats" cuts the silhouettes out of the text of your conversations, which stays on your computer: it starts with the newest and moves to an older, fainter one at each change of scene.
 
-The film and song come from osu.direct when you use the command and are kept in memory only. Space pauses, Esc closes.
+The film and song come from osu.direct or catboy.best when you use the command and are kept in memory only. Space pauses, Esc closes.

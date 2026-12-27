@@ -52,7 +52,7 @@ describe("parseGround", () => {
     const [, , first, second] = CHART.notes;
     // the slide arrives where the next one starts, so only the last hold ends in the air
     expect(first!.steps.at(-1)!.left).toBe(second!.steps[0]!.left);
-    expect(CHART.airs.map(({ time }) => time)).toEqual([4000]);
+    expect(CHART.airs.map(({ time, down }) => [time, down])).toEqual([[4000, false]]);
   });
 
   it("keeps every note on the floor and chords apart, for any number of lanes", () => {
@@ -106,7 +106,8 @@ describe("GroundPlay", () => {
     play.release(2, 2950);
     play.press(3, 0, CELLS, 3000);
     play.advance(4000);
-    expect(play.air(4020)).toBe(true);
+    expect(play.air(4020, true)).toBe(false);
+    expect(play.air(4020, false)).toBe(true);
     expect(results).toEqual([
       "note good",
       "note good",

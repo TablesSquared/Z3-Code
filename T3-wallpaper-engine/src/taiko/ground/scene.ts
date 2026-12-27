@@ -69,13 +69,17 @@ function paintBar(c: C, [light, base, dark]: readonly [string, string, string], 
   c.fillRect(13, 10, long - 26, 4);
 }
 
-/** Two chevrons pointing up, in a 100 × 70 box. */
-function paintArrow(c: C) {
+/** Two chevrons in a 100 × 70 box: green ones point up, red ones down. */
+function paintArrow(c: C, down: boolean) {
+  if (down) {
+    c.translate(0, 70);
+    c.scale(1, -1);
+  }
   c.lineJoin = "round";
   for (const [color, width] of [
     [INK, 22],
-    ["#3ddc6a", 13],
-    ["#d8ffe0", 4],
+    [down ? "#ff5a6e" : "#3ddc6a", 13],
+    [down ? "#ffdfe3" : "#d8ffe0", 4],
   ] as const) {
     c.strokeStyle = color;
     c.lineWidth = width;
@@ -249,7 +253,8 @@ export function buildGround(
     beam,
     far,
     notes: { tap: bars("tap"), gold: bars("gold"), hold: bars("hold"), slide: bars("slide") },
-    arrows: inSizes(cellW * 4, cellW * 2.6, 100, 70, paintArrow),
+    arrows: inSizes(cellW * 4, cellW * 2.6, 100, 70, (c) => paintArrow(c, false)),
+    downArrows: inSizes(cellW * 4, cellW * 2.6, 100, 70, (c) => paintArrow(c, true)),
     /** The sprite to draw something of this size with. */
     pick: (set: readonly HTMLCanvasElement[], size: number) =>
       set[clamp(Math.ceil(((size - far) / (1.1 - far)) * SIZES) - 1, 0, SIZES - 1)]!,

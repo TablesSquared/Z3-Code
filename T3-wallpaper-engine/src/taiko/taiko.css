@@ -257,6 +257,11 @@ html[data-look] [data-taiko-panel] {
   padding: 2px 8px 4px;
 }
 
+[data-taiko-caps] {
+  display: flex;
+  gap: 18px;
+}
+
 [data-taiko-cap] {
   display: flex;
   gap: 6px;
@@ -360,4 +365,51 @@ html[data-look] [data-taiko-panel] {
 [data-taiko-strip] span[data-down] {
   background: #ffd23f;
   color: #1a1212;
+}
+
+/* Moving text while something loads: only transforms, and nothing once it is gone. */
+[data-taiko-film] {
+  display: inline-block;
+  overflow: hidden;
+  white-space: pre;
+  text-align: left;
+}
+
+[data-taiko-film] > span {
+  display: block;
+  animation: taiko-film infinite;
+}
+
+[data-taiko-wave] > [aria-hidden] {
+  display: inline-flex;
+  white-space: pre;
+}
+
+[data-taiko-wave] > [aria-hidden] > span {
+  animation: taiko-wave 1400ms ease-in-out infinite;
+}
+
+@keyframes taiko-film {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes taiko-wave {
+  0%,
+  40%,
+  100% {
+    transform: none;
+  }
+
+  20% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-taiko-film] > span,
+  [data-taiko-wave] > [aria-hidden] > span {
+    animation: none;
+  }
 }

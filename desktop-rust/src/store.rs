@@ -16,6 +16,8 @@ use windows::Win32::{
 pub struct Store {
     pub home: PathBuf,
     pub shell: PathBuf,
+    /// The server's folder: `home`, or the T3 Code app's while the two share their threads.
+    pub data: PathBuf,
 }
 
 impl Store {
@@ -23,7 +25,11 @@ impl Store {
         let shell = home.join("rust-shell");
         fs::create_dir_all(&shell)?;
         fs::create_dir_all(home.join("userdata"))?;
-        Ok(Self { home, shell })
+        Ok(Self {
+            data: home.clone(),
+            home,
+            shell,
+        })
     }
 
     pub fn client_settings(&self) -> Result<Value, String> {
@@ -71,10 +77,28 @@ impl Store {
         self.network()["local"] != false
     }
 
-    /// The id the server recorded for this computer.
+    pub fn shared(&self) -> bool {
+        self.network()["shared"] == true
+    }
+
     pub fn environment_id(&self) -> Option<String> {
-        let id = fs::read_to_string(self.home.join("userdata/environment-id")).ok()?;
-        Some(id.trim().to_owned()).filter(|id| !id.is_empty())
+        crate::share::environment_id(&self.data)
+    }
+
+    /// The sign-in for T3 Code's server and how long it is still good.
+    pub fn shared_session(&self) -> Option<(String, Duration)> {
+        let raw = fs::read(self.shell.join("shared-session.bin")).ok()?;
+        let saved: Value = serde_json::from_slice(&protect(&raw, false).ok()?).ok()?;
+        let left = Duration::from_secs(saved["until"].as_u64()?).checked_sub(now())?;
+        Some((saved["token"].as_str()?.to_owned(), left))
+    }
+
+    pub fn set_shared_session(&self, token: &str, life: Duration) -> Result<(), String> {
+        let saved = json!({ "token": token, "until": (now() + life).as_secs() }).to_string();
+        write(
+            &self.shell.join("shared-session.bin"),
+            &protect(saved.as_bytes(), true)?,
+        )
     }
 
     fn network(&self) -> Value {
@@ -87,6 +111,10 @@ impl Store {
 
     pub fn set_local(&self, local: bool) -> Result<(), String> {
         self.set_network("local", local)
+    }
+
+    pub fn set_shared(&self, shared: bool) -> Result<(), String> {
+        self.set_network("shared", shared)
     }
 
     fn set_network(&self, name: &str, on: bool) -> Result<(), String> {
@@ -108,9 +136,7 @@ pub fn take_import(home: &Path) -> Result<(), String> {
     }
     let mut old = None;
     if data.exists() {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let stamp = now().as_secs();
         let kept = home.join(format!("userdata-before-import-{stamp}"));
         if let Err(error) = move_folder(&data, &kept) {
             // [cheesecake] else a later start would replace newer work without a word
@@ -140,6 +166,12 @@ fn move_folder(from: &Path, to: &Path) -> Result<(), String> {
             Err(error) => return Err(format!("{}: {error}", from.display())),
         }
     }
+}
+
+fn now() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
 }
 
 fn pretty(value: &Value) -> String {
@@ -237,6 +269,20 @@ mod tests {
         let raw = fs::read(store.shell.join("connections.bin")).unwrap();
         assert!(!raw.windows(6).any(|part| part == b"secret"));
         assert_eq!(store.catalog().unwrap(), json!("secret-token"));
+        store
+            .set_shared_session("secret-token", Duration::from_secs(60))
+            .unwrap();
+        let (token, left) = store.shared_session().unwrap();
+        assert_eq!(token, "secret-token");
+        assert!(left <= Duration::from_secs(60) && left > Duration::from_secs(50));
+        store
+            .set_shared_session("secret-token", Duration::ZERO)
+            .unwrap();
+        assert!(
+            store
+                .shared_session()
+                .is_none_or(|(_, left)| left.is_zero())
+        );
         fs::remove_dir_all(home).unwrap();
     }
 }

@@ -8,12 +8,13 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU16, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 
+use crate::{share::T3, store::Store};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -39,10 +40,14 @@ pub enum Event {
 }
 
 pub struct Server {
-    pub port: u16,
+    // [cheesecake] while this app holds the T3 Code app's folder, and while it uses that app's server
+    t3: Option<T3>,
+    joined: AtomicBool,
+    own_port: u16,
+    port: AtomicU16,
+    store: Arc<Store>,
     token: String,
     entry: PathBuf,
-    home: PathBuf,
     log: PathBuf,
     exposed: AtomicBool,
     restart: AtomicBool,
@@ -79,27 +84,38 @@ impl Job {
 }
 
 impl Server {
-    pub fn new(entry: PathBuf, home: PathBuf, log: PathBuf, exposed: bool) -> Result<Self, String> {
+    pub fn new(entry: PathBuf, store: Arc<Store>, t3: Option<T3>) -> Result<Self, String> {
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|l| l.local_addr())
             .map_err(|e| e.to_string())?
             .port();
         Ok(Self {
-            port,
+            t3,
+            joined: false.into(),
+            own_port: port,
+            port: port.into(),
             token: secret()?,
             entry,
-            home,
-            log,
-            exposed: exposed.into(),
+            log: store.shell.join("server.log"),
+            exposed: store.exposed().into(),
             restart: false.into(),
             child: Mutex::default(),
             bearer: Mutex::default(),
             job: Job::new()?,
+            store,
         })
     }
 
     pub fn base(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        format!("http://127.0.0.1:{}", self.port())
+    }
+
+    fn port(&self) -> u16 {
+        self.port.load(Ordering::Relaxed)
+    }
+
+    pub fn joined(&self) -> bool {
+        self.joined.load(Ordering::Relaxed)
     }
 
     pub fn bootstraps(&self, ready: bool) -> Value {
@@ -108,7 +124,7 @@ impl Server {
             "label": "This computer",
             "runningDistro": null,
             "httpBaseUrl": self.base(),
-            "wsBaseUrl": format!("ws://127.0.0.1:{}", self.port),
+            "wsBaseUrl": format!("ws://127.0.0.1:{}", self.port()),
         });
         if ready {
             entry["bootstrapToken"] = json!(self.token);
@@ -117,11 +133,11 @@ impl Server {
     }
 
     pub fn exposure(&self) -> Value {
-        let exposed = self.exposed.load(Ordering::Relaxed);
+        let exposed = !self.joined() && self.exposed.load(Ordering::Relaxed);
         let host = exposed.then(lan_address).flatten();
         json!({
             "mode": if exposed { "network-accessible" } else { "local-only" },
-            "endpointUrl": host.map(|h| format!("http://{h}:{}", self.port)),
+            "endpointUrl": host.map(|h| format!("http://{h}:{}", self.port())),
             "advertisedHost": host.map(|h| h.to_string()),
             "tailscaleServeEnabled": false,
             "tailscaleServePort": 443,
@@ -144,7 +160,7 @@ impl Server {
             })
         };
         let mut list = vec![endpoint(
-            format!("desktop-loopback:{}", self.port),
+            format!("desktop-loopback:{}", self.port()),
             "This machine",
             self.base(),
             "loopback",
@@ -182,6 +198,9 @@ impl Server {
     pub fn watch(self: Arc<Self>, notify: impl Fn(Event)) {
         let mut failures = 0;
         loop {
+            if let Some(t3) = &self.t3 {
+                self.follow(t3, &notify);
+            }
             let started = Instant::now();
             let code = match self.run_once(&notify) {
                 Ok(code) => code,
@@ -193,10 +212,10 @@ impl Server {
             }
             let log = self.log.display();
             match code {
-                Some(EXIT_HOME_IN_USE) => {
+                Some(EXIT_HOME_IN_USE) if self.t3.is_none() => {
                     return notify(Event::Failed(format!(
-                        "Another T3 is already using this data folder:\n{}\n\nClose it, then open Zenith again.",
-                        self.home.display()
+                        "Another T3 is already using this data folder:\n{}\n\nClose it, then open Z3 Code again.",
+                        self.store.data.display()
                     )));
                 }
                 Some(EXIT_BAD_DATABASE) => {
@@ -221,15 +240,50 @@ impl Server {
         }
     }
 
+    // [cheesecake] returns once this app has to run the server itself
+    fn follow(&self, t3: &T3, notify: &impl Fn(Event)) {
+        let mut since = Instant::now();
+        loop {
+            if let Some(running) = t3.running() {
+                self.port.store(running.port, Ordering::Relaxed);
+                self.joined.store(true, Ordering::Relaxed);
+                *self.bearer.lock().unwrap() = None;
+                // [cheesecake] on a failure the page asks again and shows why
+                let _ = self.bearer(None);
+                notify(Event::Ready);
+                running.wait();
+                self.joined.store(false, Ordering::Relaxed);
+                notify(Event::Down);
+                since = Instant::now();
+            } else if !t3.is_open() || since.elapsed() > Duration::from_secs(30) {
+                // [cheesecake] T3 Code can be open without a server of its own
+                self.port.store(self.own_port, Ordering::Relaxed);
+                return;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+
     fn run_once(&self, notify: &impl Fn(Event)) -> Result<Option<i32>, String> {
         let log = File::create(&self.log).map_err(|e| e.to_string())?;
         let proof_key = secret()?;
-        let mut command = node();
+        let mut command = if let Some(t3) = &self.t3 {
+            t3.server()
+        } else {
+            let mut command = node();
+            command.arg(&self.entry);
+            command
+        };
+        // [cheesecake] T3 Code only waits some seconds for its folder, so it gets it at once
+        let give_way = |t3: &T3, open: &mut bool| {
+            let was = std::mem::replace(open, t3.is_open());
+            *open && !was
+        };
+        let mut open = self.t3.as_ref().is_some_and(T3::is_open);
         let mut child = command
-            .arg(&self.entry)
             .args(["--bootstrap-fd", "0"])
             .env("T3CODE_DEV_ALLOWED_ORIGINS", crate::assets::ORIGIN)
-            .current_dir(&self.home)
+            .current_dir(&self.store.data)
             .stdin(Stdio::piped())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log)
@@ -242,8 +296,8 @@ impl Server {
         let envelope = json!({
             "mode": "desktop",
             "noBrowser": true,
-            "port": self.port,
-            "t3Home": self.home,
+            "port": self.own_port,
+            "t3Home": self.store.data,
             "host": if exposed { "0.0.0.0" } else { "127.0.0.1" },
             "desktopBootstrapToken": self.token,
             "desktopReadinessSecret": proof_key,
@@ -268,6 +322,12 @@ impl Server {
                 ready = true;
                 notify(Event::Ready);
             }
+            if let Some(t3) = &self.t3
+                && give_way(t3, &mut open)
+            {
+                self.restart.store(true, Ordering::Relaxed);
+                self.kill();
+            }
             thread::sleep(Duration::from_millis(if ready { 500 } else { 15 }));
         }
     }
@@ -275,7 +335,7 @@ impl Server {
     // [cheesecake] proves the port is held by our server, not a stranger
     fn answers(&self, key: &str) -> bool {
         // [cheesecake] Windows retries a refused connection for 2 s, so give up early and ask again
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.own_port));
         if TcpStream::connect_timeout(&address, Duration::from_millis(40)).is_err() {
             return false;
         }
@@ -304,12 +364,24 @@ impl Server {
         {
             return Ok(token.clone());
         }
+        let joined = self.t3.as_ref().filter(|_| self.joined());
+        if joined.is_some()
+            && let Some((token, life)) = self.store.shared_session()
+            && rejected != Some(&token)
+        {
+            *cached = Some((token.clone(), Instant::now() + life));
+            return Ok(token);
+        }
+        let subject = match joined {
+            Some(t3) => t3.pair()?,
+            None => self.token.clone(),
+        };
         let form = [
             (
                 "grant_type",
                 "urn:ietf:params:oauth:grant-type:token-exchange",
             ),
-            ("subject_token", self.token.as_str()),
+            ("subject_token", subject.as_str()),
             (
                 "subject_token_type",
                 "urn:t3:params:oauth:token-type:environment-bootstrap",
@@ -333,7 +405,11 @@ impl Server {
             .as_str()
             .ok_or("Unexpected sign-in reply.")?;
         let life = body["expires_in"].as_u64().unwrap_or(600);
-        *cached = Some((token.into(), Instant::now() + Duration::from_secs(life / 2)));
+        let half = Duration::from_secs(life / 2);
+        if joined.is_some() {
+            self.store.set_shared_session(token, half)?;
+        }
+        *cached = Some((token.into(), Instant::now() + half));
         Ok(token.into())
     }
 }
@@ -341,14 +417,18 @@ impl Server {
 /// Node.js without a console window or settings left over from another T3.
 pub fn node() -> Command {
     let mut command = Command::new("node");
+    clean(&mut command);
+    command.creation_flags(CREATE_NO_WINDOW.0);
+    command
+}
+
+pub fn clean(command: &mut Command) {
     for (name, _) in std::env::vars_os() {
         let upper = name.to_string_lossy().to_ascii_uppercase();
         if upper.starts_with("T3CODE_") || upper.starts_with("VITE_") {
             command.env_remove(name);
         }
     }
-    command.creation_flags(CREATE_NO_WINDOW.0);
-    command
 }
 
 pub fn agent(seconds: u64) -> ureq::Agent {
