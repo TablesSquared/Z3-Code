@@ -26253,49 +26253,14 @@ index 0000000000..0324158bc6
 +}
 diff --git a/apps/web/src/mods/builtin/devices/DevicesPage.tsx b/apps/web/src/mods/builtin/devices/DevicesPage.tsx
 new file mode 100644
-index 0000000000..a87226a320
+index 0000000000..884d1fcca4
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/DevicesPage.tsx
-@@ -0,0 +1,749 @@
-+import { useAtomValue } from "@effect/atom-react";
-+import { ANOTHER_ADDRESS, offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-+import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
-+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
-+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-+import {
-+  AuthAccessReadScope,
-+  AuthAccessWriteScope,
-+  type AuthAccessSnapshot,
-+} from "@t3tools/contracts/auth";
-+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-+import * as DateTime from "effect/DateTime";
-+import * as Result from "effect/Result";
-+import { T, useGT, useMessages } from "gt-react";
-+import { useEffect, useRef, useState } from "react";
+@@ -0,0 +1,66 @@
++/** Every linked computer in one list: whether agents may use it, and its screen. */
++import { useGT } from "gt-react";
 +
-+import { accessConfig } from "../../../components/auth/ConnectAgentSurface";
-+import {
-+  LinkEnvironmentDialog,
-+  peerLinkStatusText,
-+  type LinkEnvironmentPrefill,
-+} from "../../../components/settings/LinkedEnvironmentsSettings";
-+import {
-+  loadPreferenceForWeight,
-+  preferences,
-+} from "../../../components/settings/LoadBalancingSettings";
-+import { Button } from "../../../components/ui/button";
-+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
-+import {
-+  Select,
-+  SelectItem,
-+  SelectPopup,
-+  SelectTrigger,
-+  SelectValue,
-+} from "../../../components/ui/select";
 +import { SidebarInset } from "../../../components/ui/sidebar";
-+import { Spinner } from "../../../components/ui/spinner";
-+import { Switch } from "../../../components/ui/switch";
-+import { stackedThreadToast, toastManager } from "../../../components/ui/toast";
 +import {
 +  WorkspaceBreadcrumb,
 +  WorkspaceBreadcrumbItem,
@@ -26303,563 +26268,20 @@ index 0000000000..a87226a320
 +import { WorkspacePageContainer } from "../../../components/WorkspacePageContainer";
 +import { WorkspacePageHeader } from "../../../components/WorkspacePageHeader";
 +import { isElectron } from "../../../env";
-+import { useLiveRefresh } from "../../../hooks/useLiveRefresh";
-+import { useNowMinute } from "../../../hooks/useNowMinute";
-+import {
-+  getClientSettings,
-+  updateClientSettings,
-+  useClientSettings,
-+  useClientSettingsHydrated,
-+} from "../../../hooks/useSettings";
-+import { useStableCallback } from "../../../hooks/useStableCallback";
 +import { workspaceAreaProps } from "../../../lib/workspaceFocus";
-+import { appAtomRegistry } from "../../../rpc/atomRegistry";
-+import { authEnvironment } from "../../../state/auth";
-+import { environmentIdsKey } from "../../../state/environmentAtomList";
-+import { useQuietThreadShells } from "../../../state/entities";
-+import { useEnvironments, usePrimaryEnvironmentId } from "../../../state/environments";
-+import { peerLinkEnvironment, peerLinkListsAtom, usePeerLinkHosts } from "../../../state/peerLinks";
-+import { mintPairingCodeOn } from "../../../state/peerPairingCode";
-+import { readEnvironmentScope } from "../../../state/session";
-+import { threadEnvironment } from "../../../state/threads";
-+import { useAtomCommand } from "../../../state/use-atom-command";
-+import { useFolders } from "../wallpaper/folderWallpapers";
-+import {
-+  isOff,
-+  linksToRestore,
-+  save,
-+  sessionNameOf,
-+  switchedOff,
-+  switchedOn,
-+  touches,
-+  useDevices,
-+  type DeviceLink,
-+} from "./devices";
-+import {
-+  allowScreen,
-+  hasScreens,
-+  installViewer,
-+  openScreen,
-+  peerFor,
-+  readScreens,
-+  setUpHost,
-+  type Peer,
-+  type ScreenState,
-+} from "./screen";
-+
-+const QUIET = { reportFailure: false, reportDefect: false } as const;
-+const CARD = "flex flex-col gap-3 rounded-2xl border border-foreground/10 p-4";
-+const MUTED = "text-muted-foreground text-sm";
-+
-+interface LinkDialog {
-+  readonly hostId: EnvironmentId;
-+  readonly prefill?: LinkEnvironmentPrefill;
-+}
-+
-+const isWindows = (peer: Peer) => peer.os.toLowerCase() === "windows";
-+
-+const addressPrefill = (
-+  environmentId: EnvironmentId,
-+  label: string,
-+  urls: readonly string[],
-+): LinkEnvironmentPrefill => {
-+  const [address, ...alternateAddresses] = urls;
-+  return address === undefined
-+    ? { choice: environmentId }
-+    : {
-+        choice: ANOTHER_ADDRESS,
-+        address,
-+        alternateAddresses,
-+        saved: true,
-+        expected: { environmentId, label },
-+      };
-+};
-+
-+function setWeight(id: EnvironmentId, weight: number | null) {
-+  const { [id]: _old, ...weights } = getClientSettings().loadBalancingWeights;
-+  void updateClientSettings({
-+    loadBalancingWeights: weight === null ? weights : { ...weights, [id]: weight },
-+  });
-+}
-+
-+/** The sessions on `environmentId`, or null without an answer in time. The list is a live stream. */
-+function readSessions(environmentId: EnvironmentId) {
-+  return new Promise<AuthAccessSnapshot["clientSessions"] | null>((resolve) => {
-+    const atom = authEnvironment.accessChanges({ environmentId, input: null });
-+    let stop: (() => void) | undefined;
-+    let done = false;
-+    const end = (sessions: AuthAccessSnapshot["clientSessions"] | null) => {
-+      if (done) return;
-+      done = true;
-+      clearTimeout(timer);
-+      stop?.();
-+      resolve(sessions);
-+    };
-+    const timer = setTimeout(() => end(null), 8_000);
-+    stop = appAtomRegistry.subscribe(
-+      atom,
-+      (result) => {
-+        if (result._tag === "Failure") end(null);
-+        else if (result._tag === "Success" && result.value.type === "snapshot") {
-+          end(result.value.payload.clientSessions);
-+        }
-+      },
-+      { immediate: true },
-+    );
-+    if (done) stop();
-+  });
-+}
-+
-+/** Ends the sessions called `names` on `environmentId`; false when that could not be done. */
-+async function revokeSessions(environmentId: EnvironmentId, names: ReadonlySet<string>) {
-+  if (
-+    !readEnvironmentScope(environmentId, AuthAccessReadScope) ||
-+    !readEnvironmentScope(environmentId, AuthAccessWriteScope)
-+  ) {
-+    return false;
-+  }
-+  const sessions = await readSessions(environmentId);
-+  if (sessions === null) return false;
-+  const results = await Promise.all(
-+    sessions
-+      .filter(({ client }) => client.label !== undefined && names.has(client.label))
-+      .map(({ sessionId }) =>
-+        runAtomCommand(
-+          appAtomRegistry,
-+          authEnvironment.revokeClient,
-+          { environmentId, input: { sessionId } },
-+          QUIET,
-+        ),
-+      ),
-+  );
-+  return results.every((result) => result._tag === "Success");
-+}
-+
-+function State({ on, word }: { readonly on: boolean; readonly word: string }) {
-+  return (
-+    <span className={`flex items-center gap-2 ${MUTED}`}>
-+      <span
-+        aria-hidden
-+        className={`size-2 rounded-full ${on ? "bg-foreground" : "border border-foreground/40"}`}
-+      />
-+      {word}
-+    </span>
-+  );
-+}
++import { usePrimaryEnvironmentId } from "../../../state/environments";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import { T } from "gt-react";
++import { LinkDialogHost, MachineCard, MUTED, ThisComputerCard, useDevicesModel } from "./model";
 +
 +function Devices({ primaryId }: { readonly primaryId: EnvironmentId }) {
-+  const gt = useGT();
-+  const m = useMessages();
-+  const { environments } = useEnvironments();
-+  const hosts = usePeerLinkHosts();
-+  const hostIds = hosts.map(({ environmentId }) => environmentId);
-+  const lists = useAtomValue(peerLinkListsAtom(environmentIdsKey(hostIds)));
-+  const saved = useDevices();
-+  const nowMinute = useNowMinute();
-+  const threads = useQuietThreadShells();
-+  const target = useFolders((state) => state.target);
-+  const hydrated = useClientSettingsHydrated();
-+  const balancing = useClientSettings((settings) => settings.loadBalancingEnabled);
-+  const weights = useClientSettings((settings) => settings.loadBalancingWeights);
-+  const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(primaryId));
-+  const link = useAtomCommand(peerLinkEnvironment.link, QUIET);
-+  const unlink = useAtomCommand(peerLinkEnvironment.unlink, { reportFailure: false });
-+  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-+  const [dialog, setDialog] = useState<LinkDialog | null>(null);
-+  const [switching, setSwitching] = useState<EnvironmentId | null>(null);
-+  const [screens, setScreens] = useState<ScreenState | null>(null);
-+  const [screenError, setScreenError] = useState<string | null>(null);
-+  const [step, setStep] = useState<{ readonly key: string; readonly text: string } | null>(null);
-+  const switchLock = useRef(false);
-+  const screenLock = useRef(false);
-+  const stopLock = useRef(false);
-+  const lastRead = useRef(0);
-+
-+  const readIds = new Set<EnvironmentId>();
-+  const summaries = hostIds.flatMap((hostId, index) => {
-+    const list = lists[index];
-+    if (list?._tag !== "Success") return [];
-+    readIds.add(hostId);
-+    return list.value.links.map((summary) => ({ hostId, summary }));
-+  });
-+  const live: DeviceLink[] = summaries.map(({ hostId, summary }) => ({
-+    hostId,
-+    environmentId: summary.environmentId,
-+    label: summary.label,
-+    urls: summary.urls,
-+    access: summary.access,
-+  }));
-+  const loading = !hydrated || lists.some((list) => list._tag === "Initial");
-+
-+  useLiveRefresh(
-+    () => {
-+      for (const environmentId of hostIds) {
-+        appAtomRegistry.refresh(peerLinkEnvironment.list({ environmentId, input: {} }));
-+      }
-+    },
-+    { key: "devices", intervalMs: null, refreshOnShow: true },
-+  );
-+
-+  const screenTask = async (key: string, task: () => Promise<ScreenState>) => {
-+    if (screenLock.current) return;
-+    screenLock.current = true;
-+    setStep({ key, text: "" });
-+    try {
-+      setScreens(await task());
-+      setScreenError(null);
-+    } catch (error) {
-+      const text = error instanceof Error ? error.message : gt`Something went wrong.`;
-+      setScreenError(text);
-+      if (key !== "read") {
-+        toastManager.add({ type: "error", title: gt`Screen action failed`, description: text });
-+      }
-+    }
-+    screenLock.current = false;
-+    setStep(null);
-+  };
-+  const readNow = useStableCallback((folder: typeof target) => {
-+    if (!hasScreens(folder) || Date.now() - lastRead.current < 10_000) return;
-+    lastRead.current = Date.now();
-+    void screenTask("read", () => readScreens(folder));
-+  });
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads this computer's screen state on open and on return
-+  useEffect(() => {
-+    const read = () => readNow(target);
-+    lastRead.current = 0;
-+    read();
-+    window.addEventListener("focus", read);
-+    return () => window.removeEventListener("focus", read);
-+  }, [target, readNow]);
-+
-+  const environmentOf = (id: EnvironmentId) =>
-+    environments.find((environment) => environment.environmentId === id);
-+  const nameOf = (id: EnvironmentId) =>
-+    environmentOf(id)?.label ??
-+    [...live, ...saved.links].find((each) => each.environmentId === id)?.label ??
-+    gt`Unknown computer`;
-+  const knownIds = [
-+    ...new Set<EnvironmentId>([
-+      ...environments.map(({ environmentId }) => environmentId),
-+      ...live.flatMap((each) => [each.hostId, each.environmentId]),
-+      ...saved.links.flatMap((each) => [each.hostId, each.environmentId]),
-+      ...saved.off,
-+    ]),
-+  ];
-+  const otherIds = knownIds.filter((id) => id !== primaryId);
-+
-+  const turnOff = async (id: EnvironmentId) => {
-+    save(
-+      switchedOff(useDevices.getState(), id, live, getClientSettings().loadBalancingWeights[id]),
-+    );
-+    setWeight(id, 0);
-+    /** Machines `id` may still reach, and machines that may still reach `id`. */
-+    const outbound = new Set<EnvironmentId>();
-+    const inbound = new Set<EnvironmentId>();
-+    await Promise.all(
-+      live
-+        .filter((each) => touches(each, id))
-+        .map(async (each) => {
-+          const result = await unlink({
-+            environmentId: each.hostId,
-+            input: { environmentId: each.environmentId },
-+          });
-+          if (result._tag === "Success" && result.value.endedThere === true) return;
-+          if (each.hostId === id) outbound.add(each.environmentId);
-+          else inbound.add(each.hostId);
-+        }),
-+    );
-+    if (!readIds.has(id)) {
-+      const own = environmentOf(id)?.serverConfig?.environment.label;
-+      const labels =
-+        own !== undefined
-+          ? [own]
-+          : [...live, ...useDevices.getState().links]
-+              .filter((each) => each.environmentId === id)
-+              .map((each) => each.label);
-+      const names = new Set(labels.map(sessionNameOf));
-+      await Promise.all(
-+        knownIds
-+          .filter((other) => other !== id)
-+          .map(async (other) => {
-+            const connected = environmentOf(other)?.connection.phase === "connected";
-+            const ended = connected && names.size > 0 && (await revokeSessions(other, names));
-+            if (!ended) outbound.add(other);
-+          }),
-+      );
-+    }
-+    for (const environment of environments) {
-+      const other = environment.environmentId;
-+      if (other === id || readIds.has(other) || useDevices.getState().off.includes(other)) continue;
-+      if (
-+        environment.connection.phase !== "connected" ||
-+        offersLinkedEnvironments(environment.serverConfig)
-+      ) {
-+        inbound.add(other);
-+      }
-+    }
-+    if (outbound.size === 0 && inbound.size === 0) return;
-+    const list = (ids: ReadonlySet<EnvironmentId>) => [...ids].map(nameOf).join(", ");
-+    const lines = [
-+      outbound.size === 0
-+        ? null
-+        : gt`${{ name: nameOf(id) }} may still have access to ${{ others: list(outbound) }}. Revoke it in Settings -> Sharing & access on each of those.`,
-+      inbound.size === 0
-+        ? null
-+        : gt`${{ others: list(inbound) }} may still have access to ${{ name: nameOf(id) }}. Revoke it in Settings -> Sharing & access on ${{ name: nameOf(id) }}.`,
-+    ];
-+    toastManager.add(
-+      stackedThreadToast({
-+        type: "warning",
-+        title: gt`Some access may remain`,
-+        description: lines.filter((line) => line !== null).join(" "),
-+        timeout: 0,
-+        data: { fullDescription: true },
-+      }),
-+    );
-+  };
-+
-+  const turnOn = async (id: EnvironmentId) => {
-+    const results = await Promise.all(
-+      linksToRestore(useDevices.getState(), id, live).map(async (each) => {
-+        const [url, ...alternateUrls] = each.urls;
-+        if (url === undefined) return { each, ok: false };
-+        const code = await mintPairingCodeOn(each.environmentId, each.access);
-+        if (Result.isFailure(code)) return { each, ok: false };
-+        const result = await link({
-+          environmentId: each.hostId,
-+          input: {
-+            url,
-+            ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
-+            pairingCode: code.success,
-+            access: each.access,
-+            expectedEnvironmentId: each.environmentId,
-+            expectedLabel: each.label,
-+          },
-+        });
-+        return { each, ok: result._tag === "Success" };
-+      }),
-+    );
-+    const failed = results.filter(({ ok }) => !ok).map(({ each }) => each);
-+    const latest = useDevices.getState();
-+    const weight = latest.weights[id];
-+    save(switchedOn(latest, id, failed));
-+    if (weight !== undefined) setWeight(id, weight);
-+    const [first] = failed;
-+    if (first === undefined) return;
-+    toastManager.add({
-+      type: "warning",
-+      title: gt`Not every link was restored`,
-+      description: gt`Link ${{ name: first.label }} again.`,
-+    });
-+    setDialog({
-+      hostId: first.hostId,
-+      prefill: addressPrefill(first.environmentId, first.label, first.urls),
-+    });
-+  };
-+
-+  const toggle = async (id: EnvironmentId, on: boolean) => {
-+    if (switchLock.current) return;
-+    const linked = live.some((each) => touches(each, id));
-+    if (on && !useDevices.getState().off.includes(id) && !linked) {
-+      const remembered = saved.links.find((each) => each.environmentId === id);
-+      setDialog({
-+        hostId: primaryId,
-+        prefill:
-+          environmentOf(id) === undefined && remembered !== undefined
-+            ? addressPrefill(id, remembered.label, remembered.urls)
-+            : { choice: id },
-+      });
-+      return;
-+    }
-+    switchLock.current = true;
-+    setSwitching(id);
-+    // [cheesecake] no finally: the React Compiler cannot follow it
-+    const done = () => {
-+      switchLock.current = false;
-+      setSwitching(null);
-+    };
-+    await (on ? turnOn(id) : turnOff(id)).then(done, (error: unknown) => {
-+      done();
-+      throw error;
-+    });
-+  };
-+
-+  const stopAll = async (running: typeof threads) => {
-+    if (stopLock.current) return;
-+    stopLock.current = true;
-+    const results = await Promise.all(
-+      running.map((thread) =>
-+        interrupt({ environmentId: thread.environmentId, input: { threadId: thread.id } }),
-+      ),
-+    );
-+    stopLock.current = false;
-+    if (results.some((result) => result._tag === "Failure")) {
-+      toastManager.add({ type: "error", title: gt`Not every chat stopped` });
-+    }
-+  };
-+
-+  const running = (id: EnvironmentId) =>
-+    threads.filter(
-+      (thread) => thread.environmentId === id && threadRuntimeIsActive(thread.runtime),
-+    );
-+  const peers = screens?.peers ?? [];
-+  const machines = otherIds.map((id) => {
-+    const environment = environmentOf(id);
-+    // [cheesecake] this computer's own link first
-+    const toIt = summaries
-+      .filter(({ summary }) => summary.environmentId === id)
-+      .sort(
-+        (left, right) => Number(right.hostId === primaryId) - Number(left.hostId === primaryId),
-+      );
-+    const remembered = saved.links.filter((each) => each.environmentId === id);
-+    const urls = [
-+      ...toIt.flatMap(({ summary }) => summary.urls),
-+      ...remembered.flatMap((each) => each.urls),
-+      ...(environment?.displayUrl ? [environment.displayUrl] : []),
-+    ];
-+    const label = nameOf(id);
-+    return { id, environment, label, toIt, remembered, peer: peerFor(peers, label, urls) };
-+  });
-+  const screenButton = (key: string, peer: Peer, label: string) => {
-+    if (!hasScreens(target)) return null;
-+    const busy = step?.key === key;
-+    return (
-+      <div className="flex flex-wrap items-center gap-2">
-+        <Button
-+          size="sm"
-+          variant="outline"
-+          disabled={!peer.online || step !== null || screens === null}
-+          aria-label={gt`Open screen of ${{ name: label }}`}
-+          onClick={() =>
-+            void screenTask(key, async () => {
-+              if (!screens?.viewer) {
-+                await installViewer(target, (text) => setStep({ key, text }));
-+              }
-+              return openScreen(target, peer.ip);
-+            })
-+          }
-+        >
-+          {busy ? <Spinner aria-hidden /> : null}
-+          <T>Open screen</T>
-+        </Button>
-+        {!peer.online ? (
-+          <span className={MUTED}>
-+            <T>That computer is offline.</T>
-+          </span>
-+        ) : busy && step.text ? (
-+          <span role="status" className={MUTED}>
-+            {step.text}
-+          </span>
-+        ) : null}
-+      </div>
-+    );
-+  };
-+
-+  const linkButton = (
-+    <Button
-+      size="sm"
-+      variant="outline"
-+      disabled={!canLink}
-+      onClick={() => setDialog({ hostId: primaryId })}
-+    >
-+      <T>Link a device</T>
-+    </Button>
-+  );
-+
-+  const allowedName =
-+    peers.find((peer) => peer.ip === screens?.host.allowed || peer.name === screens?.host.allowed)
-+      ?.name ??
-+    screens?.host.allowed ??
-+    gt`the chosen computer`;
-+  const hostChoices = peers.filter((peer) => isWindows(peer) && peer.online);
-+  const items = preferences.map((entry) => ({ ...entry, label: m(entry.label) }));
-+
++  const model = useDevicesModel(primaryId);
++  const { machines, linkButton } = model;
 +  return (
 +    <WorkspacePageContainer>
 +      <div className="flex flex-col gap-4 text-sm">
 +        {machines.length > 0 ? <div className="flex justify-end">{linkButton}</div> : null}
-+        <section aria-label={gt`This computer`} className={CARD}>
-+          <div>
-+            <h2 className="font-semibold">
-+              <T>This computer</T>
-+              {screens?.self ? ` · ${screens.self.name}` : null}
-+            </h2>
-+            <p
-+              className={MUTED}
-+            >{gt`Chats running here: ${{ count: running(primaryId).length }}`}</p>
-+          </div>
-+          {hasScreens(target) ? (
-+            <div className="flex flex-col gap-2">
-+              <h3 className="font-medium">
-+                <T>Screen of this computer</T>
-+              </h3>
-+              {screens === null ? (
-+                <p role="status" className={MUTED}>
-+                  {screenError ?? gt`Checking…`}
-+                </p>
-+              ) : screens.tailscale === "missing" ? (
-+                <p className={MUTED}>
-+                  <T>Install Tailscale to use screens.</T>
-+                </p>
-+              ) : screens.tailscale === "signed-out" ? (
-+                <p className={MUTED}>
-+                  <T>Turn on Tailscale and sign in to use screens.</T>
-+                </p>
-+              ) : !screens.host.ready ? (
-+                <div className="flex flex-wrap items-center gap-2">
-+                  <Menu>
-+                    <MenuTrigger
-+                      render={
-+                        <Button
-+                          size="sm"
-+                          variant="outline"
-+                          disabled={step !== null || hostChoices.length === 0}
-+                        />
-+                      }
-+                    >
-+                      <T>Set up</T>
-+                    </MenuTrigger>
-+                    <MenuPopup align="start">
-+                      {hostChoices.map((peer) => (
-+                        <MenuItem
-+                          key={peer.ip}
-+                          onClick={() =>
-+                            void screenTask("host", () =>
-+                              setUpHost(target, peer.ip, (text) => setStep({ key: "host", text })),
-+                            )
-+                          }
-+                        >
-+                          {peer.name}
-+                        </MenuItem>
-+                      ))}
-+                    </MenuPopup>
-+                  </Menu>
-+                  <span role="status" className={MUTED}>
-+                    {step?.key === "host" && step.text
-+                      ? step.text
-+                      : hostChoices.length === 0
-+                        ? gt`No other Windows computer is online.`
-+                        : gt`Choose which computer may open this screen.`}
-+                  </span>
-+                </div>
-+              ) : (
-+                <label className="flex min-h-7 items-center justify-between gap-3">
-+                  <span>{gt`Let ${{ name: allowedName }} open this screen`}</span>
-+                  <Switch
-+                    aria-label={gt`Let ${{ name: allowedName }} open this screen`}
-+                    checked={screens.host.open}
-+                    disabled={step !== null}
-+                    onCheckedChange={(on) => void screenTask("host", () => allowScreen(target, on))}
-+                  />
-+                </label>
-+              )}
-+              <p className={MUTED}>
-+                <T>Off by default and off again after a restart. Windows asks for permission.</T>
-+              </p>
-+            </div>
-+          ) : null}
-+        </section>
-+
++        <ThisComputerCard model={model} />
 +        {machines.length === 0 ? (
 +          <div className="flex flex-col items-start gap-2">
 +            <p className={MUTED}>
@@ -26868,116 +26290,11 @@ index 0000000000..a87226a320
 +            {linkButton}
 +          </div>
 +        ) : null}
-+
-+        {machines.map(({ id, environment, label, toIt, remembered, peer }) => {
-+          const off = isOff(saved, id, live);
-+          const linked = live.some((each) => touches(each, id));
-+          const connected = environment?.connection.phase === "connected";
-+          const first = toIt[0]?.summary;
-+          const health = first ? peerLinkHealth(first, DateTime.makeUnsafe(nowMinute)) : undefined;
-+          const state = environment
-+            ? connected
-+              ? gt`Connected`
-+              : gt`Not connected`
-+            : health
-+              ? peerLinkStatusText(health, gt)
-+              : !peer
-+                ? gt`Not added to this app`
-+                : peer.online
-+                  ? gt`Online`
-+                  : gt`Offline`;
-+          const access = first?.access ?? remembered[0]?.access;
-+          const chats = running(id);
-+          return (
-+            <section key={id} aria-label={label} className={CARD}>
-+              <div className="flex items-start justify-between gap-3">
-+                <div className="min-w-0">
-+                  <h2 className="truncate font-semibold">{label}</h2>
-+                  <State on={environment ? connected : health?.kind === "reachable"} word={state} />
-+                  <p className={MUTED}>
-+                    {off ? gt`Agents off` : linked ? gt`Linked` : gt`Not linked`}
-+                    {access ? ` · ${m(accessConfig[access].label)}` : null}
-+                  </p>
-+                </div>
-+                <label className="flex min-h-7 shrink-0 items-center gap-2">
-+                  {switching === id ? <Spinner aria-hidden /> : <T>Agents</T>}
-+                  <Switch
-+                    aria-label={gt`Agents may use ${{ name: label }}`}
-+                    checked={!off && linked}
-+                    disabled={loading || switching !== null || (!linked && !off && !canLink)}
-+                    onCheckedChange={(on) => void toggle(id, on)}
-+                  />
-+                </label>
-+              </div>
-+              {chats.length > 0 ? (
-+                <div className="flex flex-col gap-1">
-+                  <p className="font-medium">{gt`Running chats: ${{ count: chats.length }}`}</p>
-+                  {chats.slice(0, 3).map((thread) => (
-+                    <p key={thread.id} className={`truncate ${MUTED}`}>
-+                      {thread.title}
-+                    </p>
-+                  ))}
-+                  {chats.length > 3 ? (
-+                    <p className={MUTED}>{gt`and ${{ count: chats.length - 3 }} more`}</p>
-+                  ) : null}
-+                  {off ? (
-+                    <Button
-+                      size="sm"
-+                      variant="outline"
-+                      className="self-start"
-+                      aria-label={gt`Stop all chats on ${{ name: label }}`}
-+                      onClick={() => void stopAll(chats)}
-+                    >
-+                      <T>Stop all</T>
-+                    </Button>
-+                  ) : null}
-+                </div>
-+              ) : null}
-+              {balancing && environment ? (
-+                <div className="flex items-center justify-between gap-3">
-+                  <span>
-+                    <T>Load preference</T>
-+                  </span>
-+                  <Select
-+                    items={items}
-+                    value={loadPreferenceForWeight(weights[id])}
-+                    disabled={!hydrated || off}
-+                    onValueChange={(value) => {
-+                      if (value !== null) setWeight(id, value);
-+                    }}
-+                  >
-+                    <SelectTrigger
-+                      size="xs"
-+                      className="w-32"
-+                      aria-label={gt`${{ environment: label }} load preference`}
-+                    >
-+                      <SelectValue />
-+                    </SelectTrigger>
-+                    <SelectPopup align="end" alignItemWithTrigger={false}>
-+                      {items.map(({ value, label: text }) => (
-+                        <SelectItem key={value} value={value}>
-+                          {text}
-+                        </SelectItem>
-+                      ))}
-+                    </SelectPopup>
-+                  </Select>
-+                </div>
-+              ) : null}
-+              {peer ? screenButton(id, peer, label) : null}
-+            </section>
-+          );
-+        })}
++        {machines.map((machine) => (
++          <MachineCard key={machine.id} model={model} machine={machine} />
++        ))}
 +      </div>
-+      {dialog ? (
-+        <LinkEnvironmentDialog
-+          environmentId={dialog.hostId}
-+          open
-+          onOpenChange={(open) => {
-+            if (!open) setDialog(null);
-+          }}
-+          {...(dialog.prefill ? { prefill: dialog.prefill } : {})}
-+        />
-+      ) : null}
++      <LinkDialogHost model={model} />
 +    </WorkspacePageContainer>
 +  );
 +}
@@ -27268,6 +26585,571 @@ index 0000000000..4f2959e9ca
 +
 +/** What T3 calls the session of a link from a machine, on the machine it works on. */
 +export const sessionNameOf = (label: string) => `T3 Code · ${label}`;
+diff --git a/apps/web/src/mods/builtin/devices/files/pi-hub.mjs b/apps/web/src/mods/builtin/devices/files/pi-hub.mjs
+new file mode 100644
+index 0000000000..00b74f3994
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/files/pi-hub.mjs
+@@ -0,0 +1,559 @@
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
++// [cheesecake] Zenith's side of Raspberry Pi links: invite | serve | revoke <id> | state | mcp [ids]
++import { spawn } from "node:child_process";
++import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
++import fs from "node:fs";
++import http from "node:http";
++import net from "node:net";
++import os from "node:os";
++import path from "node:path";
++import { createInterface } from "node:readline";
++import tls from "node:tls";
++
++import { CIPHERS, frame, frames, TYPE } from "./z3-pi.mjs";
++
++const HERE = import.meta.dirname;
++const FOLDER = path.join(HERE, "pi");
++const STORE = path.join(FOLDER, "hub.json");
++const STATE = path.join(FOLDER, "state.json");
++export const LINK_PORT = Number(process.env.Z3_PI_PORT ?? 47291);
++const SCRIPT_PORT = LINK_PORT + 1;
++const INVITE_MS = 10 * 60_000;
++const ASK_MS = 150_000;
++
++const say = (mark) => process.stdout.write(`\n@@${JSON.stringify(mark)}\n`);
++const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
++const hash = (text) => createHash("sha256").update(text).digest("hex");
++
++function readJson(file, fallback) {
++  try {
++    return JSON.parse(fs.readFileSync(file, "utf8"));
++  } catch {
++    return fallback;
++  }
++}
++
++function writeJson(file, value) {
++  fs.mkdirSync(path.dirname(file), { recursive: true });
++  fs.writeFileSync(`${file}.part`, JSON.stringify(value, null, 2), { mode: 0o600 });
++  fs.renameSync(`${file}.part`, file);
++}
++
++const readStore = () => {
++  const store = readJson(STORE, {});
++  return {
++    control: typeof store.control === "string" ? store.control : randomBytes(24).toString("hex"),
++    devices: store.devices && typeof store.devices === "object" ? store.devices : {},
++    invites: store.invites && typeof store.invites === "object" ? store.invites : {},
++  };
++};
++
++/** Addresses a Pi may dial: Tailscale first, then the local network. */
++export function addresses(interfaces = os.networkInterfaces()) {
++  const all = Object.values(interfaces)
++    .flat()
++    .filter((each) => each && each.family === "IPv4" && !each.internal)
++    .map((each) => each.address);
++  const tailscale = all.filter((ip) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip));
++  return [...tailscale, ...all.filter((ip) => !tailscale.includes(ip))];
++}
++
++export const makeLink = (value) =>
++  `z3pi1.${Buffer.from(JSON.stringify(value)).toString("base64url")}`;
++
++const alive = (pid) => {
++  try {
++    process.kill(pid, 0);
++    return true;
++  } catch {
++    return false;
++  }
++};
++
++/** Starts the hub in the background unless it runs. */
++async function ensureHub() {
++  const state = readJson(STATE, {});
++  if (state.pid && alive(state.pid) && state.control) return;
++  const child = spawn(process.execPath, [import.meta.filename, "serve"], {
++    detached: true,
++    stdio: "ignore",
++    windowsHide: true,
++  });
++  child.unref();
++  for (let n = 0; n < 50; n += 1) {
++    await sleep(100);
++    const next = readJson(STATE, {});
++    if (next.pid === child.pid && next.control) return;
++  }
++  throw new Error("The Raspberry Pi hub did not start.");
++}
++
++async function invite(name) {
++  const store = readStore();
++  const id = randomBytes(8).toString("hex");
++  const secret = randomBytes(16).toString("hex");
++  const expires = Date.now() + INVITE_MS;
++  // [cheesecake] the secret is the handshake key; it works once and for ten minutes
++  store.invites[id] = { secret, expires, name: String(name ?? "").slice(0, 40) };
++  writeJson(STORE, store);
++  await ensureHub();
++  const hosts = addresses();
++  if (hosts.length === 0) throw new Error("This computer has no network address a Pi could reach.");
++  const link = makeLink({ h: hosts, p: LINK_PORT, i: id, s: secret, e: expires });
++  const script = fs.readFileSync(path.join(HERE, "z3-pi.mjs"));
++  const host = hosts[0];
++  const command = [
++    `curl -fsS http://${host}:${SCRIPT_PORT}/${id}/z3-pi.mjs -o z3-pi.mjs`,
++    `echo "${hash(script)}  z3-pi.mjs" | sha256sum -c --quiet`,
++    `node z3-pi.mjs join '${link}'`,
++  ].join(" && ");
++  const state = readJson(STATE, {});
++  writeJson(STATE, { ...state, invite: { id, link, command, expires } });
++}
++
++function revoke(id) {
++  const store = readStore();
++  delete store.devices[id];
++  writeJson(STORE, store);
++  const state = readJson(STATE, {});
++  writeJson(STATE, { ...state, revoked: [...(state.revoked ?? []), id].slice(-20) });
++}
++
++function serve() {
++  const store = readStore();
++  writeJson(STORE, store);
++  const live = new Map();
++  const failures = new Map();
++  const viewToken = randomBytes(16).toString("hex");
++  let controlPort = 0;
++  let viewPort = 0;
++
++  const publish = () => {
++    const now = readStore();
++    const old = readJson(STATE, {});
++    writeJson(STATE, {
++      pid: process.pid,
++      beat: Date.now(),
++      control: now.control,
++      controlPort,
++      viewPort,
++      linkPort: LINK_PORT,
++      invite:
++        old.invite && old.invite.expires > Date.now() && now.invites[old.invite.id]
++          ? old.invite
++          : null,
++      devices: Object.entries(now.devices).map(([id, device]) => ({
++        id,
++        name: device.name,
++        shell: device.shell === true,
++        online: live.has(id),
++        lastSeen: device.lastSeen ?? null,
++        view: live.has(id)
++          ? `http://127.0.0.1:${viewPort}/${viewToken}/${id}/vnc.html?autoconnect=1&resize=remote&reconnect=1&path=${viewToken}/${id}/websockify`
++          : null,
++      })),
++    });
++  };
++
++  const lookup = (identity) => {
++    const now = readStore();
++    const [kind, id] = String(identity).split(".");
++    if (kind === "i") {
++      const entry = now.invites[id];
++      if (!entry || entry.expires < Date.now()) return null;
++      // [cheesecake] single use: gone at the first try, right or wrong
++      delete now.invites[id];
++      writeJson(STORE, now);
++      return { kind, id, entry, key: Buffer.from(entry.secret, "hex") };
++    }
++    if (kind === "d" && now.devices[id])
++      return { kind, id, key: Buffer.from(now.devices[id].key, "hex") };
++    return null;
++  };
++
++  const server = tls.createServer({
++    ciphers: CIPHERS,
++    minVersion: "TLSv1.2",
++    maxVersion: "TLSv1.2",
++    pskCallback: (socket, identity) => {
++      const ip = socket.remoteAddress ?? "";
++      const recent = (failures.get(ip) ?? []).filter((at) => at > Date.now() - 60_000);
++      if (recent.length >= 10) return null;
++      const found = lookup(identity);
++      if (found === null) {
++        failures.set(ip, [...recent, Date.now()]);
++        return null;
++      }
++      socket.z3 = found;
++      return found.key;
++    },
++  });
++  server.on("tlsClientError", () => {});
++  server.on("secureConnection", (socket) => {
++    const who = socket.z3;
++    if (!who) return socket.destroy();
++    const channels = new Map();
++    const asks = new Map();
++    let next = 1;
++    const send = (type, channel, payload) => {
++      if (!socket.destroyed) socket.write(frame(type, channel, payload));
++    };
++    const read = frames((type, channel, payload) => {
++      if (type === TYPE.hello && who.kind === "i") {
++        const hello = JSON.parse(payload.toString("utf8"));
++        const id = randomBytes(8).toString("hex");
++        const key = randomBytes(32).toString("hex");
++        const now = readStore();
++        now.devices[id] = {
++          key,
++          name: String(who.entry.name || hello.name || "Raspberry Pi").slice(0, 40),
++          shell: hello.shell === true,
++          added: Date.now(),
++        };
++        writeJson(STORE, now);
++        const old = readJson(STATE, {});
++        if (old.invite?.id === who.id) writeJson(STATE, { ...old, invite: null });
++        send(TYPE.welcome, 0, { id, key });
++        socket.end();
++        publish();
++      } else if (type === TYPE.hello && who.kind === "d") {
++        const hello = JSON.parse(payload.toString("utf8"));
++        live.get(who.id)?.socket.destroy();
++        live.set(who.id, { socket, open, ask });
++        const now = readStore();
++        if (now.devices[who.id]) {
++          now.devices[who.id] = {
++            ...now.devices[who.id],
++            shell: hello.shell === true,
++            lastSeen: Date.now(),
++          };
++          writeJson(STORE, now);
++        }
++        publish();
++      } else if (type === TYPE.data) {
++        channels.get(channel)?.write(payload);
++      } else if (type === TYPE.close) {
++        channels.get(channel)?.destroy();
++        channels.delete(channel);
++      } else if (type === TYPE.answer) {
++        asks.get(channel)?.(JSON.parse(payload.toString("utf8")));
++        asks.delete(channel);
++      }
++    });
++    function open(local) {
++      const channel = next++;
++      channels.set(channel, local);
++      send(TYPE.open, channel, { to: "view" });
++      local.on("data", (chunk) => send(TYPE.data, channel, chunk));
++      local.on("close", () => {
++        if (channels.delete(channel)) send(TYPE.close, channel);
++      });
++      local.on("error", () => local.destroy());
++      return channel;
++    }
++    function ask(question) {
++      return new Promise((resolve) => {
++        const channel = next++;
++        const timer = setTimeout(() => {
++          asks.delete(channel);
++          resolve({ ok: false, error: "The Pi did not answer in time." });
++        }, ASK_MS);
++        asks.set(channel, (reply) => {
++          clearTimeout(timer);
++          resolve(reply);
++        });
++        send(TYPE.ask, channel, question);
++      });
++    }
++    socket.on("data", (chunk) => {
++      try {
++        read(chunk);
++      } catch {
++        socket.destroy();
++      }
++    });
++    const ping = setInterval(() => send(TYPE.ping, 0), 20_000);
++    socket.on("error", () => socket.destroy());
++    socket.on("close", () => {
++      clearInterval(ping);
++      for (const local of channels.values()) local.destroy();
++      for (const done of asks.values()) done({ ok: false, error: "The Pi went offline." });
++      if (live.get(who.id)?.socket === socket) live.delete(who.id);
++      publish();
++    });
++  });
++
++  // [cheesecake] the viewer: only with this run's token in the path, which is cut off before it goes on
++  const viewer = net.createServer((local) => {
++    let head = Buffer.alloc(0);
++    const first = (chunk) => {
++      head = Buffer.concat([head, chunk]);
++      const end = head.indexOf("\r\n\r\n");
++      if (end === -1) {
++        if (head.length > 16_384) local.destroy();
++        return;
++      }
++      local.off("data", first);
++      const [line, ...headers] = head.subarray(0, end).toString("latin1").split("\r\n");
++      const match = /^(\w+) \/([a-f0-9]{32})\/([a-f0-9]{16})(\/\S*) (HTTP\/1\.[01])$/.exec(line);
++      const device = match && live.get(match[3]);
++      if (!match || match[2] !== viewToken || !device) {
++        local.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
++        return;
++      }
++      // [cheesecake] one request per connection, so every path passes through here; a websocket stays open
++      const upgrade = headers.some((each) => /^upgrade:\s*websocket/i.test(each));
++      const kept = upgrade
++        ? headers
++        : [...headers.filter((each) => !/^connection:/i.test(each)), "Connection: close"];
++      const rewritten = Buffer.from([`${match[1]} ${match[4]} ${match[5]}`, ...kept].join("\r\n"));
++      device.open(local);
++      local.emit("data", Buffer.concat([rewritten, head.subarray(end)]));
++    };
++    local.on("data", first);
++    local.on("error", () => local.destroy());
++  });
++
++  // [cheesecake] agents' requests, from this computer only, with the token in hub.json
++  const control = http.createServer((request, response) => {
++    const reply = (status, value) => {
++      response.writeHead(status, { "content-type": "application/json" });
++      response.end(JSON.stringify(value));
++    };
++    const given = Buffer.from(String(request.headers.authorization ?? "").replace(/^Bearer /, ""));
++    const wanted = Buffer.from(readStore().control);
++    if (given.length !== wanted.length || !timingSafeEqual(given, wanted))
++      return reply(401, { ok: false, error: "No." });
++    let body = "";
++    request.on("data", (chunk) => {
++      body += chunk;
++      if (body.length > 1_000_000) request.destroy();
++    });
++    request.on("end", async () => {
++      try {
++        const question = JSON.parse(body || "{}");
++        if (request.url === "/devices")
++          return reply(200, { ok: true, devices: readJson(STATE, {}).devices ?? [] });
++        const device = live.get(String(question.device));
++        if (!device) return reply(200, { ok: false, error: "That Pi is offline." });
++        reply(200, await device.ask(question));
++      } catch (error) {
++        reply(200, { ok: false, error: String(error.message) });
++      }
++    });
++  });
++
++  // [cheesecake] hands out z3-pi.mjs, only for an open invite; the command checks its hash
++  const script = http.createServer((request, response) => {
++    const match = /^\/([a-f0-9]{16})\/z3-pi\.mjs$/.exec(request.url ?? "");
++    const entry = match && readStore().invites[match[1]];
++    if (!entry || entry.expires < Date.now()) {
++      response.writeHead(404);
++      return response.end();
++    }
++    response.writeHead(200, { "content-type": "text/javascript" });
++    response.end(fs.readFileSync(path.join(HERE, "z3-pi.mjs")));
++  });
++
++  const listen = (what, port, host) =>
++    new Promise((resolve, reject) => {
++      what.once("error", reject);
++      what.listen(port, host, () => resolve(what.address().port));
++    });
++
++  return (async () => {
++    await listen(server, LINK_PORT, "0.0.0.0");
++    await listen(script, SCRIPT_PORT, "0.0.0.0");
++    viewPort = await listen(viewer, 0, "127.0.0.1");
++    controlPort = await listen(control, 0, "127.0.0.1");
++    publish();
++    // [cheesecake] tidy expired invites, see revokes, and stop when nothing is left to serve
++    setInterval(() => {
++      const now = readStore();
++      let changed = false;
++      for (const [id, entry] of Object.entries(now.invites)) {
++        if (entry.expires < Date.now()) {
++          delete now.invites[id];
++          changed = true;
++        }
++      }
++      if (changed) writeJson(STORE, now);
++      for (const [id, device] of live) if (!now.devices[id]) device.socket.destroy();
++      if (Object.keys(now.devices).length === 0 && Object.keys(now.invites).length === 0) {
++        writeJson(STATE, { ...readJson(STATE, {}), pid: null, devices: [], invite: null });
++        process.exit(0);
++      }
++      publish();
++    }, 5000);
++    process.on("SIGTERM", () => process.exit(0));
++  })();
++}
++
++async function call(path_, question) {
++  const state = readJson(STATE, {});
++  if (!state.controlPort || !state.pid || !alive(state.pid))
++    throw new Error("Zenith's Raspberry Pi hub is not running. Open the Pi in Environments.");
++  const response = await fetch(`http://127.0.0.1:${state.controlPort}${path_}`, {
++    method: "POST",
++    headers: { authorization: `Bearer ${readStore().control}`, "content-type": "application/json" },
++    body: JSON.stringify(question),
++  });
++  const reply = await response.json();
++  if (!reply.ok) throw new Error(reply.error ?? "The Pi refused.");
++  return reply;
++}
++
++const shot = (reply, text) => [
++  {
++    type: "text",
++    text: `${text} Screenshot ${reply.width}x${reply.height}; use these pixels for x and y.`,
++  },
++  { type: "image", data: reply.png, mimeType: "image/png" },
++];
++
++async function mcp(allowed) {
++  const pick = async (pi) => {
++    const { devices } = await call("/devices", {});
++    const usable = devices.filter((device) => allowed.includes(device.id));
++    const device = pi
++      ? usable.find((each) => each.id === pi || each.name === pi)
++      : usable.length === 1
++        ? usable[0]
++        : null;
++    if (!device)
++      throw new Error(
++        `Name the Pi: ${usable.map((each) => `${each.name} (${each.id})`).join(", ") || "none is allowed"}.`,
++      );
++    return device;
++  };
++  const PI = {
++    type: "string",
++    description: "Which Pi, by name or id; may be left out when there is one.",
++  };
++  const tools = {
++    pi_list: {
++      description: "Lists the Raspberry Pis you may use, and whether each is online.",
++      inputSchema: { type: "object", properties: {} },
++      call: async () => {
++        const { devices } = await call("/devices", {});
++        const text = devices
++          .filter((device) => allowed.includes(device.id))
++          .map(
++            (device) =>
++              `${device.name} (${device.id}): ${device.online ? "online" : "offline"}${device.shell ? ", shell" : ""}`,
++          )
++          .join("\n");
++        return [{ type: "text", text: text || "No Pi is allowed." }];
++      },
++    },
++    pi_screenshot: {
++      description: "Takes a picture of a Raspberry Pi's desktop.",
++      inputSchema: { type: "object", properties: { pi: PI } },
++      call: async ({ pi }) => {
++        const device = await pick(pi);
++        return shot(
++          await call("/ask", { device: device.id, action: "screenshot" }),
++          `${device.name}.`,
++        );
++      },
++    },
++    pi_act: {
++      description:
++        'Mouse and keys on a Raspberry Pi\'s desktop, then a screenshot. Actions: {do:"click"|"double"|"move",x,y,button?}, {do:"drag",x,y,toX,toY}, {do:"scroll",x,y,dy}, {do:"key",keys:"ctrl+alt+t"}, {do:"type",text}, {do:"wait",ms}.',
++      inputSchema: {
++        type: "object",
++        properties: { pi: PI, actions: { type: "array", items: { type: "object" } } },
++        required: ["actions"],
++      },
++      call: async ({ pi, actions }) => {
++        const device = await pick(pi);
++        return shot(
++          await call("/ask", { device: device.id, action: "act", actions }),
++          `Done on ${device.name}.`,
++        );
++      },
++    },
++    pi_run: {
++      description:
++        "Runs a shell command on a Raspberry Pi as its user, like SSH, and returns its output. Stops after timeoutMs (default 120000).",
++      inputSchema: {
++        type: "object",
++        properties: { pi: PI, command: { type: "string" }, timeoutMs: { type: "number" } },
++        required: ["command"],
++      },
++      call: async ({ pi, command, timeoutMs }) => {
++        const device = await pick(pi);
++        const reply = await call("/ask", { device: device.id, action: "run", command, timeoutMs });
++        return [{ type: "text", text: `Exit ${reply.code}\n${reply.output}` }];
++      },
++    },
++  };
++  const send = (message) =>
++    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
++  const answers = {
++    initialize: ({ protocolVersion }) => ({
++      protocolVersion: protocolVersion ?? "2025-06-18",
++      capabilities: { tools: {} },
++      serverInfo: { name: "z3-pi", version: "1.0.0" },
++      instructions:
++        "Raspberry Pis linked to Zenith. Look with pi_screenshot before you act; pi_run works like SSH.",
++    }),
++    ping: () => ({}),
++    "tools/list": () => ({
++      tools: Object.entries(tools).map(([name, { description, inputSchema }]) => ({
++        name,
++        description,
++        inputSchema,
++      })),
++    }),
++    "tools/call": async ({ name, arguments: args = {} }) => {
++      try {
++        if (!Object.hasOwn(tools, name)) throw new Error(`Unknown tool: ${name}`);
++        return { content: await tools[name].call(args) };
++      } catch (error) {
++        return { content: [{ type: "text", text: error.message }], isError: true };
++      }
++    },
++  };
++  for await (const text of createInterface({ input: process.stdin })) {
++    if (text.trim() === "") continue;
++    let message;
++    try {
++      message = JSON.parse(text);
++    } catch {
++      continue;
++    }
++    if (message.id === undefined || !message.method) continue;
++    if (!Object.hasOwn(answers, message.method)) {
++      send({
++        id: message.id,
++        error: { code: -32601, message: `Unknown method: ${message.method}` },
++      });
++      continue;
++    }
++    void Promise.resolve(answers[message.method](message.params ?? {})).then((result) =>
++      send({ id: message.id, result }),
++    );
++  }
++}
++
++async function main() {
++  const [command, ...rest] = process.argv.slice(2);
++  if (command === "serve") return serve();
++  if (command === "mcp") return mcp(rest.filter((id) => /^[a-f0-9]{16}$/.test(id)));
++  try {
++    if (command === "invite") await invite(rest.join(" "));
++    else if (command === "revoke") {
++      if (!/^[a-f0-9]{16}$/.test(rest[0] ?? "")) throw new Error("Which Pi?");
++      revoke(rest[0]);
++    } else if (command === "state") {
++      if (Object.keys(readStore().devices).length > 0) await ensureHub();
++    } else throw new Error("Unknown command.");
++    say({ ok: true });
++  } catch (error) {
++    say({ ok: false, error: String(error?.message ?? error).slice(0, 300) });
++    process.exitCode = 1;
++  }
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();
 diff --git a/apps/web/src/mods/builtin/devices/files/screen.mjs b/apps/web/src/mods/builtin/devices/files/screen.mjs
 new file mode 100644
 index 0000000000..3653f481db
@@ -27737,6 +27619,2382 @@ index 0000000000..c4b60b6e61
 +  try { Set-Door $false } catch { }
 +}
 +Write-Json 'result.json' $answer
+diff --git a/apps/web/src/mods/builtin/devices/files/z3-pi.mjs b/apps/web/src/mods/builtin/devices/files/z3-pi.mjs
+new file mode 100644
+index 0000000000..f2f5d81e91
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/files/z3-pi.mjs
+@@ -0,0 +1,695 @@
++#!/usr/bin/env node
++/* oxlint-disable t3code/namespace-node-imports -- runs alone on the Raspberry Pi under plain Node 18+ */
++// [cheesecake] the Pi side of a Zenith link: dials out only, shows its desktop, runs what agents ask
++// [cheesecake] use: node z3-pi.mjs join <link> [--no-shell] | run | service | leave
++import { spawn } from "node:child_process";
++import fs from "node:fs";
++import net from "node:net";
++import os from "node:os";
++import path from "node:path";
++import tls from "node:tls";
++import zlib from "node:zlib";
++
++export const VERSION = 1;
++export const CIPHERS = "ECDHE-PSK-CHACHA20-POLY1305:ECDHE-PSK-AES256-CBC-SHA384";
++const CONFIG = path.join(
++  process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"),
++  "z3-pi",
++);
++const KEY_FILE = path.join(CONFIG, "link.json");
++const VNC_PORT = Number(process.env.Z3_PI_VNC_PORT ?? 5909);
++const VIEW_PORT = Number(process.env.Z3_PI_VIEW_PORT ?? 6089);
++const RUN_MS = 120_000;
++const OUTPUT_LIMIT = 20_000;
++
++// framing: u32 length of the rest, u8 type, u32 channel, payload
++export const TYPE = {
++  open: 1,
++  data: 2,
++  close: 3,
++  ask: 4,
++  answer: 5,
++  hello: 6,
++  ping: 7,
++  pong: 8,
++  welcome: 9,
++};
++
++export function frame(type, channel, payload = Buffer.alloc(0)) {
++  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(JSON.stringify(payload));
++  const head = Buffer.alloc(9);
++  head.writeUInt32BE(body.length + 5, 0);
++  head.writeUInt8(type, 4);
++  head.writeUInt32BE(channel, 5);
++  return Buffer.concat([head, body]);
++}
++
++/** Calls `onFrame(type, channel, payload)` for each whole frame. */
++export function frames(onFrame, limit = 8 * 1024 * 1024) {
++  let rest = Buffer.alloc(0);
++  return (chunk) => {
++    rest = rest.length === 0 ? chunk : Buffer.concat([rest, chunk]);
++    while (rest.length >= 4) {
++      const size = rest.readUInt32BE(0);
++      if (size < 5 || size > limit) throw new Error("Bad frame.");
++      if (rest.length < size + 4) return;
++      onFrame(rest.readUInt8(4), rest.readUInt32BE(5), rest.subarray(9, size + 4));
++      rest = rest.subarray(size + 4);
++    }
++  };
++}
++
++/** A link is z3pi1.<base64url JSON>: hosts, port, invite id, secret, expiry, name. */
++export function readLink(link) {
++  const match = /^z3pi1\.([A-Za-z0-9_-]+)$/.exec(String(link).trim());
++  if (!match) throw new Error("That is not a Zenith link.");
++  const value = JSON.parse(Buffer.from(match[1], "base64url").toString("utf8"));
++  if (
++    !Array.isArray(value.h) ||
++    !value.h.every((host) => typeof host === "string" && /^[\w.:-]+$/.test(host)) ||
++    !Number.isInteger(value.p) ||
++    typeof value.i !== "string" ||
++    !/^[a-f0-9]{32}$/.test(value.s)
++  ) {
++    throw new Error("That Zenith link is damaged.");
++  }
++  return value;
++}
++
++/** Tries each address in turn; resolves with the first secure connection. */
++export async function dial(hosts, port, identity, key) {
++  let last;
++  for (const host of hosts) {
++    try {
++      return await new Promise((resolve, reject) => {
++        const socket = tls.connect({
++          host,
++          port,
++          ciphers: CIPHERS,
++          minVersion: "TLSv1.2",
++          maxVersion: "TLSv1.2",
++          // [cheesecake] the shared key is the proof on both sides: no certificate
++          pskCallback: () => ({ identity, psk: Buffer.from(key, "hex") }),
++          checkServerIdentity: () => undefined,
++          timeout: 8000,
++        });
++        socket.once("secureConnect", () => {
++          socket.setTimeout(0);
++          resolve(socket);
++        });
++        socket.once("timeout", () => socket.destroy(new Error(`No answer from ${host}.`)));
++        socket.once("error", reject);
++      });
++    } catch (error) {
++      last = error;
++    }
++  }
++  throw last ?? new Error("No address to try.");
++}
++
++const KEYS = {
++  enter: 0xff0d,
++  return: 0xff0d,
++  tab: 0xff09,
++  escape: 0xff1b,
++  esc: 0xff1b,
++  backspace: 0xff08,
++  delete: 0xffff,
++  home: 0xff50,
++  left: 0xff51,
++  up: 0xff52,
++  right: 0xff53,
++  down: 0xff54,
++  pageup: 0xff55,
++  pagedown: 0xff56,
++  end: 0xff57,
++  insert: 0xff63,
++  space: 0x20,
++  shift: 0xffe1,
++  ctrl: 0xffe3,
++  control: 0xffe3,
++  alt: 0xffe9,
++  super: 0xffeb,
++  meta: 0xffeb,
++};
++for (let n = 1; n <= 12; n += 1) KEYS[`f${n}`] = 0xffbd + n;
++
++export const keysymOf = (char) => {
++  if (char === "\n") return KEYS.enter;
++  if (char === "\t") return KEYS.tab;
++  const code = char.codePointAt(0);
++  return code < 0x100 ? code : 0x01000000 | code;
++};
++
++/** "ctrl+shift+t" as keysyms, modifiers first. */
++export function comboOf(text) {
++  return String(text)
++    .split("+")
++    .map((part) => {
++      const name = part.trim().toLowerCase();
++      if (Object.hasOwn(KEYS, name)) return KEYS[name];
++      if ([...part].length === 1) return keysymOf(part);
++      throw new Error(`Unknown key: ${part}`);
++    });
++}
++
++const CRC = new Uint32Array(256).map((_, n) => {
++  let c = n;
++  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
++  return c >>> 0;
++});
++const crc32 = (buffer) => {
++  let c = 0xffffffff;
++  for (const byte of buffer) c = CRC[(c ^ byte) & 0xff] ^ (c >>> 8);
++  return (c ^ 0xffffffff) >>> 0;
++};
++
++/** RGB rows as a PNG. */
++export function png(width, height, rgb) {
++  const rows = Buffer.alloc((width * 3 + 1) * height);
++  for (let y = 0; y < height; y += 1) {
++    rgb.copy(rows, y * (width * 3 + 1) + 1, y * width * 3, (y + 1) * width * 3);
++  }
++  const chunk = (type, data) => {
++    const size = Buffer.alloc(4);
++    size.writeUInt32BE(data.length);
++    const body = Buffer.concat([Buffer.from(type), data]);
++    const sum = Buffer.alloc(4);
++    sum.writeUInt32BE(crc32(body));
++    return Buffer.concat([size, body, sum]);
++  };
++  const head = Buffer.alloc(13);
++  head.writeUInt32BE(width, 0);
++  head.writeUInt32BE(height, 4);
++  head.set([8, 2, 0, 0, 0], 8);
++  return Buffer.concat([
++    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
++    chunk("IHDR", head),
++    chunk("IDAT", zlib.deflateSync(rows, { level: 6 })),
++    chunk("IEND", Buffer.alloc(0)),
++  ]);
++}
++
++/** One VNC session on this Pi's own screen; no password, as it only listens on 127.0.0.1. */
++export async function vnc(port = VNC_PORT, host = "127.0.0.1") {
++  const socket = net.connect(port, host);
++  let buffered = Buffer.alloc(0);
++  let wanted = null;
++  const take = (size) =>
++    new Promise((resolve, reject) => {
++      wanted = { size, resolve, reject };
++      pump();
++    });
++  const pump = () => {
++    if (wanted === null || buffered.length < wanted.size) return;
++    const { size, resolve } = wanted;
++    wanted = null;
++    const out = buffered.subarray(0, size);
++    buffered = buffered.subarray(size);
++    resolve(out);
++  };
++  socket.on("data", (chunk) => {
++    buffered = Buffer.concat([buffered, chunk]);
++    pump();
++  });
++  const failed = (error) => wanted?.reject(error ?? new Error("The desktop closed."));
++  socket.on("error", failed);
++  socket.on("close", () => failed());
++  await new Promise((resolve, reject) => {
++    socket.once("connect", resolve);
++    socket.once("error", reject);
++  });
++  const version = (await take(12)).toString("latin1");
++  if (!version.startsWith("RFB 003.")) throw new Error("Not a VNC server.");
++  socket.write("RFB 003.008\n");
++  const count = (await take(1))[0];
++  if (count === 0) throw new Error("The desktop refused the connection.");
++  const types = [...(await take(count))];
++  if (!types.includes(1))
++    throw new Error("The desktop wants a password; z3-pi starts its own without one.");
++  socket.write(Buffer.from([1]));
++  if ((await take(4)).readUInt32BE(0) !== 0) throw new Error("The desktop refused the connection.");
++  socket.write(Buffer.from([1]));
++  const init = await take(24);
++  const width = init.readUInt16BE(0);
++  const height = init.readUInt16BE(2);
++  await take(init.readUInt32BE(20));
++  const format = Buffer.alloc(20);
++  format.writeUInt8(0, 0);
++  format.set([32, 24, 0, 1], 4);
++  format.writeUInt16BE(255, 8);
++  format.writeUInt16BE(255, 10);
++  format.writeUInt16BE(255, 12);
++  format.set([16, 8, 0], 14);
++  socket.write(format);
++  const encodings = Buffer.alloc(8);
++  encodings.writeUInt8(2, 0);
++  encodings.writeUInt16BE(1, 2);
++  encodings.writeInt32BE(0, 4);
++  socket.write(encodings);
++  let pointer = { x: 0, y: 0, mask: 0 };
++  const point = (x, y, mask) => {
++    pointer = {
++      x: Math.max(0, Math.min(width - 1, Math.round(x))),
++      y: Math.max(0, Math.min(height - 1, Math.round(y))),
++      mask,
++    };
++    const message = Buffer.alloc(6);
++    message.writeUInt8(5, 0);
++    message.writeUInt8(mask, 1);
++    message.writeUInt16BE(pointer.x, 2);
++    message.writeUInt16BE(pointer.y, 4);
++    socket.write(message);
++  };
++  const key = (sym, down) => {
++    const message = Buffer.alloc(8);
++    message.writeUInt8(4, 0);
++    message.writeUInt8(down ? 1 : 0, 1);
++    message.writeUInt32BE(sym >>> 0, 4);
++    socket.write(message);
++  };
++  return {
++    width,
++    height,
++    close: () => socket.destroy(),
++    point,
++    key,
++    get pointer() {
++      return pointer;
++    },
++    /** The whole screen as RGB, at most `maxWidth` wide. */
++    async grab(maxWidth = 1280) {
++      const ask = Buffer.alloc(10);
++      ask.writeUInt8(3, 0);
++      ask.writeUInt8(0, 1);
++      ask.writeUInt16BE(width, 6);
++      ask.writeUInt16BE(height, 8);
++      socket.write(ask);
++      const pixels = Buffer.alloc(width * height * 4);
++      for (;;) {
++        const type = (await take(1))[0];
++        if (type === 2) continue;
++        if (type === 1) {
++          const head = await take(5);
++          await take(head.readUInt16BE(3) * 6);
++          continue;
++        }
++        if (type === 3) {
++          const head = await take(7);
++          await take(head.readUInt32BE(3));
++          continue;
++        }
++        if (type !== 0) throw new Error(`Unexpected VNC message ${type}.`);
++        const rects = (await take(3)).readUInt16BE(1);
++        for (let r = 0; r < rects; r += 1) {
++          const head = await take(12);
++          const [x, y, w, h] = [0, 2, 4, 6].map((at) => head.readUInt16BE(at));
++          if (head.readInt32BE(8) !== 0) throw new Error("Unexpected VNC encoding.");
++          const data = await take(w * h * 4);
++          for (let row = 0; row < h; row += 1) {
++            data.copy(pixels, ((y + row) * width + x) * 4, row * w * 4, (row + 1) * w * 4);
++          }
++        }
++        break;
++      }
++      const scale = Math.min(1, maxWidth / width);
++      const outW = Math.max(1, Math.round(width * scale));
++      const outH = Math.max(1, Math.round(height * scale));
++      const rgb = Buffer.alloc(outW * outH * 3);
++      for (let y = 0; y < outH; y += 1) {
++        const sy = Math.min(height - 1, Math.floor(y / scale));
++        for (let x = 0; x < outW; x += 1) {
++          const at = (sy * width + Math.min(width - 1, Math.floor(x / scale))) * 4;
++          const to = (y * outW + x) * 3;
++          // [cheesecake] little-endian 32 bit with red at shift 16: B G R x
++          rgb[to] = pixels[at + 2];
++          rgb[to + 1] = pixels[at + 1];
++          rgb[to + 2] = pixels[at];
++        }
++      }
++      return { width: outW, height: outH, scale, png: png(outW, outH, rgb) };
++    },
++  };
++}
++
++const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
++
++/** Runs agents' desktop actions; coordinates are in screenshot pixels. */
++export async function act(session, actions, scale = 1) {
++  const at = (n) => Number(n) / scale;
++  for (const step of actions) {
++    const button = { left: 1, middle: 2, right: 4 }[step.button ?? "left"] ?? 1;
++    switch (step.do) {
++      case "move":
++        session.point(at(step.x), at(step.y), 0);
++        break;
++      case "click":
++      case "double":
++        for (let n = 0; n < (step.do === "double" ? 2 : 1); n += 1) {
++          session.point(at(step.x), at(step.y), button);
++          await sleep(30);
++          session.point(at(step.x), at(step.y), 0);
++          await sleep(60);
++        }
++        break;
++      case "drag":
++        session.point(at(step.x), at(step.y), 1);
++        await sleep(60);
++        session.point(at(step.toX), at(step.toY), 1);
++        await sleep(60);
++        session.point(at(step.toX), at(step.toY), 0);
++        break;
++      case "scroll": {
++        const mask = step.dy < 0 ? 8 : step.dy > 0 ? 16 : step.dx < 0 ? 32 : 64;
++        for (let n = 0; n < Math.min(30, Math.abs(step.dy || step.dx || 3)); n += 1) {
++          session.point(at(step.x), at(step.y), mask);
++          session.point(at(step.x), at(step.y), 0);
++          await sleep(20);
++        }
++        break;
++      }
++      case "key": {
++        const syms = comboOf(step.keys);
++        for (const sym of syms) session.key(sym, true);
++        for (const sym of [...syms].reverse()) session.key(sym, false);
++        break;
++      }
++      case "type":
++        for (const char of String(step.text).slice(0, 4000)) {
++          const sym = keysymOf(char);
++          session.key(sym, true);
++          session.key(sym, false);
++          await sleep(6);
++        }
++        break;
++      case "wait":
++        await sleep(Math.min(10_000, Number(step.ms) || 500));
++        break;
++      default:
++        throw new Error(`Unknown action: ${step.do}`);
++    }
++  }
++}
++
++/** A shell command, as over SSH; output is cut at OUTPUT_LIMIT. */
++export function runCommand(command, timeoutMs = RUN_MS) {
++  return new Promise((resolve) => {
++    const child = spawn("bash", ["-lc", command], {
++      cwd: os.homedir(),
++      stdio: ["ignore", "pipe", "pipe"],
++      detached: true,
++    });
++    let output = "";
++    const add = (chunk) => {
++      if (output.length < OUTPUT_LIMIT) output += chunk.toString("utf8");
++    };
++    child.stdout.on("data", add);
++    child.stderr.on("data", add);
++    const timer = setTimeout(
++      () => {
++        try {
++          process.kill(-child.pid, "SIGKILL");
++        } catch {
++          child.kill("SIGKILL");
++        }
++        output += `\n[stopped after ${Math.round(timeoutMs / 1000)} s]`;
++      },
++      Math.min(timeoutMs, 600_000),
++    );
++    child.on("error", (error) => {
++      clearTimeout(timer);
++      resolve({ code: -1, output: String(error.message) });
++    });
++    child.on("close", (code) => {
++      clearTimeout(timer);
++      resolve({ code, output: output.slice(0, OUTPUT_LIMIT) });
++    });
++  });
++}
++
++const which = (name) =>
++  (process.env.PATH ?? "")
++    .split(":")
++    .map((folder) => path.join(folder, name))
++    .find((file) => fs.existsSync(file));
++
++const listening = (port) =>
++  new Promise((resolve) => {
++    const socket = net.connect(port, "127.0.0.1");
++    socket.once("connect", () => {
++      socket.destroy();
++      resolve(true);
++    });
++    socket.once("error", () => resolve(false));
++  });
++
++const children = [];
++
++/** Its own VNC server and web viewer, both on 127.0.0.1 only. */
++async function startDesktop() {
++  if (!(await listening(VNC_PORT))) {
++    const wayland =
++      process.env.WAYLAND_DISPLAY || fs.existsSync(`/run/user/${process.getuid?.()}/wayland-0`);
++    if (wayland && which("wayvnc")) {
++      const empty = path.join(CONFIG, "wayvnc.conf");
++      fs.writeFileSync(empty, "");
++      children.push(
++        spawn("wayvnc", ["-C", empty, "-r", "127.0.0.1", String(VNC_PORT)], {
++          stdio: "ignore",
++          env: { WAYLAND_DISPLAY: "wayland-0", ...process.env },
++        }),
++      );
++    } else if (which("x11vnc")) {
++      children.push(
++        spawn(
++          "x11vnc",
++          [
++            "-localhost",
++            "-rfbport",
++            String(VNC_PORT),
++            "-display",
++            process.env.DISPLAY ?? ":0",
++            "-nopw",
++            "-forever",
++            "-shared",
++            "-quiet",
++          ],
++          { stdio: "ignore" },
++        ),
++      );
++    } else {
++      console.log("No VNC server found: sudo apt install -y x11vnc (X11) or wayvnc (Wayland).");
++    }
++  }
++  if (!(await listening(VIEW_PORT))) {
++    const web = ["/usr/share/novnc", "/usr/share/webapps/novnc"].find((folder) =>
++      fs.existsSync(folder),
++    );
++    if (which("websockify") && web) {
++      children.push(
++        spawn("websockify", ["--web", web, `127.0.0.1:${VIEW_PORT}`, `127.0.0.1:${VNC_PORT}`], {
++          stdio: "ignore",
++        }),
++      );
++    } else {
++      console.log("No web viewer found: sudo apt install -y novnc websockify");
++    }
++  }
++}
++
++const readSaved = () => {
++  try {
++    return JSON.parse(fs.readFileSync(KEY_FILE, "utf8"));
++  } catch {
++    return null;
++  }
++};
++
++function save(value) {
++  fs.mkdirSync(CONFIG, { recursive: true, mode: 0o700 });
++  fs.writeFileSync(`${KEY_FILE}.part`, JSON.stringify(value), { mode: 0o600 });
++  fs.renameSync(`${KEY_FILE}.part`, KEY_FILE);
++}
++
++/** Trades the one-time link for this Pi's own key. */
++export async function join(link, { shell = true, name = os.hostname() } = {}) {
++  const value = readLink(link);
++  if (typeof value.e === "number" && Date.now() > value.e)
++    throw new Error("This link has expired. Make a new one in Zenith.");
++  const socket = await dial(value.h, value.p, `i.${value.i}`, value.s);
++  const welcome = await new Promise((resolve, reject) => {
++    const read = frames((type, _channel, payload) => {
++      if (type === TYPE.welcome) resolve(JSON.parse(payload.toString("utf8")));
++    });
++    socket.on("data", (chunk) => {
++      try {
++        read(chunk);
++      } catch (error) {
++        reject(error);
++      }
++    });
++    socket.once("close", () => reject(new Error("Zenith closed the link.")));
++    socket.write(frame(TYPE.hello, 0, { name, version: VERSION, shell }));
++  });
++  socket.destroy();
++  if (!/^[a-f0-9]{16}$/.test(welcome.id) || !/^[a-f0-9]{64}$/.test(welcome.key))
++    throw new Error("Zenith gave a bad key.");
++  save({ hosts: value.h, port: value.p, id: welcome.id, key: welcome.key, shell, name });
++  return welcome.id;
++}
++
++/** Stays linked, dialling again after a drop; never listens on the network. */
++export async function stay(saved = readSaved(), { once = false } = {}) {
++  if (saved === null) throw new Error("Not linked yet: node z3-pi.mjs join <link>");
++  await startDesktop();
++  let wait = 1000;
++  for (;;) {
++    try {
++      const socket = await dial(saved.hosts, saved.port, `d.${saved.id}`, saved.key);
++      wait = 1000;
++      console.log(`Linked to Zenith at ${socket.remoteAddress}.`);
++      await serveLink(socket, saved);
++      console.log("The link dropped.");
++    } catch (error) {
++      console.log(`Could not reach Zenith: ${error.message}`);
++    }
++    if (once) return;
++    await sleep(wait);
++    wait = Math.min(wait * 2, 30_000);
++  }
++}
++
++/** One live link: view channels go to the local viewer only; asks run actions. */
++function serveLink(socket, saved) {
++  return new Promise((resolve) => {
++    const channels = new Map();
++    const send = (type, channel, payload) => {
++      if (!socket.destroyed) socket.write(frame(type, channel, payload));
++    };
++    const read = frames((type, channel, payload) => {
++      if (type === TYPE.open) {
++        // [cheesecake] the only place Zenith can reach: this Pi's own viewer
++        const local = net.connect(VIEW_PORT, "127.0.0.1");
++        channels.set(channel, local);
++        local.on("data", (chunk) => send(TYPE.data, channel, chunk));
++        local.on("close", () => {
++          if (channels.delete(channel)) send(TYPE.close, channel);
++        });
++        local.on("error", () => local.destroy());
++      } else if (type === TYPE.data) {
++        channels.get(channel)?.write(payload);
++      } else if (type === TYPE.close) {
++        const local = channels.get(channel);
++        channels.delete(channel);
++        local?.destroy();
++      } else if (type === TYPE.ping) {
++        send(TYPE.pong, 0);
++      } else if (type === TYPE.ask) {
++        void answer(JSON.parse(payload.toString("utf8")), saved).then((reply) =>
++          send(TYPE.answer, channel, reply),
++        );
++      }
++    });
++    socket.on("data", (chunk) => {
++      try {
++        read(chunk);
++      } catch {
++        socket.destroy();
++      }
++    });
++    const end = () => {
++      for (const local of channels.values()) local.destroy();
++      channels.clear();
++      resolve();
++    };
++    socket.once("close", end);
++    socket.on("error", () => socket.destroy());
++    send(TYPE.hello, 0, { name: saved.name, version: VERSION, shell: saved.shell });
++  });
++}
++
++let desk = Promise.resolve();
++
++/** One agent request at a time on the desktop. */
++export async function answer(ask, saved) {
++  try {
++    if (ask.action === "run") {
++      if (!saved.shell) throw new Error("This Pi was linked without the shell.");
++      return {
++        ok: true,
++        ...(await runCommand(String(ask.command), Number(ask.timeoutMs) || RUN_MS)),
++      };
++    }
++    const work = desk.then(async () => {
++      const session = await vnc();
++      try {
++        if (ask.action === "act") {
++          const scale = Math.min(1, 1280 / session.width);
++          await act(session, Array.isArray(ask.actions) ? ask.actions : [], scale);
++          await sleep(300);
++        } else if (ask.action !== "screenshot") {
++          throw new Error(`Unknown action: ${ask.action}`);
++        }
++        const shot = await session.grab();
++        return {
++          ok: true,
++          width: shot.width,
++          height: shot.height,
++          png: shot.png.toString("base64"),
++        };
++      } finally {
++        session.close();
++      }
++    });
++    desk = work.catch(() => {});
++    return await work;
++  } catch (error) {
++    return { ok: false, error: String(error?.message ?? error) };
++  }
++}
++
++function service() {
++  const unit = path.join(os.homedir(), ".config", "systemd", "user", "z3-pi.service");
++  fs.mkdirSync(path.dirname(unit), { recursive: true });
++  fs.writeFileSync(
++    unit,
++    `[Unit]\nDescription=Zenith link\nAfter=graphical-session.target network-online.target\n\n[Service]\nExecStart=${process.execPath} ${path.resolve(import.meta.filename)} run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n`,
++  );
++  spawn("systemctl", ["--user", "daemon-reload"], { stdio: "inherit" }).on("close", () =>
++    spawn("systemctl", ["--user", "enable", "--now", "z3-pi"], { stdio: "inherit" }),
++  );
++  console.log(`Wrote ${unit}. It starts when you sign in to the desktop.`);
++}
++
++function leave() {
++  fs.rmSync(KEY_FILE, { force: true });
++  console.log("This Pi forgot its link. Unlink it in Zenith too.");
++}
++
++async function main() {
++  const [command, link, ...rest] = process.argv.slice(2);
++  process.on("exit", () => children.forEach((child) => child.kill()));
++  process.on("SIGTERM", () => process.exit(0));
++  process.on("SIGINT", () => process.exit(0));
++  if (command === "join") {
++    if (!link) throw new Error("Paste the link from Zenith: node z3-pi.mjs join <link>");
++    const id = await join(link, { shell: !rest.includes("--no-shell") });
++    console.log(`Linked as ${id}. Run "node z3-pi.mjs service" to stay linked after a restart.`);
++    await stay();
++  } else if (command === "run") {
++    await stay();
++  } else if (command === "service") {
++    service();
++  } else if (command === "leave") {
++    leave();
++  } else {
++    console.log("node z3-pi.mjs join <link> [--no-shell] | run | service | leave");
++  }
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
++  main().catch((error) => {
++    console.error(error.message);
++    process.exitCode = 1;
++  });
++}
+diff --git a/apps/web/src/mods/builtin/devices/inEnvironments.tsx b/apps/web/src/mods/builtin/devices/inEnvironments.tsx
+new file mode 100644
+index 0000000000..c2b4601e98
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/inEnvironments.tsx
+@@ -0,0 +1,281 @@
++/** Linked computers as views beside the sandboxes; loaded once one is added. */
++import { useAtomValue } from "@effect/atom-react";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import { useNavigate } from "@tanstack/react-router";
++import { T, useGT } from "gt-react";
++import { EllipsisIcon, MonitorIcon, PlusIcon } from "lucide-react";
++import { createPortal } from "react-dom";
++
++import { LinkEnvironmentDialog } from "../../../components/settings/LinkedEnvironmentsSettings";
++import { Button } from "../../../components/ui/button";
++import {
++  Menu,
++  MenuGroup,
++  MenuGroupLabel,
++  MenuItem,
++  MenuPopup,
++  MenuSeparator,
++  MenuTrigger,
++} from "../../../components/ui/menu";
++import { Spinner } from "../../../components/ui/spinner";
++import { cn } from "../../../lib/utils";
++import { usePrimaryEnvironmentId } from "../../../state/environments";
++import { peerLinkEnvironment } from "../../../state/peerLinks";
++import type { DeviceView } from "../environment/deviceViews";
++import { PaneMaximizeButton } from "../environment/ViewPane";
++import { useFolders, type FolderTarget } from "../wallpaper/folderWallpapers";
++import {
++  describeMachine,
++  DevicesHost,
++  MachineCard,
++  MUTED,
++  useDevicesHost,
++  useMachineList,
++} from "./model";
++
++import { piViewId, usePi } from "./pi";
++
++export { DevicesHost };
++import { PiLinkDialog as PiLinkDialogLazyFree } from "./piViews";
++
++export { PiPane } from "./piViews";
++
++/** One linked computer, framed like a sandbox view. */
++export function DevicePane({
++  view,
++  alone = true,
++  focused = false,
++  onFocus,
++  desk,
++  onRemove,
++}: {
++  readonly view: DeviceView;
++  readonly alone?: boolean;
++  readonly focused?: boolean;
++  readonly onFocus?: () => void;
++  readonly desk?: HTMLElement | null;
++  readonly onRemove: () => void;
++}) {
++  const gt = useGT();
++  const model = useDevicesHost((host) => host.model);
++  const machine = model?.machines.find((each) => each.id === view.id);
++  const about = model && machine ? describeMachine(model, machine, gt) : null;
++  const name = machine?.label ?? view.label;
++
++  const controls = (
++    <>
++      <div role="status" className="flex min-w-0 flex-1 items-center">
++        {about ? (
++          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
++            <span
++              aria-hidden
++              className={cn(
++                "size-1.5 shrink-0 rounded-full",
++                about.on ? "bg-foreground" : "border border-foreground/40",
++              )}
++            />
++            <span className="truncate">{about.state}</span>
++          </span>
++        ) : null}
++      </div>
++      <PaneMaximizeButton
++        desk={desk}
++        alone={alone}
++        focused={focused}
++        canFullscreen={false}
++        onFocus={onFocus}
++        onFullscreen={() => {}}
++      />
++      <Menu>
++        <MenuTrigger
++          render={
++            <Button
++              size="icon-xs"
++              variant="ghost"
++              className="size-7"
++              aria-label={gt`More for ${{ name }}`}
++            />
++          }
++        >
++          <EllipsisIcon />
++        </MenuTrigger>
++        <MenuPopup align="end">
++          <MenuItem onClick={onRemove}>
++            <T>Remove from Environments</T>
++          </MenuItem>
++        </MenuPopup>
++      </Menu>
++    </>
++  );
++
++  return (
++    <section
++      aria-label={name}
++      className={cn(
++        "@container flex min-h-0 min-w-0 flex-col overflow-hidden bg-card",
++        desk === undefined ? "rounded-2xl border" : "flex-1",
++      )}
++    >
++      {desk === undefined ? (
++        <header className="flex h-10 shrink-0 items-center gap-2 border-b ps-3 pe-1.5 text-xs">
++          <h2 className="shrink-0 font-medium">{name}</h2>
++          {controls}
++        </header>
++      ) : desk === null ? null : (
++        createPortal(controls, desk)
++      )}
++      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both text-sm">
++        <div className={cn(desk !== undefined && "mx-auto w-full max-w-xl py-4")}>
++          {model === null || (machine === undefined && model.loading) ? (
++            <div className="flex justify-center p-6">
++              <Spinner />
++            </div>
++          ) : machine === undefined ? (
++            <div className="flex flex-col items-start gap-2 p-4">
++              <p className={MUTED}>
++                <T>This computer is no longer linked to this app.</T>
++              </p>
++              <Button size="sm" variant="outline" onClick={onRemove}>
++                <T>Remove from Environments</T>
++              </Button>
++            </div>
++          ) : (
++            <MachineCard model={model} machine={machine} framed={false} />
++          )}
++        </div>
++      </div>
++    </section>
++  );
++}
++
++function PiItems({
++  target,
++  added,
++  onAdd,
++  onLinkPi,
++}: {
++  readonly target: FolderTarget;
++  readonly added: readonly string[];
++  readonly onAdd: (view: DeviceView) => void;
++  readonly onLinkPi: () => void;
++}) {
++  const pi = usePi(target);
++  const free = pi.devices.filter((device) => !added.includes(piViewId(device.id)));
++  return (
++    <>
++      <MenuSeparator />
++      <MenuGroup>
++        <MenuGroupLabel>
++          <T>Raspberry Pi</T>
++        </MenuGroupLabel>
++        {free.map((device) => (
++          <MenuItem
++            key={device.id}
++            onClick={() => onAdd({ id: piViewId(device.id), label: device.name })}
++          >
++            <MonitorIcon aria-hidden />
++            {device.name}
++          </MenuItem>
++        ))}
++        <MenuItem onClick={onLinkPi}>
++          <PlusIcon aria-hidden />
++          <T>Link a Raspberry Pi…</T>
++        </MenuItem>
++      </MenuGroup>
++    </>
++  );
++}
++
++function MachineItems({
++  primaryId,
++  added,
++  onAdd,
++  onLink,
++  onLinkPi,
++}: {
++  readonly primaryId: EnvironmentId;
++  readonly added: readonly string[];
++  readonly onAdd: (view: DeviceView) => void;
++  readonly onLink: () => void;
++  readonly onLinkPi: () => void;
++}) {
++  const target = useFolders((folders) => folders.target);
++  const navigate = useNavigate();
++  const machines = useMachineList(primaryId);
++  const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(primaryId));
++  const free = machines.filter((machine) => !added.includes(machine.id));
++  return (
++    <>
++      <MenuGroup>
++        <MenuGroupLabel>
++          <T>Other devices</T>
++        </MenuGroupLabel>
++        {free.map((machine) => (
++          <MenuItem key={machine.id} onClick={() => onAdd(machine)}>
++            <MonitorIcon aria-hidden />
++            {machine.label}
++          </MenuItem>
++        ))}
++        {free.length === 0 ? (
++          <MenuItem disabled>
++            {machines.length === 0 ? (
++              <T>No other computer is linked yet</T>
++            ) : (
++              <T>Every linked computer is shown</T>
++            )}
++          </MenuItem>
++        ) : null}
++      </MenuGroup>
++      {target === null ? null : (
++        <PiItems target={target} added={added} onAdd={onAdd} onLinkPi={onLinkPi} />
++      )}
++      <MenuSeparator />
++      <MenuItem disabled={!canLink} onClick={onLink}>
++        <PlusIcon aria-hidden />
++        <T>Link a new device…</T>
++      </MenuItem>
++      <MenuItem onClick={() => void navigate({ to: "/devices" })}>
++        <T>All devices</T>
++      </MenuItem>
++    </>
++  );
++}
++
++/** What the plus menu offers from other computers. */
++export function DeviceMenuItems(props: {
++  readonly added: readonly string[];
++  readonly onAdd: (view: DeviceView) => void;
++  readonly onLink: () => void;
++  readonly onLinkPi: () => void;
++}) {
++  const primaryId = usePrimaryEnvironmentId();
++  return primaryId === null ? null : <MachineItems primaryId={primaryId} {...props} />;
++}
++
++/** Links a Raspberry Pi, once the Scratch folder is known. */
++export function NewPiDialog({
++  onLinked,
++  onClose,
++}: {
++  readonly onLinked: (view: DeviceView) => void;
++  readonly onClose: () => void;
++}) {
++  const target = useFolders((folders) => folders.target);
++  if (target === null) return null;
++  return <PiLinkDialogLazyFree target={target} onLinked={onLinked} onClose={onClose} />;
++}
++
++/** Links another computer to this one. */
++export function NewDeviceDialog({ onClose }: { readonly onClose: () => void }) {
++  const primaryId = usePrimaryEnvironmentId();
++  if (primaryId === null) return null;
++  return (
++    <LinkEnvironmentDialog
++      environmentId={primaryId}
++      open
++      onOpenChange={(open) => {
++        if (!open) onClose();
++      }}
++    />
++  );
++}
+diff --git a/apps/web/src/mods/builtin/devices/model.tsx b/apps/web/src/mods/builtin/devices/model.tsx
+new file mode 100644
+index 0000000000..9ced90809f
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/model.tsx
+@@ -0,0 +1,855 @@
++/** Linked computers: their state and actions, shared by the Devices page and Environments. */
++import { useAtomValue } from "@effect/atom-react";
++import { ANOTHER_ADDRESS, offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
++import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
++import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
++import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
++import {
++  AuthAccessReadScope,
++  AuthAccessWriteScope,
++  type AuthAccessSnapshot,
++} from "@t3tools/contracts/auth";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import * as DateTime from "effect/DateTime";
++import * as Result from "effect/Result";
++import { T, useGT, useMessages } from "gt-react";
++import { useEffect, useId, useRef, useState } from "react";
++import { create } from "zustand";
++
++import { accessConfig } from "../../../components/auth/ConnectAgentSurface";
++import {
++  LinkEnvironmentDialog,
++  peerLinkStatusText,
++  type LinkEnvironmentPrefill,
++} from "../../../components/settings/LinkedEnvironmentsSettings";
++import {
++  loadPreferenceForWeight,
++  preferences,
++} from "../../../components/settings/LoadBalancingSettings";
++import { Button } from "../../../components/ui/button";
++import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
++import {
++  Select,
++  SelectItem,
++  SelectPopup,
++  SelectTrigger,
++  SelectValue,
++} from "../../../components/ui/select";
++import { Spinner } from "../../../components/ui/spinner";
++import { Switch } from "../../../components/ui/switch";
++import { stackedThreadToast, toastManager } from "../../../components/ui/toast";
++import { useLiveRefresh } from "../../../hooks/useLiveRefresh";
++import { useNowMinute } from "../../../hooks/useNowMinute";
++import {
++  getClientSettings,
++  updateClientSettings,
++  useClientSettings,
++  useClientSettingsHydrated,
++} from "../../../hooks/useSettings";
++import { useStableCallback } from "../../../hooks/useStableCallback";
++import { appAtomRegistry } from "../../../rpc/atomRegistry";
++import { authEnvironment } from "../../../state/auth";
++import { environmentIdsKey } from "../../../state/environmentAtomList";
++import { useQuietThreadShells } from "../../../state/entities";
++import { useEnvironments, usePrimaryEnvironmentId } from "../../../state/environments";
++import { peerLinkEnvironment, peerLinkListsAtom, usePeerLinkHosts } from "../../../state/peerLinks";
++import { mintPairingCodeOn } from "../../../state/peerPairingCode";
++import { readEnvironmentScope } from "../../../state/session";
++import { threadEnvironment } from "../../../state/threads";
++import { useAtomCommand } from "../../../state/use-atom-command";
++import { useFolders } from "../wallpaper/folderWallpapers";
++import {
++  isOff,
++  linksToRestore,
++  save,
++  sessionNameOf,
++  switchedOff,
++  switchedOn,
++  touches,
++  useDevices,
++  type DeviceLink,
++} from "./devices";
++import {
++  allowScreen,
++  hasScreens,
++  installViewer,
++  openScreen,
++  peerFor,
++  readScreens,
++  setUpHost,
++  type Peer,
++  type ScreenState,
++} from "./screen";
++
++const QUIET = { reportFailure: false, reportDefect: false } as const;
++export const CARD = "flex flex-col gap-3 rounded-2xl border border-foreground/10 p-4";
++const PLAIN = "flex flex-col gap-3 p-4";
++export const MUTED = "text-muted-foreground text-sm";
++
++interface LinkDialog {
++  readonly hostId: EnvironmentId;
++  readonly prefill?: LinkEnvironmentPrefill;
++}
++
++const isWindows = (peer: Peer) => peer.os.toLowerCase() === "windows";
++
++const addressPrefill = (
++  environmentId: EnvironmentId,
++  label: string,
++  urls: readonly string[],
++): LinkEnvironmentPrefill => {
++  const [address, ...alternateAddresses] = urls;
++  return address === undefined
++    ? { choice: environmentId }
++    : {
++        choice: ANOTHER_ADDRESS,
++        address,
++        alternateAddresses,
++        saved: true,
++        expected: { environmentId, label },
++      };
++};
++
++function setWeight(id: EnvironmentId, weight: number | null) {
++  const { [id]: _old, ...weights } = getClientSettings().loadBalancingWeights;
++  void updateClientSettings({
++    loadBalancingWeights: weight === null ? weights : { ...weights, [id]: weight },
++  });
++}
++
++/** The sessions on `environmentId`, or null without an answer in time. The list is a live stream. */
++function readSessions(environmentId: EnvironmentId) {
++  return new Promise<AuthAccessSnapshot["clientSessions"] | null>((resolve) => {
++    const atom = authEnvironment.accessChanges({ environmentId, input: null });
++    let stop: (() => void) | undefined;
++    let done = false;
++    const end = (sessions: AuthAccessSnapshot["clientSessions"] | null) => {
++      if (done) return;
++      done = true;
++      clearTimeout(timer);
++      stop?.();
++      resolve(sessions);
++    };
++    const timer = setTimeout(() => end(null), 8_000);
++    stop = appAtomRegistry.subscribe(
++      atom,
++      (result) => {
++        if (result._tag === "Failure") end(null);
++        else if (result._tag === "Success" && result.value.type === "snapshot") {
++          end(result.value.payload.clientSessions);
++        }
++      },
++      { immediate: true },
++    );
++    if (done) stop();
++  });
++}
++
++/** Ends the sessions called `names` on `environmentId`; false when that could not be done. */
++async function revokeSessions(environmentId: EnvironmentId, names: ReadonlySet<string>) {
++  if (
++    !readEnvironmentScope(environmentId, AuthAccessReadScope) ||
++    !readEnvironmentScope(environmentId, AuthAccessWriteScope)
++  ) {
++    return false;
++  }
++  const sessions = await readSessions(environmentId);
++  if (sessions === null) return false;
++  const results = await Promise.all(
++    sessions
++      .filter(({ client }) => client.label !== undefined && names.has(client.label))
++      .map(({ sessionId }) =>
++        runAtomCommand(
++          appAtomRegistry,
++          authEnvironment.revokeClient,
++          { environmentId, input: { sessionId } },
++          QUIET,
++        ),
++      ),
++  );
++  return results.every((result) => result._tag === "Success");
++}
++
++export function State({ on, word }: { readonly on: boolean; readonly word: string }) {
++  return (
++    <span className={`flex items-center gap-2 ${MUTED}`}>
++      <span
++        aria-hidden
++        className={`size-2 rounded-full ${on ? "bg-foreground" : "border border-foreground/40"}`}
++      />
++      {word}
++    </span>
++  );
++}
++
++export function useDevicesModel(primaryId: EnvironmentId) {
++  const gt = useGT();
++  const { environments } = useEnvironments();
++  const hosts = usePeerLinkHosts();
++  const hostIds = hosts.map(({ environmentId }) => environmentId);
++  const lists = useAtomValue(peerLinkListsAtom(environmentIdsKey(hostIds)));
++  const saved = useDevices();
++  const nowMinute = useNowMinute();
++  const threads = useQuietThreadShells();
++  const target = useFolders((state) => state.target);
++  const hydrated = useClientSettingsHydrated();
++  const balancing = useClientSettings((settings) => settings.loadBalancingEnabled);
++  const weights = useClientSettings((settings) => settings.loadBalancingWeights);
++  const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(primaryId));
++  const link = useAtomCommand(peerLinkEnvironment.link, QUIET);
++  const unlink = useAtomCommand(peerLinkEnvironment.unlink, { reportFailure: false });
++  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
++  const [dialog, setDialog] = useState<LinkDialog | null>(null);
++  const [switching, setSwitching] = useState<EnvironmentId | null>(null);
++  const [screens, setScreens] = useState<ScreenState | null>(null);
++  const [screenError, setScreenError] = useState<string | null>(null);
++  const [step, setStep] = useState<{ readonly key: string; readonly text: string } | null>(null);
++  const switchLock = useRef(false);
++  const screenLock = useRef(false);
++  const stopLock = useRef(false);
++  const lastRead = useRef(0);
++
++  const readIds = new Set<EnvironmentId>();
++  const summaries = hostIds.flatMap((hostId, index) => {
++    const list = lists[index];
++    if (list?._tag !== "Success") return [];
++    readIds.add(hostId);
++    return list.value.links.map((summary) => ({ hostId, summary }));
++  });
++  const live: DeviceLink[] = summaries.map(({ hostId, summary }) => ({
++    hostId,
++    environmentId: summary.environmentId,
++    label: summary.label,
++    urls: summary.urls,
++    access: summary.access,
++  }));
++  const loading = !hydrated || lists.some((list) => list._tag === "Initial");
++
++  useLiveRefresh(
++    () => {
++      for (const environmentId of hostIds) {
++        appAtomRegistry.refresh(peerLinkEnvironment.list({ environmentId, input: {} }));
++      }
++    },
++    { key: "devices", intervalMs: null, refreshOnShow: true },
++  );
++
++  const screenTask = async (key: string, task: () => Promise<ScreenState>) => {
++    if (screenLock.current) return;
++    screenLock.current = true;
++    setStep({ key, text: "" });
++    try {
++      setScreens(await task());
++      setScreenError(null);
++    } catch (error) {
++      const text = error instanceof Error ? error.message : gt`Something went wrong.`;
++      setScreenError(text);
++      if (key !== "read") {
++        toastManager.add({ type: "error", title: gt`Screen action failed`, description: text });
++      }
++    }
++    screenLock.current = false;
++    setStep(null);
++  };
++  const readNow = useStableCallback((folder: typeof target) => {
++    if (!hasScreens(folder) || Date.now() - lastRead.current < 10_000) return;
++    lastRead.current = Date.now();
++    void screenTask("read", () => readScreens(folder));
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads this computer's screen state on open and on return
++  useEffect(() => {
++    const read = () => readNow(target);
++    lastRead.current = 0;
++    read();
++    window.addEventListener("focus", read);
++    return () => window.removeEventListener("focus", read);
++  }, [target, readNow]);
++
++  const environmentOf = (id: EnvironmentId) =>
++    environments.find((environment) => environment.environmentId === id);
++  const nameOf = (id: EnvironmentId) =>
++    environmentOf(id)?.label ??
++    [...live, ...saved.links].find((each) => each.environmentId === id)?.label ??
++    gt`Unknown computer`;
++  const knownIds = [
++    ...new Set<EnvironmentId>([
++      ...environments.map(({ environmentId }) => environmentId),
++      ...live.flatMap((each) => [each.hostId, each.environmentId]),
++      ...saved.links.flatMap((each) => [each.hostId, each.environmentId]),
++      ...saved.off,
++    ]),
++  ];
++  const otherIds = knownIds.filter((id) => id !== primaryId);
++
++  const turnOff = async (id: EnvironmentId) => {
++    save(
++      switchedOff(useDevices.getState(), id, live, getClientSettings().loadBalancingWeights[id]),
++    );
++    setWeight(id, 0);
++    /** Machines `id` may still reach, and machines that may still reach `id`. */
++    const outbound = new Set<EnvironmentId>();
++    const inbound = new Set<EnvironmentId>();
++    await Promise.all(
++      live
++        .filter((each) => touches(each, id))
++        .map(async (each) => {
++          const result = await unlink({
++            environmentId: each.hostId,
++            input: { environmentId: each.environmentId },
++          });
++          if (result._tag === "Success" && result.value.endedThere === true) return;
++          if (each.hostId === id) outbound.add(each.environmentId);
++          else inbound.add(each.hostId);
++        }),
++    );
++    if (!readIds.has(id)) {
++      const own = environmentOf(id)?.serverConfig?.environment.label;
++      const labels =
++        own !== undefined
++          ? [own]
++          : [...live, ...useDevices.getState().links]
++              .filter((each) => each.environmentId === id)
++              .map((each) => each.label);
++      const names = new Set(labels.map(sessionNameOf));
++      await Promise.all(
++        knownIds
++          .filter((other) => other !== id)
++          .map(async (other) => {
++            const connected = environmentOf(other)?.connection.phase === "connected";
++            const ended = connected && names.size > 0 && (await revokeSessions(other, names));
++            if (!ended) outbound.add(other);
++          }),
++      );
++    }
++    for (const environment of environments) {
++      const other = environment.environmentId;
++      if (other === id || readIds.has(other) || useDevices.getState().off.includes(other)) continue;
++      if (
++        environment.connection.phase !== "connected" ||
++        offersLinkedEnvironments(environment.serverConfig)
++      ) {
++        inbound.add(other);
++      }
++    }
++    if (outbound.size === 0 && inbound.size === 0) return;
++    const list = (ids: ReadonlySet<EnvironmentId>) => [...ids].map(nameOf).join(", ");
++    const lines = [
++      outbound.size === 0
++        ? null
++        : gt`${{ name: nameOf(id) }} may still have access to ${{ others: list(outbound) }}. Revoke it in Settings -> Sharing & access on each of those.`,
++      inbound.size === 0
++        ? null
++        : gt`${{ others: list(inbound) }} may still have access to ${{ name: nameOf(id) }}. Revoke it in Settings -> Sharing & access on ${{ name: nameOf(id) }}.`,
++    ];
++    toastManager.add(
++      stackedThreadToast({
++        type: "warning",
++        title: gt`Some access may remain`,
++        description: lines.filter((line) => line !== null).join(" "),
++        timeout: 0,
++        data: { fullDescription: true },
++      }),
++    );
++  };
++
++  const turnOn = async (id: EnvironmentId) => {
++    const results = await Promise.all(
++      linksToRestore(useDevices.getState(), id, live).map(async (each) => {
++        const [url, ...alternateUrls] = each.urls;
++        if (url === undefined) return { each, ok: false };
++        const code = await mintPairingCodeOn(each.environmentId, each.access);
++        if (Result.isFailure(code)) return { each, ok: false };
++        const result = await link({
++          environmentId: each.hostId,
++          input: {
++            url,
++            ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
++            pairingCode: code.success,
++            access: each.access,
++            expectedEnvironmentId: each.environmentId,
++            expectedLabel: each.label,
++          },
++        });
++        return { each, ok: result._tag === "Success" };
++      }),
++    );
++    const failed = results.filter(({ ok }) => !ok).map(({ each }) => each);
++    const latest = useDevices.getState();
++    const weight = latest.weights[id];
++    save(switchedOn(latest, id, failed));
++    if (weight !== undefined) setWeight(id, weight);
++    const [first] = failed;
++    if (first === undefined) return;
++    toastManager.add({
++      type: "warning",
++      title: gt`Not every link was restored`,
++      description: gt`Link ${{ name: first.label }} again.`,
++    });
++    setDialog({
++      hostId: first.hostId,
++      prefill: addressPrefill(first.environmentId, first.label, first.urls),
++    });
++  };
++
++  const toggle = async (id: EnvironmentId, on: boolean) => {
++    if (switchLock.current) return;
++    const linked = live.some((each) => touches(each, id));
++    if (on && !useDevices.getState().off.includes(id) && !linked) {
++      const remembered = saved.links.find((each) => each.environmentId === id);
++      setDialog({
++        hostId: primaryId,
++        prefill:
++          environmentOf(id) === undefined && remembered !== undefined
++            ? addressPrefill(id, remembered.label, remembered.urls)
++            : { choice: id },
++      });
++      return;
++    }
++    switchLock.current = true;
++    setSwitching(id);
++    // [cheesecake] no finally: the React Compiler cannot follow it
++    const done = () => {
++      switchLock.current = false;
++      setSwitching(null);
++    };
++    await (on ? turnOn(id) : turnOff(id)).then(done, (error: unknown) => {
++      done();
++      throw error;
++    });
++  };
++
++  const stopAll = async (running: typeof threads) => {
++    if (stopLock.current) return;
++    stopLock.current = true;
++    const results = await Promise.all(
++      running.map((thread) =>
++        interrupt({ environmentId: thread.environmentId, input: { threadId: thread.id } }),
++      ),
++    );
++    stopLock.current = false;
++    if (results.some((result) => result._tag === "Failure")) {
++      toastManager.add({ type: "error", title: gt`Not every chat stopped` });
++    }
++  };
++
++  const running = (id: EnvironmentId) =>
++    threads.filter(
++      (thread) => thread.environmentId === id && threadRuntimeIsActive(thread.runtime),
++    );
++  const peers = screens?.peers ?? [];
++  const machines = otherIds.map((id) => {
++    const environment = environmentOf(id);
++    // [cheesecake] this computer's own link first
++    const toIt = summaries
++      .filter(({ summary }) => summary.environmentId === id)
++      .sort(
++        (left, right) => Number(right.hostId === primaryId) - Number(left.hostId === primaryId),
++      );
++    const remembered = saved.links.filter((each) => each.environmentId === id);
++    const urls = [
++      ...toIt.flatMap(({ summary }) => summary.urls),
++      ...remembered.flatMap((each) => each.urls),
++      ...(environment?.displayUrl ? [environment.displayUrl] : []),
++    ];
++    const label = nameOf(id);
++    return { id, environment, label, toIt, remembered, peer: peerFor(peers, label, urls) };
++  });
++  const screenButton = (key: string, peer: Peer, label: string) => {
++    if (!hasScreens(target)) return null;
++    const busy = step?.key === key;
++    return (
++      <div className="flex flex-wrap items-center gap-2">
++        <Button
++          size="sm"
++          variant="outline"
++          disabled={!peer.online || step !== null || screens === null}
++          aria-label={gt`Open screen of ${{ name: label }}`}
++          onClick={() =>
++            void screenTask(key, async () => {
++              if (!screens?.viewer) {
++                await installViewer(target, (text) => setStep({ key, text }));
++              }
++              return openScreen(target, peer.ip);
++            })
++          }
++        >
++          {busy ? <Spinner aria-hidden /> : null}
++          <T>Open screen</T>
++        </Button>
++        {!peer.online ? (
++          <span className={MUTED}>
++            <T>That computer is offline.</T>
++          </span>
++        ) : busy && step.text ? (
++          <span role="status" className={MUTED}>
++            {step.text}
++          </span>
++        ) : null}
++      </div>
++    );
++  };
++
++  const linkButton = (
++    <Button
++      size="sm"
++      variant="outline"
++      disabled={!canLink}
++      onClick={() => setDialog({ hostId: primaryId })}
++    >
++      <T>Link a device</T>
++    </Button>
++  );
++
++  const allowedName =
++    peers.find((peer) => peer.ip === screens?.host.allowed || peer.name === screens?.host.allowed)
++      ?.name ??
++    screens?.host.allowed ??
++    gt`the chosen computer`;
++  const hostChoices = peers.filter((peer) => isWindows(peer) && peer.online);
++  return {
++    primaryId,
++    machines,
++    saved,
++    live,
++    loading,
++    switching,
++    canLink,
++    screens,
++    screenError,
++    step,
++    setStep,
++    target,
++    hostChoices,
++    allowedName,
++    nowMinute,
++    hydrated,
++    balancing,
++    weights,
++    dialog,
++    setDialog,
++    running,
++    toggle,
++    stopAll,
++    screenTask,
++    screenButton,
++    linkButton,
++  };
++}
++
++export type DevicesModel = ReturnType<typeof useDevicesModel>;
++export type Machine = DevicesModel["machines"][number];
++
++interface Host {
++  readonly owner: string | null;
++  readonly model: DevicesModel | null;
++}
++
++/** [cheesecake] one model for every pane, so screens are read once */
++export const useDevicesHost = create<Host>(() => ({ owner: null, model: null }));
++
++function Publish({ primaryId }: { readonly primaryId: EnvironmentId }) {
++  const model = useDevicesModel(primaryId);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- panes elsewhere in the tree read this one model
++  useEffect(() => {
++    useDevicesHost.setState({ model });
++  }, [model]);
++  return <LinkDialogHost model={model} />;
++}
++
++/** Reads the linked computers for every device pane; a second place waits until the first closes. */
++export function DevicesHost() {
++  const id = useId();
++  const primaryId = usePrimaryEnvironmentId();
++  const owner = useDevicesHost((host) => host.owner);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the first place that shows devices reads them
++  useEffect(() => {
++    if (owner === null) useDevicesHost.setState({ owner: id });
++  }, [owner, id]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a closed place hands the reading on
++  useEffect(
++    () => () => {
++      if (useDevicesHost.getState().owner === id)
++        useDevicesHost.setState({ owner: null, model: null });
++    },
++    [id],
++  );
++  return owner === id && primaryId !== null ? <Publish primaryId={primaryId} /> : null;
++}
++
++/** Every other computer this app knows, without reading screens. */
++export function useMachineList(primaryId: EnvironmentId) {
++  const gt = useGT();
++  const { environments } = useEnvironments();
++  const hosts = usePeerLinkHosts();
++  const lists = useAtomValue(
++    peerLinkListsAtom(environmentIdsKey(hosts.map(({ environmentId }) => environmentId))),
++  );
++  const saved = useDevices();
++  const links = lists.flatMap((list, index) =>
++    list._tag === "Success"
++      ? list.value.links.map((summary) => ({
++          hostId: hosts[index]!.environmentId,
++          environmentId: summary.environmentId,
++          label: summary.label,
++        }))
++      : [],
++  );
++  const ids = new Set<EnvironmentId>([
++    ...environments.map(({ environmentId }) => environmentId),
++    ...[...links, ...saved.links].flatMap((each) => [each.hostId, each.environmentId]),
++    ...saved.off,
++  ]);
++  ids.delete(primaryId);
++  return [...ids].map((id) => ({
++    id,
++    label:
++      environments.find((environment) => environment.environmentId === id)?.label ??
++      [...links, ...saved.links].find((each) => each.environmentId === id)?.label ??
++      gt`Unknown computer`,
++  }));
++}
++
++export function ThisComputerCard({ model }: { readonly model: DevicesModel }) {
++  const gt = useGT();
++  const {
++    screens,
++    screenError,
++    step,
++    target,
++    hostChoices,
++    screenTask,
++    allowedName,
++    running,
++    primaryId,
++    setStep,
++  } = model;
++  return (
++    <section aria-label={gt`This computer`} className={CARD}>
++      <div>
++        <h2 className="font-semibold">
++          <T>This computer</T>
++          {screens?.self ? ` · ${screens.self.name}` : null}
++        </h2>
++        <p className={MUTED}>{gt`Chats running here: ${{ count: running(primaryId).length }}`}</p>
++      </div>
++      {hasScreens(target) ? (
++        <div className="flex flex-col gap-2">
++          <h3 className="font-medium">
++            <T>Screen of this computer</T>
++          </h3>
++          {screens === null ? (
++            <p role="status" className={MUTED}>
++              {screenError ?? gt`Checking…`}
++            </p>
++          ) : screens.tailscale === "missing" ? (
++            <p className={MUTED}>
++              <T>Install Tailscale to use screens.</T>
++            </p>
++          ) : screens.tailscale === "signed-out" ? (
++            <p className={MUTED}>
++              <T>Turn on Tailscale and sign in to use screens.</T>
++            </p>
++          ) : !screens.host.ready ? (
++            <div className="flex flex-wrap items-center gap-2">
++              <Menu>
++                <MenuTrigger
++                  render={
++                    <Button
++                      size="sm"
++                      variant="outline"
++                      disabled={step !== null || hostChoices.length === 0}
++                    />
++                  }
++                >
++                  <T>Set up</T>
++                </MenuTrigger>
++                <MenuPopup align="start">
++                  {hostChoices.map((peer) => (
++                    <MenuItem
++                      key={peer.ip}
++                      onClick={() =>
++                        void screenTask("host", () =>
++                          setUpHost(target, peer.ip, (text) => setStep({ key: "host", text })),
++                        )
++                      }
++                    >
++                      {peer.name}
++                    </MenuItem>
++                  ))}
++                </MenuPopup>
++              </Menu>
++              <span role="status" className={MUTED}>
++                {step?.key === "host" && step.text
++                  ? step.text
++                  : hostChoices.length === 0
++                    ? gt`No other Windows computer is online.`
++                    : gt`Choose which computer may open this screen.`}
++              </span>
++            </div>
++          ) : (
++            <label className="flex min-h-7 items-center justify-between gap-3">
++              <span>{gt`Let ${{ name: allowedName }} open this screen`}</span>
++              <Switch
++                aria-label={gt`Let ${{ name: allowedName }} open this screen`}
++                checked={screens.host.open}
++                disabled={step !== null}
++                onCheckedChange={(on) => void screenTask("host", () => allowScreen(target, on))}
++              />
++            </label>
++          )}
++          <p className={MUTED}>
++            <T>Off by default and off again after a restart. Windows asks for permission.</T>
++          </p>
++        </div>
++      ) : null}
++    </section>
++  );
++}
++
++/** What a machine's header says. */
++export function describeMachine(
++  model: DevicesModel,
++  machine: Machine,
++  gt: ReturnType<typeof useGT>,
++) {
++  const { saved, live, nowMinute, running } = model;
++  const { id, environment, toIt, remembered, peer } = machine;
++  const off = isOff(saved, id, live);
++  const linked = live.some((each) => touches(each, id));
++  const connected = environment?.connection.phase === "connected";
++  const first = toIt[0]?.summary;
++  const health = first ? peerLinkHealth(first, DateTime.makeUnsafe(nowMinute)) : undefined;
++  const state = environment
++    ? connected
++      ? gt`Connected`
++      : gt`Not connected`
++    : health
++      ? peerLinkStatusText(health, gt)
++      : !peer
++        ? gt`Not added to this app`
++        : peer.online
++          ? gt`Online`
++          : gt`Offline`;
++  const access = first?.access ?? remembered[0]?.access;
++  const on = environment ? connected : health?.kind === "reachable";
++  return { off, linked, state, access, on, chats: running(id) };
++}
++
++export function MachineCard({
++  model,
++  machine,
++  framed = true,
++}: {
++  readonly model: DevicesModel;
++  readonly machine: Machine;
++  readonly framed?: boolean;
++}) {
++  const gt = useGT();
++  const m = useMessages();
++  const {
++    loading,
++    switching,
++    canLink,
++    balancing,
++    hydrated,
++    weights,
++    toggle,
++    stopAll,
++    screenButton,
++  } = model;
++  const { id, environment, label, peer } = machine;
++  const { off, linked, state, access, on, chats } = describeMachine(model, machine, gt);
++  const items = preferences.map((entry) => ({ ...entry, label: m(entry.label) }));
++  return (
++    <section aria-label={label} className={framed ? CARD : PLAIN}>
++      <div className="flex items-start justify-between gap-3">
++        <div className="min-w-0">
++          {framed ? <h2 className="truncate font-semibold">{label}</h2> : null}
++          <State on={on} word={state} />
++          <p className={MUTED}>
++            {off ? gt`Agents off` : linked ? gt`Linked` : gt`Not linked`}
++            {access ? ` · ${m(accessConfig[access].label)}` : null}
++          </p>
++        </div>
++        <label className="flex min-h-7 shrink-0 items-center gap-2">
++          {switching === id ? <Spinner aria-hidden /> : <T>Agents</T>}
++          <Switch
++            aria-label={gt`Agents may use ${{ name: label }}`}
++            checked={!off && linked}
++            disabled={loading || switching !== null || (!linked && !off && !canLink)}
++            onCheckedChange={(on) => void toggle(id, on)}
++          />
++        </label>
++      </div>
++      {chats.length > 0 ? (
++        <div className="flex flex-col gap-1">
++          <p className="font-medium">{gt`Running chats: ${{ count: chats.length }}`}</p>
++          {chats.slice(0, 3).map((thread) => (
++            <p key={thread.id} className={`truncate ${MUTED}`}>
++              {thread.title}
++            </p>
++          ))}
++          {chats.length > 3 ? (
++            <p className={MUTED}>{gt`and ${{ count: chats.length - 3 }} more`}</p>
++          ) : null}
++          {off ? (
++            <Button
++              size="sm"
++              variant="outline"
++              className="self-start"
++              aria-label={gt`Stop all chats on ${{ name: label }}`}
++              onClick={() => void stopAll(chats)}
++            >
++              <T>Stop all</T>
++            </Button>
++          ) : null}
++        </div>
++      ) : null}
++      {balancing && environment ? (
++        <div className="flex items-center justify-between gap-3">
++          <span>
++            <T>Load preference</T>
++          </span>
++          <Select
++            items={items}
++            value={loadPreferenceForWeight(weights[id])}
++            disabled={!hydrated || off}
++            onValueChange={(value) => {
++              if (value !== null) setWeight(id, value);
++            }}
++          >
++            <SelectTrigger
++              size="xs"
++              className="w-32"
++              aria-label={gt`${{ environment: label }} load preference`}
++            >
++              <SelectValue />
++            </SelectTrigger>
++            <SelectPopup align="end" alignItemWithTrigger={false}>
++              {items.map(({ value, label: text }) => (
++                <SelectItem key={value} value={value}>
++                  {text}
++                </SelectItem>
++              ))}
++            </SelectPopup>
++          </Select>
++        </div>
++      ) : null}
++      {peer ? screenButton(id, peer, label) : null}
++    </section>
++  );
++}
++
++export function LinkDialogHost({ model }: { readonly model: DevicesModel }) {
++  const { dialog, setDialog } = model;
++  return dialog ? (
++    <LinkEnvironmentDialog
++      environmentId={dialog.hostId}
++      open
++      onOpenChange={(open) => {
++        if (!open) setDialog(null);
++      }}
++      {...(dialog.prefill ? { prefill: dialog.prefill } : {})}
++    />
++  ) : null;
++}
+diff --git a/apps/web/src/mods/builtin/devices/pi.ts b/apps/web/src/mods/builtin/devices/pi.ts
+new file mode 100644
+index 0000000000..1f5ee9540d
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/pi.ts
+@@ -0,0 +1,153 @@
++/** Raspberry Pis linked one way: the Pi dials this computer with a key from a ten-minute link. */
++import { McpServerName } from "@t3tools/contracts/agentTools";
++import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
++import { useEffect, useState } from "react";
++
++import { useEnvironmentSettings } from "../../../hooks/useSettings";
++import { appAtomRegistry } from "../../../rpc/atomRegistry";
++import { serverEnvironment } from "../../../state/server";
++import { runHidden } from "../../hiddenTerminal";
++import {
++  onWindows,
++  openScratch,
++  readText,
++  writeText,
++  type FolderTarget,
++} from "../wallpaper/folderWallpapers";
++
++export interface PiDevice {
++  readonly id: string;
++  readonly name: string;
++  readonly shell: boolean;
++  readonly online: boolean;
++  readonly lastSeen: number | null;
++  readonly view: string | null;
++}
++
++export interface PiState {
++  /** When the file was read, for times shown beside it. */
++  readonly readAt: number;
++  readonly beat: number;
++  readonly invite: {
++    readonly id: string;
++    readonly link: string;
++    readonly command: string;
++    readonly expires: number;
++  } | null;
++  readonly devices: readonly PiDevice[];
++}
++
++const NONE: PiState = { readAt: 0, beat: 0, invite: null, devices: [] };
++const SERVER = McpServerName.make("raspberry-pi");
++export const piViewId = (id: string) => `pi:${id}`;
++export const piOf = (viewId: string) => (viewId.startsWith("pi:") ? viewId.slice(3) : null);
++
++const FILES = {
++  "pi-hub.mjs": () => import("./files/pi-hub.mjs?raw"),
++  "z3-pi.mjs": () => import("./files/z3-pi.mjs?raw"),
++};
++
++async function writeFiles(target: FolderTarget) {
++  await openScratch(target);
++  for (const [name, load] of Object.entries(FILES)) {
++    const text = (await load()).default;
++    const path = `devices/${name}`;
++    if ((await readText(target, path)) !== text) await writeText(target, path, text);
++  }
++}
++
++export async function readPi(target: FolderTarget): Promise<PiState> {
++  const text = await readText(target, "devices/pi/state.json").catch(() => null);
++  if (text === null) return { ...NONE, readAt: Date.now() };
++  try {
++    const value = JSON.parse(text) as Partial<PiState>;
++    const beat = typeof value.beat === "number" ? value.beat : 0;
++    const readAt = Date.now();
++    // [cheesecake] a hub that stopped leaves its file behind: nothing in it is online
++    const up = readAt - beat < 15_000;
++    return {
++      readAt,
++      beat,
++      invite: up ? (value.invite ?? null) : null,
++      devices: (Array.isArray(value.devices) ? value.devices : []).map((device) =>
++        up ? device : { ...device, online: false, view: null },
++      ),
++    };
++  } catch {
++    return { ...NONE, readAt: Date.now() };
++  }
++}
++
++/** `invite [name]`, `revoke <id>` or `state`, which starts the hub when a Pi is linked. */
++export async function runPi(target: FolderTarget, words: string): Promise<PiState> {
++  await writeFiles(target);
++  await runHidden(target, `devices/pi-hub.mjs ${words}`);
++  return readPi(target);
++}
++
++/** [cheesecake] one start per window: the hub stops itself when nothing is linked */
++let started = false;
++
++/** The hub's state while something shows it, read every few seconds. */
++export function usePi(target: FolderTarget | null): PiState {
++  const [state, setState] = useState<PiState>(NONE);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hub is another process; its file is read while shown
++  useEffect(() => {
++    if (target === null) return;
++    let gone = false;
++    const read = async () => {
++      const next = await readPi(target);
++      if (gone) return;
++      setState(next);
++      if (!started && next.devices.length > 0 && Date.now() - next.beat > 15_000) {
++        started = true;
++        await runPi(target, "state").catch(() => {});
++      }
++    };
++    void read();
++    const timer = window.setInterval(() => void read(), 3000);
++    return () => {
++      gone = true;
++      window.clearInterval(timer);
++    };
++  }, [target]);
++  return state;
++}
++
++/** The Pis agents may use. */
++export function usePiAgents(target: FolderTarget): readonly string[] {
++  const servers = useEnvironmentSettings(target.environmentId, (settings) => settings.mcpServers);
++  const server = servers[SERVER];
++  if (server?.enabled !== true || server.transport.type !== "stdio") return [];
++  return server.transport.args.slice(2);
++}
++
++/** Lets agents use exactly these Pis; `false` when it could not be saved. */
++export async function setPiAgents(target: FolderTarget, ids: readonly string[]): Promise<boolean> {
++  if (ids.length > 0) await writeFiles(target);
++  const slash = onWindows(target) ? "\\" : "/";
++  const result = await runAtomCommand(
++    appAtomRegistry,
++    serverEnvironment.updateSettings,
++    {
++      environmentId: target.environmentId,
++      input: {
++        patch: {
++          mcpServers: {
++            [SERVER]: {
++              enabled: ids.length > 0,
++              transport: {
++                type: "stdio" as const,
++                command: "node",
++                args: [[target.root, "devices", "pi-hub.mjs"].join(slash), "mcp", ...ids],
++                env: [],
++              },
++            },
++          },
++        },
++      },
++    },
++    { label: "Let agents use a Raspberry Pi", reportFailure: false },
++  );
++  return result._tag === "Success";
++}
+diff --git a/apps/web/src/mods/builtin/devices/piViews.tsx b/apps/web/src/mods/builtin/devices/piViews.tsx
+new file mode 100644
+index 0000000000..09a24a3ff8
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/piViews.tsx
+@@ -0,0 +1,362 @@
++/** A linked Raspberry Pi as a view beside the sandboxes, and the dialog that links one. */
++import { T, useGT, Var } from "gt-react";
++import { CheckIcon, CopyIcon, EllipsisIcon } from "lucide-react";
++import { useEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import {
++  AlertDialog,
++  AlertDialogClose,
++  AlertDialogDescription,
++  AlertDialogFooter,
++  AlertDialogHeader,
++  AlertDialogPopup,
++  AlertDialogTitle,
++} from "../../../components/ui/alert-dialog";
++import { Button } from "../../../components/ui/button";
++import {
++  Dialog,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../../../components/ui/dialog";
++import { Input } from "../../../components/ui/input";
++import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
++import { Spinner } from "../../../components/ui/spinner";
++import { Switch } from "../../../components/ui/switch";
++import { toastManager } from "../../../components/ui/toast";
++import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
++import { cn } from "../../../lib/utils";
++import type { DeviceView } from "../environment/deviceViews";
++import { PaneMaximizeButton } from "../environment/ViewPane";
++import type { FolderTarget } from "../wallpaper/folderWallpapers";
++import { piOf, piViewId, runPi, setPiAgents, usePi, usePiAgents } from "./pi";
++
++const SETUP = "sudo apt install -y nodejs novnc websockify x11vnc";
++const SERVICE = "node z3-pi.mjs service";
++const RUN = "node z3-pi.mjs run";
++const CODE = "block w-full overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs";
++
++function Copyable({ text, label }: { readonly text: string; readonly label: string }) {
++  const { copyToClipboard, isCopied } = useCopyToClipboard();
++  return (
++    <div className="flex items-start gap-2">
++      <code className={cn(CODE, "whitespace-pre-wrap break-all")}>{text}</code>
++      <Button
++        size="icon-xs"
++        variant="ghost"
++        className="size-7 shrink-0"
++        aria-label={label}
++        title={label}
++        onClick={() => copyToClipboard(text, undefined)}
++      >
++        {isCopied ? <CheckIcon /> : <CopyIcon />}
++      </Button>
++    </div>
++  );
++}
++
++/** Makes a ten-minute link; the Pi uses it once to get its own key. */
++export function PiLinkDialog({
++  target,
++  onLinked,
++  onClose,
++}: {
++  readonly target: FolderTarget;
++  readonly onLinked: (view: DeviceView) => void;
++  readonly onClose: () => void;
++}) {
++  const gt = useGT();
++  const pi = usePi(target);
++  const [name, setName] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [known, setKnown] = useState<readonly string[] | null>(null);
++  const handled = useRef(false);
++  const invite = pi.invite && pi.invite.expires > pi.readAt ? pi.invite : null;
++  const fresh =
++    known === null ? undefined : pi.devices.find((device) => !known.includes(device.id));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Pi joins in another process; its arrival shows in the hub's file
++  useEffect(() => {
++    if (fresh === undefined || handled.current) return;
++    handled.current = true;
++    onLinked({ id: piViewId(fresh.id), label: fresh.name });
++    onClose();
++  }, [fresh, onLinked, onClose]);
++  const make = async () => {
++    setBusy(true);
++    setError(null);
++    setKnown(pi.devices.map((device) => device.id));
++    await runPi(target, `invite ${name.replace(/[^\w .-]/g, "").slice(0, 40)}`).then(
++      () => setBusy(false),
++      (failure: unknown) => {
++        setBusy(false);
++        setKnown(null);
++        setError(failure instanceof Error ? failure.message : String(failure));
++      },
++    );
++  };
++  const minutes = invite ? Math.max(1, Math.ceil((invite.expires - pi.readAt) / 60_000)) : 0;
++  return (
++    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
++      <DialogPopup className="sm:max-w-lg">
++        <DialogHeader>
++          <DialogTitle>{gt`Link a Raspberry Pi`}</DialogTitle>
++          <DialogDescription>{gt`The Pi connects to this computer with a link that works once and for ten minutes. Nothing on the Pi listens on the network. Both must be on the same network or Tailscale.`}</DialogDescription>
++        </DialogHeader>
++        <DialogPanel>
++          <div className="flex flex-col gap-4 text-sm">
++            {invite === null ? (
++              <label className="flex flex-col gap-1.5">
++                <span className="font-medium">{gt`Name`}</span>
++                <Input
++                  value={name}
++                  placeholder={gt`Raspberry Pi`}
++                  onChange={(event) => setName(event.target.value)}
++                />
++              </label>
++            ) : (
++              <>
++                <div className="flex flex-col gap-1.5">
++                  <span className="font-medium">{gt`1. On the Pi, once`}</span>
++                  <Copyable text={SETUP} label={gt`Copy setup command`} />
++                </div>
++                <div className="flex flex-col gap-1.5">
++                  <span className="font-medium">{gt`2. On the Pi, within ${{ minutes }} min`}</span>
++                  <Copyable text={invite.command} label={gt`Copy link command`} />
++                </div>
++                <div className="flex flex-col gap-1.5">
++                  <span className="font-medium">{gt`3. To stay linked after a restart`}</span>
++                  <Copyable text={SERVICE} label={gt`Copy service command`} />
++                </div>
++                <p role="status" className="flex items-center gap-2 text-muted-foreground">
++                  <Spinner aria-hidden />
++                  <T>Waiting for the Pi…</T>
++                </p>
++              </>
++            )}
++            <p className="text-muted-foreground text-xs">
++              <T>
++                Windows may ask whether Node can use the network: allow it on private networks.
++                Agents can use the Pi only once you switch them on in its view.
++              </T>
++            </p>
++            {error ? <p className="text-destructive-foreground">{error}</p> : null}
++          </div>
++        </DialogPanel>
++        <DialogFooter>
++          <Button variant="ghost" onClick={onClose}>
++            {gt`Close`}
++          </Button>
++          {invite === null ? (
++            <Button disabled={busy} onClick={() => void make()}>
++              {busy ? <Spinner aria-hidden /> : null}
++              {gt`Make link`}
++            </Button>
++          ) : null}
++        </DialogFooter>
++      </DialogPopup>
++    </Dialog>
++  );
++}
++
++/** One Pi: its desktop while it is online, and whether agents may use it. */
++export function PiPane({
++  target,
++  view,
++  alone = true,
++  focused = false,
++  onFocus,
++  desk,
++  onRemove,
++}: {
++  readonly target: FolderTarget;
++  readonly view: DeviceView;
++  readonly alone?: boolean;
++  readonly focused?: boolean;
++  readonly onFocus?: () => void;
++  readonly desk?: HTMLElement | null;
++  readonly onRemove: () => void;
++}) {
++  const gt = useGT();
++  const id = piOf(view.id) ?? "";
++  const pi = usePi(target);
++  const agents = usePiAgents(target);
++  const [confirm, setConfirm] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const device = pi.devices.find((each) => each.id === id);
++  const name = device?.name ?? view.label;
++  const allowed = agents.includes(id);
++  const hubUp = pi.readAt > 0 && pi.readAt - pi.beat < 15_000;
++
++  const allow = async (on: boolean) => {
++    setBusy(true);
++    const ok = await setPiAgents(
++      target,
++      on ? [...agents, id] : agents.filter((each) => each !== id),
++    );
++    setBusy(false);
++    if (!ok) toastManager.add({ type: "error", title: gt`Agents could not be switched` });
++  };
++  const unlink = async () => {
++    setConfirm(false);
++    setBusy(true);
++    // [cheesecake] agents first: a revoked Pi must not stay in their tools
++    if (allowed)
++      await setPiAgents(
++        target,
++        agents.filter((each) => each !== id),
++      );
++    await runPi(target, `revoke ${id}`).then(onRemove, (error: unknown) => {
++      toastManager.add({
++        type: "error",
++        title: gt`The Pi could not be unlinked`,
++        description: error instanceof Error ? error.message : String(error),
++      });
++    });
++    setBusy(false);
++  };
++
++  const controls = (
++    <>
++      <div role="status" className="flex min-w-0 flex-1 items-center">
++        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
++          <span
++            aria-hidden
++            className={cn(
++              "size-1.5 shrink-0 rounded-full",
++              device?.online ? "bg-foreground" : "border border-foreground/40",
++            )}
++          />
++          <span className="truncate">
++            {device === undefined
++              ? hubUp
++                ? gt`Not linked`
++                : gt`Starting…`
++              : device.online
++                ? gt`Online`
++                : gt`Offline`}
++          </span>
++        </span>
++      </div>
++      {device ? (
++        <label className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
++          <T>Agents</T>
++          <Switch
++            aria-label={gt`Agents may use ${{ name }}`}
++            checked={allowed}
++            disabled={busy}
++            onCheckedChange={(on) => void allow(on)}
++          />
++        </label>
++      ) : null}
++      <PaneMaximizeButton
++        desk={desk}
++        alone={alone}
++        focused={focused}
++        canFullscreen={false}
++        onFocus={onFocus}
++        onFullscreen={() => {}}
++      />
++      <Menu>
++        <MenuTrigger
++          render={
++            <Button
++              size="icon-xs"
++              variant="ghost"
++              className="size-7"
++              aria-label={gt`More for ${{ name }}`}
++            />
++          }
++        >
++          <EllipsisIcon />
++        </MenuTrigger>
++        <MenuPopup align="end">
++          <MenuItem onClick={onRemove}>
++            <T>Remove from Environments</T>
++          </MenuItem>
++          {device ? (
++            <MenuItem variant="destructive" disabled={busy} onClick={() => setConfirm(true)}>
++              <T>Unlink this Pi</T>
++            </MenuItem>
++          ) : null}
++        </MenuPopup>
++      </Menu>
++    </>
++  );
++
++  return (
++    <section
++      aria-label={name}
++      className={cn(
++        "@container flex min-h-0 min-w-0 flex-col overflow-hidden bg-card",
++        desk === undefined ? "rounded-2xl border" : "flex-1",
++      )}
++    >
++      {desk === undefined ? (
++        <header className="flex h-10 shrink-0 items-center gap-2 border-b ps-3 pe-1.5 text-xs">
++          <h2 className="shrink-0 font-medium">{name}</h2>
++          {controls}
++        </header>
++      ) : desk === null ? null : (
++        createPortal(controls, desk)
++      )}
++      {device?.view ? (
++        // oxlint-disable-next-line react/iframe-missing-sandbox -- the Pi's own viewer through this computer's hub, on another origin than T3 Code; it needs scripts, sockets and the clipboard
++        <iframe
++          title={name}
++          src={device.view}
++          allow="clipboard-read; clipboard-write"
++          className="min-h-0 w-full flex-1 border-0 bg-black"
++        />
++      ) : (
++        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-y-auto scrollbar-gutter-both p-6 text-center text-muted-foreground text-sm">
++          {device === undefined && !hubUp ? (
++            <Spinner />
++          ) : device === undefined ? (
++            <>
++              <p>
++                <T>This Pi is no longer linked.</T>
++              </p>
++              <Button size="sm" variant="outline" onClick={onRemove}>
++                <T>Remove from Environments</T>
++              </Button>
++            </>
++          ) : (
++            <>
++              <p>
++                <T>The Pi is offline. On the Pi, run:</T>
++              </p>
++              <code className={cn(CODE, "w-auto")}>{RUN}</code>
++            </>
++          )}
++        </div>
++      )}
++      <AlertDialog open={confirm} onOpenChange={(open) => !busy && setConfirm(open)}>
++        <AlertDialogPopup>
++          <AlertDialogHeader>
++            <AlertDialogTitle>
++              <T>
++                Unlink <Var>{name}</Var>?
++              </T>
++            </AlertDialogTitle>
++            <AlertDialogDescription>
++              <T>Its key stops working at once. To link it again, make a new link.</T>
++            </AlertDialogDescription>
++          </AlertDialogHeader>
++          <AlertDialogFooter>
++            <AlertDialogClose render={<Button variant="outline" />}>
++              <T>Cancel</T>
++            </AlertDialogClose>
++            <Button variant="destructive" onClick={() => void unlink()}>
++              <T>Unlink</T>
++            </Button>
++          </AlertDialogFooter>
++        </AlertDialogPopup>
++      </AlertDialog>
++    </section>
++  );
++}
 diff --git a/apps/web/src/mods/builtin/devices/plugin.json b/apps/web/src/mods/builtin/devices/plugin.json
 new file mode 100644
 index 0000000000..9c3f531215
@@ -29291,12 +31549,85 @@ index 0000000000..d977719819
 +
 +export const openWadFolder = (target: FolderTarget): Promise<void> =>
 +  openFolder(target, FOLDER, { "README.md": GUIDE });
+diff --git a/apps/web/src/mods/builtin/environment/AddButton.tsx b/apps/web/src/mods/builtin/environment/AddButton.tsx
+new file mode 100644
+index 0000000000..7d87a683a3
+--- /dev/null
++++ b/apps/web/src/mods/builtin/environment/AddButton.tsx
+@@ -0,0 +1,67 @@
++/** The plus beside the environments: adds a view of another computer or a Raspberry Pi. */
++import { useGT } from "gt-react";
++import { PlusIcon } from "lucide-react";
++import { lazy, Suspense, useState } from "react";
++
++import { Button } from "../../../components/ui/button";
++import { Menu, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
++import { Spinner } from "../../../components/ui/spinner";
++import { useBuiltIn } from "../../builtIns";
++import { useDeviceViews, type DeviceView } from "./deviceViews";
++
++const loadDevices = () => import("../devices/inEnvironments");
++const DeviceMenuItems = lazy(() => loadDevices().then((m) => ({ default: m.DeviceMenuItems })));
++const NewDeviceDialog = lazy(() => loadDevices().then((m) => ({ default: m.NewDeviceDialog })));
++const NewPiDialog = lazy(() => loadDevices().then((m) => ({ default: m.NewPiDialog })));
++
++export function AddEnvironmentButton({ onAdd }: { readonly onAdd: (view: DeviceView) => void }) {
++  const gt = useGT();
++  const [views] = useDeviceViews();
++  const [linking, setLinking] = useState<"device" | "pi" | null>(null);
++  if (!useBuiltIn("devices")) return null;
++  const label = gt`Add an environment from another device`;
++  return (
++    <>
++      <Menu>
++        <MenuTrigger
++          render={
++            <Button
++              size="icon-xs"
++              variant="ghost"
++              className="size-7 shrink-0"
++              aria-label={label}
++              title={label}
++            />
++          }
++        >
++          <PlusIcon />
++        </MenuTrigger>
++        <MenuPopup align="end" className="min-w-56">
++          <Suspense
++            fallback={
++              <div className="flex justify-center p-2">
++                <Spinner />
++              </div>
++            }
++          >
++            <DeviceMenuItems
++              added={views.map((view) => view.id)}
++              onAdd={onAdd}
++              onLink={() => setLinking("device")}
++              onLinkPi={() => setLinking("pi")}
++            />
++          </Suspense>
++        </MenuPopup>
++      </Menu>
++      {linking === null ? null : (
++        <Suspense fallback={null}>
++          {linking === "pi" ? (
++            <NewPiDialog onLinked={onAdd} onClose={() => setLinking(null)} />
++          ) : (
++            <NewDeviceDialog onClose={() => setLinking(null)} />
++          )}
++        </Suspense>
++      )}
++    </>
++  );
++}
 diff --git a/apps/web/src/mods/builtin/environment/EnvironmentPanel.tsx b/apps/web/src/mods/builtin/environment/EnvironmentPanel.tsx
 new file mode 100644
-index 0000000000..dbcc519c5e
+index 0000000000..db1b24190f
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/EnvironmentPanel.tsx
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,25 @@
 +import { T } from "gt-react";
 +
 +import { useShownSides, Views } from "./Views";
@@ -29304,7 +31635,7 @@ index 0000000000..dbcc519c5e
 +
 +/** The environments beside a thread. */
 +export default function EnvironmentPanel({ visible }: { visible: boolean }) {
-+  const { shown, toggles } = useShownSides("panel");
++  const { shown, toggles, plus } = useShownSides("panel");
 +  if (useSides().length === 0) {
 +    return (
 +      <p className="m-auto p-6 text-center text-muted-foreground text-sm">
@@ -29314,7 +31645,10 @@ index 0000000000..dbcc519c5e
 +  }
 +  return (
 +    <div className="flex min-h-0 flex-1 flex-col">
-+      <div className="flex min-h-10 shrink-0 items-center overflow-x-auto px-2 pt-1">{toggles}</div>
++      <div className="flex min-h-10 shrink-0 items-center gap-1 px-2 pt-1">
++        <div className="min-w-0 overflow-x-auto">{toggles}</div>
++        {plus}
++      </div>
 +      <Views shown={shown} visible={visible} />
 +    </div>
 +  );
@@ -29348,10 +31682,10 @@ index 0000000000..40fa58bba9
 +}
 diff --git a/apps/web/src/mods/builtin/environment/EnvironmentsPage.tsx b/apps/web/src/mods/builtin/environment/EnvironmentsPage.tsx
 new file mode 100644
-index 0000000000..534988c05e
+index 0000000000..d84432576f
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/EnvironmentsPage.tsx
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,79 @@
 +import { useGT } from "gt-react";
 +import { useState, type ReactNode } from "react";
 +
@@ -29390,7 +31724,7 @@ index 0000000000..534988c05e
 +
 +function DeskPage() {
 +  const [controls, setControls] = useState<HTMLElement | null>(null);
-+  const { switcher, view } = useDesk(controls);
++  const { switcher, plus, view } = useDesk(controls);
 +  return (
 +    <Page
 +      header={
@@ -29398,6 +31732,7 @@ index 0000000000..534988c05e
 +          <div className="min-w-0 max-w-full shrink-0 overflow-x-auto [-webkit-app-region:no-drag]">
 +            {switcher}
 +          </div>
++          <div className="shrink-0 [-webkit-app-region:no-drag]">{plus}</div>
 +          <div
 +            ref={setControls}
 +            className="flex min-w-0 flex-1 items-center gap-1 text-xs *:[-webkit-app-region:no-drag]"
@@ -29411,12 +31746,13 @@ index 0000000000..534988c05e
 +}
 +
 +function SideBySidePage() {
-+  const { shown, toggles } = useShownSides("page");
++  const { shown, toggles, plus } = useShownSides("page");
 +  return (
 +    <Page
 +      header={
-+        <div className="ms-auto min-w-0 overflow-x-auto [-webkit-app-region:no-drag]">
-+          {toggles}
++        <div className="ms-auto flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]">
++          <div className="min-w-0 overflow-x-auto">{toggles}</div>
++          {plus}
 +        </div>
 +      }
 +    >
@@ -29528,7 +31864,7 @@ index 0000000000..5a3d388176
 +}
 diff --git a/apps/web/src/mods/builtin/environment/ViewPane.tsx b/apps/web/src/mods/builtin/environment/ViewPane.tsx
 new file mode 100644
-index 0000000000..c32bbe2b6b
+index 0000000000..d33a2db226
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/ViewPane.tsx
 @@ -0,0 +1,694 @@
@@ -29699,7 +32035,7 @@ index 0000000000..c32bbe2b6b
 +  );
 +}
 +
-+function PaneMaximizeButton({
++export function PaneMaximizeButton({
 +  desk,
 +  alone,
 +  focused,
@@ -30228,20 +32564,37 @@ index 0000000000..c32bbe2b6b
 +}
 diff --git a/apps/web/src/mods/builtin/environment/Views.tsx b/apps/web/src/mods/builtin/environment/Views.tsx
 new file mode 100644
-index 0000000000..b104f866bb
+index 0000000000..1eba99fca9
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/Views.tsx
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,403 @@
 +/** The environments side by side; each can be shown or hidden. */
 +import * as Schema from "effect/Schema";
 +import { T, useGT } from "gt-react";
-+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
++import {
++  lazy,
++  Suspense,
++  useEffect,
++  useRef,
++  useState,
++  type CSSProperties,
++  type ReactNode,
++} from "react";
 +
 +import { Spinner } from "../../../components/ui/spinner";
 +import { cn } from "../../../lib/utils";
 +import { Toggle, ToggleGroup } from "../../../components/ui/toggle-group";
 +import { useLocalStorage } from "../../../hooks/useLocalStorage";
++import { useBuiltIn } from "../../builtIns";
 +import { useFolders, type FolderTarget } from "../wallpaper/folderWallpapers";
++import { AddEnvironmentButton } from "./AddButton";
++import {
++  deviceKey,
++  useDeviceViews,
++  withDevice,
++  withoutDevice,
++  type DeviceView,
++} from "./deviceViews";
 +import {
 +  EMPTY_EXTRAS,
 +  kitOf,
@@ -30259,7 +32612,19 @@ index 0000000000..b104f866bb
 +
 +type ViewItem =
 +  | { readonly key: Side; readonly kind: "side"; readonly side: Side; readonly label: string }
-+  | { readonly key: string; readonly kind: "extra"; readonly extra: Extra; readonly label: string };
++  | { readonly key: string; readonly kind: "extra"; readonly extra: Extra; readonly label: string }
++  | {
++      readonly key: string;
++      readonly kind: "device";
++      readonly device: DeviceView;
++      readonly label: string;
++    };
++
++const loadDevices = () => import("../devices/inEnvironments");
++const DevicePane = lazy(() => loadDevices().then((m) => ({ default: m.DevicePane })));
++const DevicesHost = lazy(() => loadDevices().then((m) => ({ default: m.DevicesHost })));
++const PiPane = lazy(() => loadDevices().then((m) => ({ default: m.PiPane })));
++const isPi = (device: DeviceView) => device.id.startsWith("pi:");
 +
 +const extraKey = (id: string) => `extra:${id}`;
 +
@@ -30269,6 +32634,8 @@ index 0000000000..b104f866bb
 +  const extras = useEnvironmentStore((store) =>
 +    hasEnvironment ? (store.kits.environment?.extras ?? EMPTY_EXTRAS) : EMPTY_EXTRAS,
 +  );
++  const devicesOn = useBuiltIn("devices");
++  const [devices] = useDeviceViews();
 +  return [
 +    ...sides
 +      .filter((side) => kitOf(side) === "environment")
@@ -30282,16 +32649,73 @@ index 0000000000..b104f866bb
 +    ...sides
 +      .filter((side) => kitOf(side) === "simulation")
 +      .map((side): ViewItem => ({ key: side, kind: "side", side, label: SIDE_NAME[side] })),
++    ...(devicesOn ? devices : []).map((device): ViewItem => ({
++      key: deviceKey(device.id),
++      kind: "device",
++      device,
++      label: device.label,
++    })),
 +  ];
++}
++
++/** [cheesecake] reads linked computers only while one is shown */
++function DevicesReader({ views }: { views: readonly ViewItem[] }) {
++  if (!views.some((view) => view.kind === "device" && !isPi(view.device))) return null;
++  return (
++    <Suspense fallback={null}>
++      <DevicesHost />
++    </Suspense>
++  );
++}
++
++function DeviceSlot({
++  target,
++  device,
++  ...rest
++}: {
++  target: FolderTarget;
++  device: DeviceView;
++  alone?: boolean;
++  focused?: boolean;
++  onFocus?: () => void;
++  desk?: HTMLElement | null;
++}) {
++  const [, setDevices] = useDeviceViews();
++  return (
++    <Suspense
++      fallback={
++        <Notice>
++          <Spinner />
++        </Notice>
++      }
++    >
++      {isPi(device) ? (
++        <PiPane
++          target={target}
++          view={device}
++          onRemove={() => setDevices((views) => withoutDevice(views, device.id))}
++          {...rest}
++        />
++      ) : (
++        <DevicePane
++          view={device}
++          onRemove={() => setDevices((views) => withoutDevice(views, device.id))}
++          {...rest}
++        />
++      )}
++    </Suspense>
++  );
 +}
 +
 +/** Which views a place shows, and the buttons for it. */
 +export function useShownSides(place: "page" | "panel"): {
 +  readonly shown: readonly string[];
 +  readonly toggles: ReactNode;
++  readonly plus: ReactNode;
 +} {
 +  const gt = useGT();
 +  const views = useViewItems();
++  const [, setDevices] = useDeviceViews();
 +  const [saved, setSaved] = useLocalStorage<Shown, Shown>(
 +    `t3code:environment-views:${place}`,
 +    place === "page" ? ["linux", "windows"] : ["linux"],
@@ -30314,7 +32738,16 @@ index 0000000000..b104f866bb
 +      ))}
 +    </ToggleGroup>
 +  );
-+  return { shown, toggles };
++  const plus = (
++    <AddEnvironmentButton
++      onAdd={(device) => {
++        setDevices((devices) => withDevice(devices, device));
++        const key = deviceKey(device.id);
++        setSaved((keys) => (keys.includes(key) ? keys : [...keys, key]));
++      }}
++    />
++  );
++  return { shown, toggles, plus };
 +}
 +
 +function Notice({ children }: { children: ReactNode }) {
@@ -30361,10 +32794,12 @@ index 0000000000..b104f866bb
 +/** One environment as a whole desktop, and the buttons that switch between them. */
 +export function useDesk(controls: HTMLElement | null): {
 +  readonly switcher: ReactNode;
++  readonly plus: ReactNode;
 +  readonly view: ReactNode;
 +} {
 +  const gt = useGT();
 +  const views = useViewItems();
++  const [, setDevices] = useDeviceViews();
 +  const [saved, setSaved] = useLocalStorage<string, string>(
 +    "t3code:environment-desk",
 +    "linux",
@@ -30376,9 +32811,25 @@ index 0000000000..b104f866bb
 +  const gone = useRef<number>(undefined);
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a page that closes takes its timer along
 +  useEffect(() => () => window.clearTimeout(gone.current), []);
++  const show = (key: string) => {
++    if (current === undefined || key === current.key) return setSaved(key);
++    setSaved(key);
++    setLeaving(current.key);
++    window.clearTimeout(gone.current);
++    gone.current = window.setTimeout(() => setLeaving(null), SLIDE_MS);
++  };
++  const plus = (
++    <AddEnvironmentButton
++      onAdd={(device) => {
++        setDevices((devices) => withDevice(devices, device));
++        show(deviceKey(device.id));
++      }}
++    />
++  );
 +  if (current === undefined) {
 +    return {
 +      switcher: null,
++      plus,
 +      view: (
 +        <Notice>
 +          <T>The environments are switched off under Mods.</T>
@@ -30394,10 +32845,7 @@ index 0000000000..b104f866bb
 +        onValueChange={([next]: string[]) => {
 +          const chosen = views.find((each) => each.key === next);
 +          if (chosen === undefined || chosen.key === current.key) return;
-+          setSaved(chosen.key);
-+          setLeaving(current.key);
-+          window.clearTimeout(gone.current);
-+          gone.current = window.setTimeout(() => setLeaving(null), SLIDE_MS);
++          show(chosen.key);
 +        }}
 +      >
 +        {views.map((each) =>
@@ -30411,6 +32859,7 @@ index 0000000000..b104f866bb
 +        )}
 +      </ToggleGroup>
 +    ),
++    plus,
 +    view: (
 +      <WithTarget>
 +        {(target) => (
@@ -30433,6 +32882,12 @@ index 0000000000..b104f866bb
 +                      visible={each.key === current.key || each.key === leaving}
 +                      desk={each.key === current.key ? controls : null}
 +                    />
++                  ) : each.kind === "device" ? (
++                    <DeviceSlot
++                      target={target}
++                      device={each.device}
++                      desk={each.key === current.key ? controls : null}
++                    />
 +                  ) : (
 +                    <ExtraViewPane
 +                      target={target}
@@ -30444,6 +32899,7 @@ index 0000000000..b104f866bb
 +                </div>
 +              ))}
 +            </div>
++            <DevicesReader views={views} />
 +          </div>
 +        )}
 +      </WithTarget>
@@ -30477,8 +32933,18 @@ index 0000000000..b104f866bb
 +              : "grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))]",
 +          )}
 +        >
++          <DevicesReader views={active} />
 +          {panes.map((view) =>
-+            view.kind === "side" ? (
++            view.kind === "device" ? (
++              <DeviceSlot
++                key={view.key}
++                target={target}
++                device={view.device}
++                alone={active.length === 1}
++                focused={focused === view.key}
++                onFocus={() => setFocus(focused === view.key ? null : view.key)}
++              />
++            ) : view.kind === "side" ? (
 +              <ViewPane
 +                key={view.key}
 +                target={target}
@@ -30874,6 +33340,70 @@ index 0000000000..463052a1dc
 +      }
 +    }
 +  }
++}
+diff --git a/apps/web/src/mods/builtin/environment/deviceViews.test.ts b/apps/web/src/mods/builtin/environment/deviceViews.test.ts
+new file mode 100644
+index 0000000000..dc30501e91
+--- /dev/null
++++ b/apps/web/src/mods/builtin/environment/deviceViews.test.ts
+@@ -0,0 +1,25 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { piOf, piViewId } from "../devices/pi";
++import { deviceKey, withDevice, withoutDevice } from "./deviceViews";
++
++describe("device views", () => {
++  const pc = { id: "env-1", label: "Desk PC" };
++  const pi = { id: piViewId("0123456789abcdef"), label: "Kitchen Pi" };
++
++  it("adds each device once and removes it", () => {
++    const one = withDevice([], pc);
++    expect(withDevice(one, pc)).toBe(one);
++    expect(withDevice(one, pi)).toEqual([pc, pi]);
++    expect(withoutDevice([pc, pi], pc.id)).toEqual([pi]);
++  });
++
++  it("keys device views apart from sandboxes", () => {
++    expect(deviceKey(pc.id)).toBe("device:env-1");
++  });
++
++  it("tells a Pi from a linked computer", () => {
++    expect(piOf(pi.id)).toBe("0123456789abcdef");
++    expect(piOf(pc.id)).toBeNull();
++  });
++});
+diff --git a/apps/web/src/mods/builtin/environment/deviceViews.ts b/apps/web/src/mods/builtin/environment/deviceViews.ts
+new file mode 100644
+index 0000000000..0e1ed56ab9
+--- /dev/null
++++ b/apps/web/src/mods/builtin/environment/deviceViews.ts
+@@ -0,0 +1,27 @@
++/** Linked computers that show as views beside the sandboxes. */
++import * as Schema from "effect/Schema";
++
++import { useLocalStorage } from "../../../hooks/useLocalStorage";
++
++const DEVICE_VIEW = Schema.Struct({ id: Schema.String, label: Schema.String });
++const DEVICE_VIEWS = Schema.Array(DEVICE_VIEW);
++export type DeviceView = typeof DEVICE_VIEW.Type;
++
++const KEY = "t3code:environment-devices:v1";
++const NO_DEVICES: readonly DeviceView[] = [];
++
++export const deviceKey = (id: string) => `device:${id}`;
++
++export const withDevice = (views: readonly DeviceView[], view: DeviceView) =>
++  views.some((each) => each.id === view.id) ? views : [...views, view];
++
++export const withoutDevice = (views: readonly DeviceView[], id: string) =>
++  views.filter((each) => each.id !== id);
++
++export function useDeviceViews() {
++  return useLocalStorage<readonly DeviceView[], readonly { id: string; label: string }[]>(
++    KEY,
++    NO_DEVICES,
++    DEVICE_VIEWS,
++  );
 +}
 diff --git a/apps/web/src/mods/builtin/environment/files/Dockerfile b/apps/web/src/mods/builtin/environment/files/Dockerfile
 new file mode 100644

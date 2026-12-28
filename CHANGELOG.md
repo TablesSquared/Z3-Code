@@ -2,6 +2,11 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.1.0, 2026-12-28 (T3 Code 0.1.18)
+
+- **Other devices in Environments:** a plus beside the environments adds a linked computer as a view next to the sandboxes, with its state, the agents switch, its chats and its screen. The Devices page stays as the overview.
+- **Raspberry Pi link:** make a link in Zenith that works once and for ten minutes; the Pi uses it to dial this computer and gets its own key. Zenith shows the Pi's desktop, and agents can see, click, type and run commands on it once you switch them on. Nothing on the Pi listens on the network, and **Unlink** stops its key at once.
+
 ## v1.0.0, 2026-12-28 (T3 Code 0.1.18)
 
 The first numbered version: everything so far, in one build.

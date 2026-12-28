@@ -12,6 +12,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [Undo](#undo-undo-and-redo) | | |
 | [Account switcher](#account-switcher-account) | | |
 | [Devices](#devices) | | |
+| [Raspberry Pi](#raspberry-pi) | | |
 | [Studio](#studio) | | |
 
 ## Environment
@@ -93,6 +94,21 @@ A page for every computer this app is linked to (`Alt+D`). Link one with **Link 
 - **Chats:** how many run on each computer, with **Stop all**, and a load preference per computer.
 - **Screens (Windows):** **Open screen** shows another computer's desktop with [RustDesk](https://github.com/rustdesk/rustdesk) over [Tailscale](https://tailscale.com), straight between the two computers, never through RustDesk's servers. On the other computer, **Screen of this computer**, **Set up** and **Let ... open this screen** choose the one computer that may open it. That is off by default, off again after a restart, and Windows asks for permission.
 - Needs Tailscale installed and signed in on both computers for screens. The RustDesk viewer is downloaded once and checked against its known hash.
+- **In Environments:** the **+** beside the environments adds a linked computer as a view next to the sandboxes, with the same switch, chats and screen. **Remove from Environments** only hides the view.
+
+### Raspberry Pi
+
+Zenith can show a Raspberry Pi's desktop and let agents work on it, over a link that only the Pi opens.
+
+1. In Environments, press **+**, then **Link a Raspberry Pi**, and **Make link**.
+2. On the Pi, run the setup line once (`sudo apt install -y nodejs novnc websockify x11vnc`), then the link line Zenith shows. It downloads `z3-pi.mjs` from this computer, checks its hash, and joins.
+3. `node z3-pi.mjs service` keeps the Pi linked after a restart.
+
+- **One way:** the Pi dials this computer; nothing on the Pi listens on the network. Its own VNC server and viewer listen on `127.0.0.1` only, and Zenith can reach nothing else there.
+- **Keys:** the link works once and for ten minutes. The Pi trades it for a key of its own, kept in `~/.config/z3-pi/link.json`. The connection is TLS with that shared key (ECDHE-PSK, so each session has fresh keys). **Unlink this Pi** stops the key at once; `node z3-pi.mjs leave` makes the Pi forget it.
+- **Agents:** off until you switch **Agents** on in the Pi's view. Then any provider gets `pi_screenshot`, `pi_act` (mouse and keys) and `pi_run` (a shell command as the Pi's user, like SSH). Link with `--no-shell` to leave `pi_run` out.
+- **Network:** both must be on the same network or Tailscale. Windows asks once whether Node may use the network; allow it on private networks. The hub runs only while a Pi is linked.
+- Works with X11 (`x11vnc`) and Wayland (`wayvnc`, already on Raspberry Pi OS). Needs Node 18 or newer on the Pi.
 
 ## Studio
 
