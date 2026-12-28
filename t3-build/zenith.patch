@@ -26585,9 +26585,63 @@ index 0000000000..4f2959e9ca
 +
 +/** What T3 calls the session of a link from a machine, on the machine it works on. */
 +export const sessionNameOf = (label: string) => `T3 Code · ${label}`;
+diff --git a/apps/web/src/mods/builtin/devices/dialogs.tsx b/apps/web/src/mods/builtin/devices/dialogs.tsx
+new file mode 100644
+index 0000000000..19024736b4
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/dialogs.tsx
+@@ -0,0 +1,48 @@
++/** The dialogs of the plus menu, loaded when one opens. */
++import { LinkEnvironmentDialog } from "../../../components/settings/LinkedEnvironmentsSettings";
++import { usePrimaryEnvironmentId } from "../../../state/environments";
++import type { DeviceView } from "../environment/deviceViews";
++import { useFolders } from "../wallpaper/folderWallpapers";
++import { PiLinkDialog } from "./piViews";
++import { SshDialog } from "./sshViews";
++
++/** Links a Raspberry Pi, once the Scratch folder is known. */
++export function NewPiDialog({
++  onLinked,
++  onClose,
++}: {
++  readonly onLinked: (view: DeviceView) => void;
++  readonly onClose: () => void;
++}) {
++  const target = useFolders((folders) => folders.target);
++  if (target === null) return null;
++  return <PiLinkDialog target={target} onLinked={onLinked} onClose={onClose} />;
++}
++
++/** Adds an SSH host, once the Scratch folder is known. */
++export function NewSshDialog({
++  onLinked,
++  onClose,
++}: {
++  readonly onLinked: (view: DeviceView) => void;
++  readonly onClose: () => void;
++}) {
++  const target = useFolders((folders) => folders.target);
++  if (target === null) return null;
++  return <SshDialog target={target} onLinked={onLinked} onClose={onClose} />;
++}
++
++/** Links another computer to this one. */
++export function NewDeviceDialog({ onClose }: { readonly onClose: () => void }) {
++  const primaryId = usePrimaryEnvironmentId();
++  if (primaryId === null) return null;
++  return (
++    <LinkEnvironmentDialog
++      environmentId={primaryId}
++      open
++      onOpenChange={(open) => {
++        if (!open) onClose();
++      }}
++    />
++  );
++}
 diff --git a/apps/web/src/mods/builtin/devices/files/pi-hub.mjs b/apps/web/src/mods/builtin/devices/files/pi-hub.mjs
 new file mode 100644
-index 0000000000..00b74f3994
+index 0000000000..f258d435eb
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/files/pi-hub.mjs
 @@ -0,0 +1,559 @@
@@ -26742,7 +26796,7 @@ index 0000000000..00b74f3994
 +        online: live.has(id),
 +        lastSeen: device.lastSeen ?? null,
 +        view: live.has(id)
-+          ? `http://127.0.0.1:${viewPort}/${viewToken}/${id}/vnc.html?autoconnect=1&resize=remote&reconnect=1&path=${viewToken}/${id}/websockify`
++          ? `http://127.0.0.1:${viewPort}/${viewToken}/${id}/vnc.html?autoconnect=1&resize=remote&reconnect=1&quality=6&compression=2&path=${viewToken}/${id}/websockify`
 +          : null,
 +      })),
 +    });
@@ -27619,6 +27673,353 @@ index 0000000000..c4b60b6e61
 +  try { Set-Door $false } catch { }
 +}
 +Write-Json 'result.json' $answer
+diff --git a/apps/web/src/mods/builtin/devices/files/ssh-link.mjs b/apps/web/src/mods/builtin/devices/files/ssh-link.mjs
+new file mode 100644
+index 0000000000..faa61c31f2
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/files/ssh-link.mjs
+@@ -0,0 +1,341 @@
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
++// [cheesecake] SSH hosts for Environments and agents: key | add <b64> | test <id> | run <id> <b64> | forget <id> | mcp [ids]
++import { spawn } from "node:child_process";
++import { randomBytes } from "node:crypto";
++import fs from "node:fs";
++import path from "node:path";
++import { createInterface } from "node:readline";
++
++const HERE = import.meta.dirname;
++const FOLDER = path.join(HERE, "ssh");
++const KEY = path.join(FOLDER, "id_ed25519");
++const KNOWN = path.join(FOLDER, "known_hosts");
++const STATE = path.join(FOLDER, "state.json");
++const SSH = process.env.Z3_SSH ?? "ssh";
++const KEYGEN = process.env.Z3_SSH_KEYGEN ?? "ssh-keygen";
++const OUTPUT_LIMIT = 20_000;
++const RUN_MS = 120_000;
++
++const say = (mark) => process.stdout.write(`\n@@${JSON.stringify(mark)}\n`);
++
++function readState() {
++  try {
++    const state = JSON.parse(fs.readFileSync(STATE, "utf8"));
++    return {
++      pub: state.pub ?? null,
++      hosts: Array.isArray(state.hosts) ? state.hosts : [],
++      lastRun: state.lastRun ?? null,
++    };
++  } catch {
++    return { pub: null, hosts: [], lastRun: null };
++  }
++}
++
++function writeState(state) {
++  fs.mkdirSync(FOLDER, { recursive: true });
++  fs.writeFileSync(`${STATE}.part`, JSON.stringify(state, null, 2));
++  fs.renameSync(`${STATE}.part`, STATE);
++}
++
++/** [cheesecake] nothing that ssh could read as an option */
++export function checkHost({ name, user, host, port }) {
++  const clean = {
++    name: String(name ?? "")
++      .replace(/[^\w .-]/g, "")
++      .trim()
++      .slice(0, 40),
++    user: String(user ?? "").trim(),
++    host: String(host ?? "").trim(),
++    port: Number(port ?? 22),
++  };
++  if (!/^[a-z_][\w.-]{0,31}$/i.test(clean.user)) throw new Error("The user name is not valid.");
++  if (!/^(?!-)[A-Za-z0-9.-]{1,253}$/.test(clean.host) && !/^\[?[0-9a-f:]+\]?$/i.test(clean.host)) {
++    throw new Error("The host is not valid.");
++  }
++  if (!Number.isInteger(clean.port) || clean.port < 1 || clean.port > 65535)
++    throw new Error("The port is not valid.");
++  return { ...clean, name: clean.name || clean.host };
++}
++
++export const sshArgs = (host, command) => [
++  "-i",
++  KEY,
++  "-o",
++  "BatchMode=yes",
++  "-o",
++  "ConnectTimeout=10",
++  "-o",
++  `UserKnownHostsFile=${KNOWN}`,
++  // [cheesecake] first use learns the host's key; a changed key is refused after that
++  "-o",
++  "StrictHostKeyChecking=accept-new",
++  "-o",
++  "ServerAliveInterval=15",
++  "-p",
++  String(host.port),
++  "--",
++  `${host.user}@${host.host.replace(/^\[|\]$/g, "")}`,
++  command,
++];
++
++/** One command on the host; stdin is optional. */
++export function ssh(host, command, { input, timeoutMs = RUN_MS } = {}) {
++  return new Promise((resolve) => {
++    const child = spawn(SSH, sshArgs(host, command), {
++      stdio: ["pipe", "pipe", "pipe"],
++      windowsHide: true,
++    });
++    let output = "";
++    const add = (chunk) => {
++      if (output.length < OUTPUT_LIMIT) output += chunk.toString("utf8");
++    };
++    child.stdout.on("data", add);
++    child.stderr.on("data", add);
++    const timer = setTimeout(
++      () => {
++        child.kill();
++        output += `\n[stopped after ${Math.round(timeoutMs / 1000)} s]`;
++      },
++      Math.min(timeoutMs, 600_000),
++    );
++    child.on("error", (error) => {
++      clearTimeout(timer);
++      resolve({
++        code: -1,
++        output:
++          error.code === "ENOENT"
++            ? "No ssh on this computer: install OpenSSH Client."
++            : error.message,
++      });
++    });
++    child.on("close", (code) => {
++      clearTimeout(timer);
++      resolve({ code, output: output.slice(0, OUTPUT_LIMIT) });
++    });
++    child.stdin.end(input ?? "");
++  });
++}
++
++const quote = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
++
++async function ensureKey() {
++  fs.mkdirSync(FOLDER, { recursive: true });
++  if (!fs.existsSync(KEY)) {
++    await new Promise((resolve, reject) => {
++      const child = spawn(KEYGEN, ["-q", "-t", "ed25519", "-N", "", "-C", "zenith", "-f", KEY], {
++        stdio: "ignore",
++        windowsHide: true,
++      });
++      child.on("error", () =>
++        reject(new Error("No ssh-keygen on this computer: install OpenSSH Client.")),
++      );
++      child.on("close", (code) =>
++        code === 0 ? resolve() : reject(new Error("ssh-keygen failed.")),
++      );
++    });
++  }
++  const state = readState();
++  writeState({ ...state, pub: fs.readFileSync(`${KEY}.pub`, "utf8").trim() });
++}
++
++const find = (id) => {
++  const host = readState().hosts.find((each) => each.id === id);
++  if (!host) throw new Error("Unknown SSH host.");
++  return host;
++};
++
++const decode = (text) => Buffer.from(String(text ?? ""), "base64url").toString("utf8");
++
++const COMMANDS = {
++  key: ensureKey,
++  add: async (value) => {
++    await ensureKey();
++    const host = { id: randomBytes(8).toString("hex"), ...checkHost(JSON.parse(decode(value))) };
++    const state = readState();
++    writeState({ ...state, hosts: [...state.hosts, host] });
++  },
++  test: async (id) => {
++    const host = find(id);
++    const result = await ssh(host, "echo z3-ok; uname -sm", { timeoutMs: 20_000 });
++    const ok = result.code === 0 && result.output.includes("z3-ok");
++    const state = readState();
++    writeState({
++      ...state,
++      hosts: state.hosts.map((each) =>
++        each.id === id
++          ? {
++              ...each,
++              test: {
++                ok,
++                at: Date.now(),
++                text: result.output.replace("z3-ok", "").trim().slice(0, 300),
++              },
++            }
++          : each,
++      ),
++    });
++    if (!ok) throw new Error(result.output.trim().split("\n").pop() || "The host refused.");
++  },
++  run: async (id, command) => {
++    const result = await ssh(find(id), decode(command));
++    writeState({ ...readState(), lastRun: { id, at: Date.now(), ...result } });
++  },
++  forget: async (id) => {
++    const state = readState();
++    const host = state.hosts.find((each) => each.id === id);
++    writeState({ ...state, hosts: state.hosts.filter((each) => each.id !== id) });
++    if (host && fs.existsSync(KNOWN)) {
++      const name = host.port === 22 ? host.host : `[${host.host}]:${host.port}`;
++      await new Promise((resolve) =>
++        spawn(KEYGEN, ["-R", name, "-f", KNOWN], { stdio: "ignore", windowsHide: true })
++          .on("close", resolve)
++          .on("error", resolve),
++      );
++    }
++  },
++};
++
++async function mcp(allowed) {
++  const pick = (name) => {
++    const hosts = readState().hosts.filter((host) => allowed.includes(host.id));
++    const host = name
++      ? hosts.find((each) => each.id === name || each.name === name)
++      : hosts.length === 1
++        ? hosts[0]
++        : null;
++    if (!host)
++      throw new Error(
++        `Name the host: ${hosts.map((each) => `${each.name} (${each.id})`).join(", ") || "none is allowed"}.`,
++      );
++    return host;
++  };
++  const HOST = {
++    type: "string",
++    description: "Which host, by name or id; may be left out when there is one.",
++  };
++  const text = (value) => [{ type: "text", text: value }];
++  const tools = {
++    ssh_list: {
++      description: "Lists the SSH hosts you may use.",
++      inputSchema: { type: "object", properties: {} },
++      call: () =>
++        text(
++          readState()
++            .hosts.filter((host) => allowed.includes(host.id))
++            .map((host) => `${host.name} (${host.id}): ${host.user}@${host.host}:${host.port}`)
++            .join("\n") || "No host is allowed.",
++        ),
++    },
++    ssh_run: {
++      description:
++        "Runs a shell command on an SSH host and returns its output. Stops after timeoutMs (default 120000).",
++      inputSchema: {
++        type: "object",
++        properties: { host: HOST, command: { type: "string" }, timeoutMs: { type: "number" } },
++        required: ["command"],
++      },
++      call: async ({ host, command, timeoutMs }) => {
++        const result = await ssh(pick(host), String(command), {
++          timeoutMs: Number(timeoutMs) || RUN_MS,
++        });
++        return text(`Exit ${result.code}\n${result.output}`);
++      },
++    },
++    ssh_read: {
++      description: "Reads a text file on an SSH host.",
++      inputSchema: {
++        type: "object",
++        properties: { host: HOST, path: { type: "string" } },
++        required: ["path"],
++      },
++      call: async ({ host, path: file }) => {
++        const result = await ssh(pick(host), `head -c 200000 -- ${quote(file)}`);
++        if (result.code !== 0) throw new Error(result.output || "Could not read it.");
++        return text(result.output);
++      },
++    },
++    ssh_write: {
++      description: "Writes a whole text file on an SSH host, making its folder if needed.",
++      inputSchema: {
++        type: "object",
++        properties: { host: HOST, path: { type: "string" }, content: { type: "string" } },
++        required: ["path", "content"],
++      },
++      call: async ({ host, path: file, content }) => {
++        const where = quote(file);
++        const result = await ssh(
++          pick(host),
++          `mkdir -p -- "$(dirname -- ${where})" && cat > ${where}`,
++          {
++            input: String(content),
++          },
++        );
++        if (result.code !== 0) throw new Error(result.output || "Could not write it.");
++        return text(`Wrote ${Buffer.byteLength(String(content))} bytes to ${file}.`);
++      },
++    },
++  };
++  const send = (message) =>
++    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
++  const answers = {
++    initialize: ({ protocolVersion }) => ({
++      protocolVersion: protocolVersion ?? "2025-06-18",
++      capabilities: { tools: {} },
++      serverInfo: { name: "z3-ssh", version: "1.0.0" },
++      instructions:
++        "SSH hosts linked to Zenith, such as Raspberry Pis. Use ssh_run for commands and builds, ssh_read and ssh_write for files.",
++    }),
++    ping: () => ({}),
++    "tools/list": () => ({
++      tools: Object.entries(tools).map(([name, { description, inputSchema }]) => ({
++        name,
++        description,
++        inputSchema,
++      })),
++    }),
++    "tools/call": async ({ name, arguments: args = {} }) => {
++      try {
++        if (!Object.hasOwn(tools, name)) throw new Error(`Unknown tool: ${name}`);
++        return { content: await tools[name].call(args) };
++      } catch (error) {
++        return { content: text(error.message), isError: true };
++      }
++    },
++  };
++  for await (const line of createInterface({ input: process.stdin })) {
++    let message;
++    try {
++      message = JSON.parse(line);
++    } catch {
++      continue;
++    }
++    if (message.id === undefined || !message.method) continue;
++    if (!Object.hasOwn(answers, message.method)) {
++      send({
++        id: message.id,
++        error: { code: -32601, message: `Unknown method: ${message.method}` },
++      });
++      continue;
++    }
++    void Promise.resolve(answers[message.method](message.params ?? {})).then((result) =>
++      send({ id: message.id, result }),
++    );
++  }
++}
++
++async function main() {
++  const [command, ...rest] = process.argv.slice(2);
++  if (command === "mcp") return mcp(rest.filter((id) => /^[a-f0-9]{16}$/.test(id)));
++  try {
++    if (!Object.hasOwn(COMMANDS, command)) throw new Error("Unknown command.");
++    if (command !== "key" && command !== "add" && !/^[a-f0-9]{16}$/.test(rest[0] ?? ""))
++      throw new Error("Which host?");
++    await COMMANDS[command](...rest);
++    say({ ok: true });
++  } catch (error) {
++    say({ ok: false, error: String(error?.message ?? error).slice(0, 300) });
++    process.exitCode = 1;
++  }
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();
 diff --git a/apps/web/src/mods/builtin/devices/files/z3-pi.mjs b/apps/web/src/mods/builtin/devices/files/z3-pi.mjs
 new file mode 100644
 index 0000000000..f2f5d81e91
@@ -28322,19 +28723,18 @@ index 0000000000..f2f5d81e91
 +}
 diff --git a/apps/web/src/mods/builtin/devices/inEnvironments.tsx b/apps/web/src/mods/builtin/devices/inEnvironments.tsx
 new file mode 100644
-index 0000000000..c2b4601e98
+index 0000000000..8bfbcfcabd
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/inEnvironments.tsx
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,283 @@
 +/** Linked computers as views beside the sandboxes; loaded once one is added. */
 +import { useAtomValue } from "@effect/atom-react";
 +import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 +import { useNavigate } from "@tanstack/react-router";
 +import { T, useGT } from "gt-react";
-+import { EllipsisIcon, MonitorIcon, PlusIcon } from "lucide-react";
++import { EllipsisIcon, MonitorIcon, PlusIcon, TerminalIcon } from "lucide-react";
 +import { createPortal } from "react-dom";
 +
-+import { LinkEnvironmentDialog } from "../../../components/settings/LinkedEnvironmentsSettings";
 +import { Button } from "../../../components/ui/button";
 +import {
 +  Menu,
@@ -28361,12 +28761,11 @@ index 0000000000..c2b4601e98
 +  useMachineList,
 +} from "./model";
 +
-+import { piViewId, usePi } from "./pi";
++import { piViewId, sshViewId, usePi, useSsh } from "./pi";
 +
 +export { DevicesHost };
-+import { PiLinkDialog as PiLinkDialogLazyFree } from "./piViews";
-+
 +export { PiPane } from "./piViews";
++export { SshPane } from "./sshViews";
 +
 +/** One linked computer, framed like a sandbox view. */
 +export function DevicePane({
@@ -28481,13 +28880,17 @@ index 0000000000..c2b4601e98
 +  added,
 +  onAdd,
 +  onLinkPi,
++  onLinkSsh,
 +}: {
 +  readonly target: FolderTarget;
 +  readonly added: readonly string[];
 +  readonly onAdd: (view: DeviceView) => void;
 +  readonly onLinkPi: () => void;
++  readonly onLinkSsh: () => void;
 +}) {
 +  const pi = usePi(target);
++  const ssh = useSsh(target);
++  const freeHosts = ssh.hosts.filter((host) => !added.includes(sshViewId(host.id)));
 +  const free = pi.devices.filter((device) => !added.includes(piViewId(device.id)));
 +  return (
 +    <>
@@ -28510,6 +28913,25 @@ index 0000000000..c2b4601e98
 +          <T>Link a Raspberry Pi…</T>
 +        </MenuItem>
 +      </MenuGroup>
++      <MenuSeparator />
++      <MenuGroup>
++        <MenuGroupLabel>
++          <T>SSH</T>
++        </MenuGroupLabel>
++        {freeHosts.map((host) => (
++          <MenuItem
++            key={host.id}
++            onClick={() => onAdd({ id: sshViewId(host.id), label: host.name })}
++          >
++            <TerminalIcon aria-hidden />
++            {host.name}
++          </MenuItem>
++        ))}
++        <MenuItem onClick={onLinkSsh}>
++          <PlusIcon aria-hidden />
++          <T>Add an SSH host…</T>
++        </MenuItem>
++      </MenuGroup>
 +    </>
 +  );
 +}
@@ -28520,12 +28942,14 @@ index 0000000000..c2b4601e98
 +  onAdd,
 +  onLink,
 +  onLinkPi,
++  onLinkSsh,
 +}: {
 +  readonly primaryId: EnvironmentId;
 +  readonly added: readonly string[];
 +  readonly onAdd: (view: DeviceView) => void;
 +  readonly onLink: () => void;
 +  readonly onLinkPi: () => void;
++  readonly onLinkSsh: () => void;
 +}) {
 +  const target = useFolders((folders) => folders.target);
 +  const navigate = useNavigate();
@@ -28555,7 +28979,13 @@ index 0000000000..c2b4601e98
 +        ) : null}
 +      </MenuGroup>
 +      {target === null ? null : (
-+        <PiItems target={target} added={added} onAdd={onAdd} onLinkPi={onLinkPi} />
++        <PiItems
++          target={target}
++          added={added}
++          onAdd={onAdd}
++          onLinkPi={onLinkPi}
++          onLinkSsh={onLinkSsh}
++        />
 +      )}
 +      <MenuSeparator />
 +      <MenuItem disabled={!canLink} onClick={onLink}>
@@ -28575,37 +29005,10 @@ index 0000000000..c2b4601e98
 +  readonly onAdd: (view: DeviceView) => void;
 +  readonly onLink: () => void;
 +  readonly onLinkPi: () => void;
++  readonly onLinkSsh: () => void;
 +}) {
 +  const primaryId = usePrimaryEnvironmentId();
 +  return primaryId === null ? null : <MachineItems primaryId={primaryId} {...props} />;
-+}
-+
-+/** Links a Raspberry Pi, once the Scratch folder is known. */
-+export function NewPiDialog({
-+  onLinked,
-+  onClose,
-+}: {
-+  readonly onLinked: (view: DeviceView) => void;
-+  readonly onClose: () => void;
-+}) {
-+  const target = useFolders((folders) => folders.target);
-+  if (target === null) return null;
-+  return <PiLinkDialogLazyFree target={target} onLinked={onLinked} onClose={onClose} />;
-+}
-+
-+/** Links another computer to this one. */
-+export function NewDeviceDialog({ onClose }: { readonly onClose: () => void }) {
-+  const primaryId = usePrimaryEnvironmentId();
-+  if (primaryId === null) return null;
-+  return (
-+    <LinkEnvironmentDialog
-+      environmentId={primaryId}
-+      open
-+      onOpenChange={(open) => {
-+        if (!open) onClose();
-+      }}
-+    />
-+  );
 +}
 diff --git a/apps/web/src/mods/builtin/devices/model.tsx b/apps/web/src/mods/builtin/devices/model.tsx
 new file mode 100644
@@ -29470,10 +29873,10 @@ index 0000000000..9ced90809f
 +}
 diff --git a/apps/web/src/mods/builtin/devices/pi.ts b/apps/web/src/mods/builtin/devices/pi.ts
 new file mode 100644
-index 0000000000..1f5ee9540d
+index 0000000000..1c6fbbaec2
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/pi.ts
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,305 @@
 +/** Raspberry Pis linked one way: the Pi dials this computer with a key from a ten-minute link. */
 +import { McpServerName } from "@t3tools/contracts/agentTools";
 +import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -29515,12 +29918,14 @@ index 0000000000..1f5ee9540d
 +
 +const NONE: PiState = { readAt: 0, beat: 0, invite: null, devices: [] };
 +const SERVER = McpServerName.make("raspberry-pi");
++const SSH_SERVER = McpServerName.make("ssh");
 +export const piViewId = (id: string) => `pi:${id}`;
 +export const piOf = (viewId: string) => (viewId.startsWith("pi:") ? viewId.slice(3) : null);
 +
 +const FILES = {
 +  "pi-hub.mjs": () => import("./files/pi-hub.mjs?raw"),
 +  "z3-pi.mjs": () => import("./files/z3-pi.mjs?raw"),
++  "ssh-link.mjs": () => import("./files/ssh-link.mjs?raw"),
 +};
 +
 +async function writeFiles(target: FolderTarget) {
@@ -29558,50 +29963,119 @@ index 0000000000..1f5ee9540d
 +export async function runPi(target: FolderTarget, words: string): Promise<PiState> {
 +  await writeFiles(target);
 +  await runHidden(target, `devices/pi-hub.mjs ${words}`);
-+  return readPi(target);
++  const next = await readPi(target);
++  piFile.refresh(next);
++  return next;
 +}
 +
 +/** [cheesecake] one start per window: the hub stops itself when nothing is linked */
 +let started = false;
 +
-+/** The hub's state while something shows it, read every few seconds. */
-+export function usePi(target: FolderTarget | null): PiState {
-+  const [state, setState] = useState<PiState>(NONE);
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hub is another process; its file is read while shown
-+  useEffect(() => {
-+    if (target === null) return;
-+    let gone = false;
-+    const read = async () => {
-+      const next = await readPi(target);
-+      if (gone) return;
-+      setState(next);
-+      if (!started && next.devices.length > 0 && Date.now() - next.beat > 15_000) {
-+        started = true;
-+        await runPi(target, "state").catch(() => {});
-+      }
-+    };
-+    void read();
-+    const timer = window.setInterval(() => void read(), 3000);
-+    return () => {
-+      gone = true;
-+      window.clearInterval(timer);
-+    };
-+  }, [target]);
-+  return state;
++/** One reader per file for the whole window, however many views show it; slower while hidden. */
++function shared<S>(
++  read: (target: FolderTarget) => Promise<S>,
++  initial: S,
++  everyMs: number,
++  same: (left: S, right: S) => boolean,
++) {
++  let value = initial;
++  let watchers = 0;
++  let timer: number | undefined;
++  let reading: FolderTarget | null = null;
++  const listeners = new Set<() => void>();
++  const tick = async () => {
++    window.clearTimeout(timer);
++    const target = reading;
++    if (target === null || watchers === 0) return;
++    const next = await read(target).catch(() => value);
++    if (reading !== target) return;
++    // [cheesecake] views draw again only when the file says something new
++    if (!same(value, next)) {
++      value = next;
++      for (const listener of listeners) listener();
++    }
++    if (watchers > 0)
++      timer = window.setTimeout(() => void tick(), document.hidden ? everyMs * 4 : everyMs);
++  };
++  const onShow = () => {
++    if (!document.hidden) void tick();
++  };
++  return {
++    refresh: (next: S) => {
++      value = next;
++      for (const listener of listeners) listener();
++    },
++    use(target: FolderTarget | null): S {
++      const [, setSeen] = useState(0);
++      // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- another process writes the file; one shared loop reads it while something shows it
++      useEffect(() => {
++        if (target === null) return;
++        const listener = () => setSeen((seen) => seen + 1);
++        listeners.add(listener);
++        watchers += 1;
++        if (reading?.root !== target.root || watchers === 1) {
++          reading = target;
++          void tick();
++        }
++        if (watchers === 1) document.addEventListener("visibilitychange", onShow);
++        return () => {
++          listeners.delete(listener);
++          watchers -= 1;
++          if (watchers === 0) {
++            window.clearTimeout(timer);
++            document.removeEventListener("visibilitychange", onShow);
++          }
++        };
++      }, [target]);
++      return value;
++    },
++  };
 +}
 +
-+/** The Pis agents may use. */
-+export function usePiAgents(target: FolderTarget): readonly string[] {
++const piFile = shared(
++  async (target: FolderTarget) => {
++    const next = await readPi(target);
++    if (!started && next.devices.length > 0 && Date.now() - next.beat > 15_000) {
++      started = true;
++      void runPi(target, "state").catch(() => {});
++    }
++    return next;
++  },
++  NONE,
++  3000,
++  (left, right) =>
++    // [cheesecake] an open link counts down, so it always draws
++    right.invite === null &&
++    JSON.stringify({ ...left, readAt: 0, beat: 0 }) ===
++      JSON.stringify({ ...right, readAt: 0, beat: 0 }),
++);
++
++/** The hub's state while something shows it. */
++export const usePi = (target: FolderTarget | null): PiState => piFile.use(target);
++
++type Link = "pi" | "ssh";
++const LINKS = {
++  pi: { server: SERVER, script: "pi-hub.mjs" },
++  ssh: { server: SSH_SERVER, script: "ssh-link.mjs" },
++} as const;
++
++/** The Pis or SSH hosts agents may use. */
++export function useLinkAgents(target: FolderTarget, link: Link): readonly string[] {
 +  const servers = useEnvironmentSettings(target.environmentId, (settings) => settings.mcpServers);
-+  const server = servers[SERVER];
++  const server = servers[LINKS[link].server];
 +  if (server?.enabled !== true || server.transport.type !== "stdio") return [];
 +  return server.transport.args.slice(2);
 +}
 +
-+/** Lets agents use exactly these Pis; `false` when it could not be saved. */
-+export async function setPiAgents(target: FolderTarget, ids: readonly string[]): Promise<boolean> {
++/** Lets agents use exactly these; `false` when it could not be saved. */
++export async function setLinkAgents(
++  target: FolderTarget,
++  link: Link,
++  ids: readonly string[],
++): Promise<boolean> {
 +  if (ids.length > 0) await writeFiles(target);
 +  const slash = onWindows(target) ? "\\" : "/";
++  const { server, script } = LINKS[link];
 +  const result = await runAtomCommand(
 +    appAtomRegistry,
 +    serverEnvironment.updateSettings,
@@ -29610,12 +30084,12 @@ index 0000000000..1f5ee9540d
 +      input: {
 +        patch: {
 +          mcpServers: {
-+            [SERVER]: {
++            [server]: {
 +              enabled: ids.length > 0,
 +              transport: {
 +                type: "stdio" as const,
 +                command: "node",
-+                args: [[target.root, "devices", "pi-hub.mjs"].join(slash), "mcp", ...ids],
++                args: [[target.root, "devices", script].join(slash), "mcp", ...ids],
 +                env: [],
 +              },
 +            },
@@ -29623,16 +30097,97 @@ index 0000000000..1f5ee9540d
 +        },
 +      },
 +    },
-+    { label: "Let agents use a Raspberry Pi", reportFailure: false },
++    { label: "Let agents use a linked device", reportFailure: false },
 +  );
 +  return result._tag === "Success";
 +}
++
++export const usePiAgents = (target: FolderTarget) => useLinkAgents(target, "pi");
++export const setPiAgents = (target: FolderTarget, ids: readonly string[]) =>
++  setLinkAgents(target, "pi", ids);
++
++export interface SshHost {
++  readonly id: string;
++  readonly name: string;
++  readonly user: string;
++  readonly host: string;
++  readonly port: number;
++  readonly test?: { readonly ok: boolean; readonly at: number; readonly text: string };
++}
++
++export interface SshState {
++  readonly pub: string | null;
++  readonly hosts: readonly SshHost[];
++  readonly lastRun: {
++    readonly id: string;
++    readonly at: number;
++    readonly code: number | null;
++    readonly output: string;
++  } | null;
++}
++
++const NO_SSH: SshState = { pub: null, hosts: [], lastRun: null };
++export const sshViewId = (id: string) => `ssh:${id}`;
++export const sshOf = (viewId: string) => (viewId.startsWith("ssh:") ? viewId.slice(4) : null);
++const base64url = (text: string) =>
++  btoa(String.fromCodePoint(...new TextEncoder().encode(text)))
++    .replaceAll("+", "-")
++    .replaceAll("/", "_")
++    .replace(/=+$/, "");
++
++export async function readSsh(target: FolderTarget): Promise<SshState> {
++  const text = await readText(target, "devices/ssh/state.json").catch(() => null);
++  if (text === null) return NO_SSH;
++  try {
++    const value = JSON.parse(text) as Partial<SshState>;
++    return {
++      pub: value.pub ?? null,
++      hosts: Array.isArray(value.hosts) ? value.hosts : [],
++      lastRun: value.lastRun ?? null,
++    };
++  } catch {
++    return NO_SSH;
++  }
++}
++
++/** `key`, `test <id>`, `forget <id>`; `add` and `run` take their text through `sshAdd` and `sshRun`. */
++export async function runSsh(target: FolderTarget, words: string): Promise<SshState> {
++  await writeFiles(target);
++  // [cheesecake] the error stays in the file too, so read it either way
++  const done = await runHidden(target, `devices/ssh-link.mjs ${words}`).then(
++    () => null,
++    (error: unknown) => error,
++  );
++  const next = await readSsh(target);
++  sshFile.refresh(next);
++  if (done !== null) throw done;
++  return next;
++}
++
++export const sshAdd = (
++  target: FolderTarget,
++  host: { name: string; user: string; host: string; port: number },
++) => runSsh(target, `add ${base64url(JSON.stringify(host))}`);
++
++export const sshRun = (target: FolderTarget, id: string, command: string) =>
++  runSsh(target, `run ${id} ${base64url(command)}`);
++
++// [cheesecake] only our own commands change it, and each one reads it again at once
++const sshFile = shared(
++  readSsh,
++  NO_SSH,
++  15_000,
++  (left, right) => JSON.stringify(left) === JSON.stringify(right),
++);
++
++/** SSH hosts while something shows them. */
++export const useSsh = (target: FolderTarget | null): SshState => sshFile.use(target);
 diff --git a/apps/web/src/mods/builtin/devices/piViews.tsx b/apps/web/src/mods/builtin/devices/piViews.tsx
 new file mode 100644
-index 0000000000..09a24a3ff8
+index 0000000000..55921afb56
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/piViews.tsx
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,366 @@
 +/** A linked Raspberry Pi as a view beside the sandboxes, and the dialog that links one. */
 +import { T, useGT, Var } from "gt-react";
 +import { CheckIcon, CopyIcon, EllipsisIcon } from "lucide-react";
@@ -29806,6 +30361,7 @@ index 0000000000..09a24a3ff8
 +  focused = false,
 +  onFocus,
 +  desk,
++  visible = true,
 +  onRemove,
 +}: {
 +  readonly target: FolderTarget;
@@ -29814,6 +30370,7 @@ index 0000000000..09a24a3ff8
 +  readonly focused?: boolean;
 +  readonly onFocus?: () => void;
 +  readonly desk?: HTMLElement | null;
++  readonly visible?: boolean;
 +  readonly onRemove: () => void;
 +}) {
 +  const gt = useGT();
@@ -29939,7 +30496,9 @@ index 0000000000..09a24a3ff8
 +      ) : desk === null ? null : (
 +        createPortal(controls, desk)
 +      )}
-+      {device?.view ? (
++      {device?.view && !visible ? (
++        <div className="min-h-0 flex-1 bg-black" />
++      ) : device?.view ? (
 +        // oxlint-disable-next-line react/iframe-missing-sandbox -- the Pi's own viewer through this computer's hub, on another origin than T3 Code; it needs scripts, sockets and the clipboard
 +        <iframe
 +          title={name}
@@ -30117,6 +30676,442 @@ index 0000000000..fac76a713e
 +    peers.find(({ ip, dnsName }) => hosts.some((host) => host === ip || host === dnsName)) ??
 +    peers.find(({ name }) => name.toLowerCase() === label.trim().toLowerCase()) ??
 +    null
++  );
++}
+diff --git a/apps/web/src/mods/builtin/devices/sshViews.tsx b/apps/web/src/mods/builtin/devices/sshViews.tsx
+new file mode 100644
+index 0000000000..567e9bf55a
+--- /dev/null
++++ b/apps/web/src/mods/builtin/devices/sshViews.tsx
+@@ -0,0 +1,430 @@
++/** An SSH host as a view beside the sandboxes, and the dialog that adds one. */
++import { T, useGT, Var } from "gt-react";
++import { CheckIcon, CopyIcon, EllipsisIcon } from "lucide-react";
++import { useState } from "react";
++import { createPortal } from "react-dom";
++
++import {
++  AlertDialog,
++  AlertDialogClose,
++  AlertDialogDescription,
++  AlertDialogFooter,
++  AlertDialogHeader,
++  AlertDialogPopup,
++  AlertDialogTitle,
++} from "../../../components/ui/alert-dialog";
++import { Button } from "../../../components/ui/button";
++import {
++  Dialog,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../../../components/ui/dialog";
++import { Input } from "../../../components/ui/input";
++import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
++import { Spinner } from "../../../components/ui/spinner";
++import { Switch } from "../../../components/ui/switch";
++import { toastManager } from "../../../components/ui/toast";
++import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
++import { cn } from "../../../lib/utils";
++import type { DeviceView } from "../environment/deviceViews";
++import { PaneMaximizeButton } from "../environment/ViewPane";
++import { onWindows, type FolderTarget } from "../wallpaper/folderWallpapers";
++import {
++  runSsh,
++  setLinkAgents,
++  sshAdd,
++  sshOf,
++  sshRun,
++  sshViewId,
++  useLinkAgents,
++  useSsh,
++  type SshHost,
++} from "./pi";
++
++const CODE = "block w-full overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs";
++const authorize = (pub: string) =>
++  `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${pub}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`;
++const sshLine = (key: string, host: SshHost) =>
++  `ssh -i "${key}" -p ${host.port} ${host.user}@${host.host}`;
++const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
++
++function Copyable({ text, label }: { readonly text: string; readonly label: string }) {
++  const { copyToClipboard, isCopied } = useCopyToClipboard();
++  return (
++    <div className="flex items-start gap-2">
++      <code className={cn(CODE, "whitespace-pre-wrap break-all")}>{text}</code>
++      <Button
++        size="icon-xs"
++        variant="ghost"
++        className="size-7 shrink-0"
++        aria-label={label}
++        title={label}
++        onClick={() => copyToClipboard(text, undefined)}
++      >
++        {isCopied ? <CheckIcon /> : <CopyIcon />}
++      </Button>
++    </div>
++  );
++}
++
++/** Adds a host this computer reaches with its own key; no password is asked or kept. */
++export function SshDialog({
++  target,
++  onLinked,
++  onClose,
++}: {
++  readonly target: FolderTarget;
++  readonly onLinked: (view: DeviceView) => void;
++  readonly onClose: () => void;
++}) {
++  const gt = useGT();
++  const ssh = useSsh(target);
++  const [form, setForm] = useState({ name: "", user: "pi", host: "raspberrypi.local", port: "22" });
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [made, setMade] = useState(false);
++
++  const makeKey = async () => {
++    setBusy(true);
++    await runSsh(target, "key").then(
++      () => setMade(true),
++      (failure: unknown) => setError(errorText(failure)),
++    );
++    setBusy(false);
++  };
++  const add = async () => {
++    setBusy(true);
++    setError(null);
++    const before = new Set(ssh.hosts.map((host) => host.id));
++    try {
++      const after = await sshAdd(target, { ...form, port: Number(form.port) });
++      const host = after.hosts.find((each) => !before.has(each.id));
++      if (host) {
++        await runSsh(target, `test ${host.id}`).catch(() => {});
++        onLinked({ id: sshViewId(host.id), label: host.name });
++        onClose();
++      }
++    } catch (failure) {
++      setError(errorText(failure));
++    }
++    setBusy(false);
++  };
++  const field = (key: keyof typeof form, label: string, placeholder?: string) => (
++    <label className="flex flex-col gap-1.5">
++      <span className="font-medium">{label}</span>
++      <Input
++        value={form[key]}
++        placeholder={placeholder}
++        onChange={(event) => setForm({ ...form, [key]: event.target.value })}
++      />
++    </label>
++  );
++
++  return (
++    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
++      <DialogPopup className="sm:max-w-lg">
++        <DialogHeader>
++          <DialogTitle>{gt`Add an SSH host`}</DialogTitle>
++          <DialogDescription>{gt`Zenith signs in with a key of its own, made on this computer. No password is asked for or kept. Agents can use the host once you switch them on in its view.`}</DialogDescription>
++        </DialogHeader>
++        <DialogPanel>
++          <div className="flex flex-col gap-4 text-sm">
++            {ssh.pub === null ? (
++              <Button variant="outline" disabled={busy} onClick={() => void makeKey()}>
++                {busy ? <Spinner aria-hidden /> : null}
++                {gt`Make Zenith's key`}
++              </Button>
++            ) : (
++              <div className="flex flex-col gap-1.5">
++                <span className="font-medium">{gt`1. On the host, allow Zenith's key once`}</span>
++                <Copyable text={authorize(ssh.pub)} label={gt`Copy command`} />
++              </div>
++            )}
++            {ssh.pub !== null || made ? (
++              <>
++                <span className="font-medium">{gt`2. Where to reach it`}</span>
++                <div className="grid grid-cols-2 gap-3">
++                  {field("user", gt`User`)}
++                  {field("host", gt`Host or address`)}
++                  {field("port", gt`Port`)}
++                  {field("name", gt`Name`, gt`Raspberry Pi`)}
++                </div>
++              </>
++            ) : null}
++            <p className="text-muted-foreground text-xs">
++              <T>
++                Needs OpenSSH, which Windows 10 and 11 include. The host's own key is learned on the
++                first connection, and a changed one is refused after that.
++              </T>
++            </p>
++            {error ? <p className="text-destructive-foreground">{error}</p> : null}
++          </div>
++        </DialogPanel>
++        <DialogFooter>
++          <Button variant="ghost" onClick={onClose}>
++            {gt`Close`}
++          </Button>
++          <Button disabled={busy || ssh.pub === null} onClick={() => void add()}>
++            {busy ? <Spinner aria-hidden /> : null}
++            {gt`Add and test`}
++          </Button>
++        </DialogFooter>
++      </DialogPopup>
++    </Dialog>
++  );
++}
++
++function Console({ target, host }: { readonly target: FolderTarget; readonly host: SshHost }) {
++  const gt = useGT();
++  const ssh = useSsh(target);
++  const [command, setCommand] = useState("");
++  const [running, setRunning] = useState(false);
++  const [output, setOutput] = useState<string | null>(null);
++  const last = ssh.lastRun?.id === host.id ? ssh.lastRun : null;
++  const run = async () => {
++    if (!command.trim() || running) return;
++    setRunning(true);
++    await sshRun(target, host.id, command).then(
++      (state) => setOutput(state.lastRun ? `$ ${command}\n${state.lastRun.output}` : null),
++      (failure: unknown) => setOutput(errorText(failure)),
++    );
++    setRunning(false);
++  };
++  return (
++    <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
++      <form
++        className="flex gap-2"
++        onSubmit={(event) => {
++          event.preventDefault();
++          void run();
++        }}
++      >
++        <Input
++          value={command}
++          aria-label={gt`Command for ${{ name: host.name }}`}
++          placeholder={gt`A command, such as uname -a`}
++          onChange={(event) => setCommand(event.target.value)}
++        />
++        <Button type="submit" variant="outline" disabled={running || !command.trim()}>
++          {running ? <Spinner aria-hidden /> : null}
++          {gt`Run`}
++        </Button>
++      </form>
++      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black p-3 font-mono text-white/85 text-xs">
++        {output ?? (last ? last.output : gt`Output shows here.`)}
++      </pre>
++    </div>
++  );
++}
++
++/** One SSH host: a command line, its test, and whether agents may use it. */
++export function SshPane({
++  target,
++  view,
++  alone = true,
++  focused = false,
++  onFocus,
++  desk,
++  onRemove,
++}: {
++  readonly target: FolderTarget;
++  readonly view: DeviceView;
++  readonly alone?: boolean;
++  readonly focused?: boolean;
++  readonly onFocus?: () => void;
++  readonly desk?: HTMLElement | null;
++  readonly onRemove: () => void;
++}) {
++  const gt = useGT();
++  const id = sshOf(view.id) ?? "";
++  const ssh = useSsh(target);
++  const agents = useLinkAgents(target, "ssh");
++  const [busy, setBusy] = useState(false);
++  const [confirm, setConfirm] = useState(false);
++  const host = ssh.hosts.find((each) => each.id === id);
++  const name = host?.name ?? view.label;
++  const allowed = agents.includes(id);
++  const slash = onWindows(target) ? "\\" : "/";
++  const key = [target.root, "devices", "ssh", "id_ed25519"].join(slash);
++
++  const test = async () => {
++    setBusy(true);
++    await runSsh(target, `test ${id}`).catch((error: unknown) =>
++      toastManager.add({
++        type: "error",
++        title: gt`Could not reach ${{ name }}`,
++        description: errorText(error),
++      }),
++    );
++    setBusy(false);
++  };
++  const allow = async (on: boolean) => {
++    setBusy(true);
++    const ok = await setLinkAgents(
++      target,
++      "ssh",
++      on ? [...agents, id] : agents.filter((each) => each !== id),
++    );
++    setBusy(false);
++    if (!ok) toastManager.add({ type: "error", title: gt`Agents could not be switched` });
++  };
++  const forget = async () => {
++    setConfirm(false);
++    setBusy(true);
++    if (allowed)
++      await setLinkAgents(
++        target,
++        "ssh",
++        agents.filter((each) => each !== id),
++      );
++    await runSsh(target, `forget ${id}`).then(onRemove, () => {});
++    setBusy(false);
++  };
++
++  const controls = (
++    <>
++      <div role="status" className="flex min-w-0 flex-1 items-center">
++        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
++          <span
++            aria-hidden
++            className={cn(
++              "size-1.5 shrink-0 rounded-full",
++              host?.test?.ok ? "bg-foreground" : "border border-foreground/40",
++            )}
++          />
++          <span className="truncate">
++            {host === undefined
++              ? gt`Not added`
++              : host.test === undefined
++                ? gt`Not tested`
++                : host.test.ok
++                  ? gt`Reached`
++                  : gt`Not reached`}
++          </span>
++        </span>
++      </div>
++      {host ? (
++        <label className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
++          <T>Agents</T>
++          <Switch
++            aria-label={gt`Agents may use ${{ name }}`}
++            checked={allowed}
++            disabled={busy}
++            onCheckedChange={(on) => void allow(on)}
++          />
++        </label>
++      ) : null}
++      <PaneMaximizeButton
++        desk={desk}
++        alone={alone}
++        focused={focused}
++        canFullscreen={false}
++        onFocus={onFocus}
++        onFullscreen={() => {}}
++      />
++      <Menu>
++        <MenuTrigger
++          render={
++            <Button
++              size="icon-xs"
++              variant="ghost"
++              className="size-7"
++              aria-label={gt`More for ${{ name }}`}
++            />
++          }
++        >
++          <EllipsisIcon />
++        </MenuTrigger>
++        <MenuPopup align="end">
++          {host ? (
++            <MenuItem disabled={busy} onClick={() => void test()}>
++              <T>Test connection</T>
++            </MenuItem>
++          ) : null}
++          <MenuItem onClick={onRemove}>
++            <T>Remove from Environments</T>
++          </MenuItem>
++          {host ? (
++            <MenuItem variant="destructive" disabled={busy} onClick={() => setConfirm(true)}>
++              <T>Forget this host</T>
++            </MenuItem>
++          ) : null}
++        </MenuPopup>
++      </Menu>
++    </>
++  );
++
++  return (
++    <section
++      aria-label={name}
++      className={cn(
++        "@container flex min-h-0 min-w-0 flex-col overflow-hidden bg-card",
++        desk === undefined ? "rounded-2xl border" : "flex-1",
++      )}
++    >
++      {desk === undefined ? (
++        <header className="flex h-10 shrink-0 items-center gap-2 border-b ps-3 pe-1.5 text-xs">
++          <h2 className="shrink-0 font-medium">{name}</h2>
++          {controls}
++        </header>
++      ) : desk === null ? null : (
++        createPortal(controls, desk)
++      )}
++      {host ? (
++        <div
++          className={cn(
++            "flex min-h-0 flex-1 flex-col text-sm",
++            desk !== undefined && "mx-auto w-full max-w-3xl",
++          )}
++        >
++          <div className="flex flex-col gap-1.5 border-b p-3">
++            <span className="text-muted-foreground text-xs">
++              {host.user}@{host.host}:{host.port}
++              {host.test && !host.test.ok ? ` · ${host.test.text}` : null}
++            </span>
++            <Copyable text={sshLine(key, host)} label={gt`Copy ssh command`} />
++          </div>
++          <Console target={target} host={host} />
++        </div>
++      ) : (
++        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground text-sm">
++          <p>
++            <T>This host is no longer added.</T>
++          </p>
++          <Button size="sm" variant="outline" onClick={onRemove}>
++            <T>Remove from Environments</T>
++          </Button>
++        </div>
++      )}
++      <AlertDialog open={confirm} onOpenChange={(open) => !busy && setConfirm(open)}>
++        <AlertDialogPopup>
++          <AlertDialogHeader>
++            <AlertDialogTitle>
++              <T>
++                Forget <Var>{name}</Var>?
++              </T>
++            </AlertDialogTitle>
++            <AlertDialogDescription>
++              <T>
++                Zenith stops using it and forgets its host key. Zenith's key stays allowed on the
++                host until you remove it from ~/.ssh/authorized_keys there.
++              </T>
++            </AlertDialogDescription>
++          </AlertDialogHeader>
++          <AlertDialogFooter>
++            <AlertDialogClose render={<Button variant="outline" />}>
++              <T>Cancel</T>
++            </AlertDialogClose>
++            <Button variant="destructive" onClick={() => void forget()}>
++              <T>Forget</T>
++            </Button>
++          </AlertDialogFooter>
++        </AlertDialogPopup>
++      </AlertDialog>
++    </section>
 +  );
 +}
 diff --git a/apps/web/src/mods/builtin/doom/DoomStage.tsx b/apps/web/src/mods/builtin/doom/DoomStage.tsx
@@ -31551,10 +32546,10 @@ index 0000000000..d977719819
 +  openFolder(target, FOLDER, { "README.md": GUIDE });
 diff --git a/apps/web/src/mods/builtin/environment/AddButton.tsx b/apps/web/src/mods/builtin/environment/AddButton.tsx
 new file mode 100644
-index 0000000000..7d87a683a3
+index 0000000000..97c3b01a7d
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/AddButton.tsx
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,72 @@
 +/** The plus beside the environments: adds a view of another computer or a Raspberry Pi. */
 +import { useGT } from "gt-react";
 +import { PlusIcon } from "lucide-react";
@@ -31568,13 +32563,15 @@ index 0000000000..7d87a683a3
 +
 +const loadDevices = () => import("../devices/inEnvironments");
 +const DeviceMenuItems = lazy(() => loadDevices().then((m) => ({ default: m.DeviceMenuItems })));
-+const NewDeviceDialog = lazy(() => loadDevices().then((m) => ({ default: m.NewDeviceDialog })));
-+const NewPiDialog = lazy(() => loadDevices().then((m) => ({ default: m.NewPiDialog })));
++const loadDialogs = () => import("../devices/dialogs");
++const NewDeviceDialog = lazy(() => loadDialogs().then((m) => ({ default: m.NewDeviceDialog })));
++const NewPiDialog = lazy(() => loadDialogs().then((m) => ({ default: m.NewPiDialog })));
++const NewSshDialog = lazy(() => loadDialogs().then((m) => ({ default: m.NewSshDialog })));
 +
 +export function AddEnvironmentButton({ onAdd }: { readonly onAdd: (view: DeviceView) => void }) {
 +  const gt = useGT();
 +  const [views] = useDeviceViews();
-+  const [linking, setLinking] = useState<"device" | "pi" | null>(null);
++  const [linking, setLinking] = useState<"device" | "pi" | "ssh" | null>(null);
 +  if (!useBuiltIn("devices")) return null;
 +  const label = gt`Add an environment from another device`;
 +  return (
@@ -31606,6 +32603,7 @@ index 0000000000..7d87a683a3
 +              onAdd={onAdd}
 +              onLink={() => setLinking("device")}
 +              onLinkPi={() => setLinking("pi")}
++              onLinkSsh={() => setLinking("ssh")}
 +            />
 +          </Suspense>
 +        </MenuPopup>
@@ -31614,6 +32612,8 @@ index 0000000000..7d87a683a3
 +        <Suspense fallback={null}>
 +          {linking === "pi" ? (
 +            <NewPiDialog onLinked={onAdd} onClose={() => setLinking(null)} />
++          ) : linking === "ssh" ? (
++            <NewSshDialog onLinked={onAdd} onClose={() => setLinking(null)} />
 +          ) : (
 +            <NewDeviceDialog onClose={() => setLinking(null)} />
 +          )}
@@ -32564,10 +33564,10 @@ index 0000000000..d33a2db226
 +}
 diff --git a/apps/web/src/mods/builtin/environment/Views.tsx b/apps/web/src/mods/builtin/environment/Views.tsx
 new file mode 100644
-index 0000000000..1eba99fca9
+index 0000000000..c3e46f34a9
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/Views.tsx
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,418 @@
 +/** The environments side by side; each can be shown or hidden. */
 +import * as Schema from "effect/Schema";
 +import { T, useGT } from "gt-react";
@@ -32624,7 +33624,9 @@ index 0000000000..1eba99fca9
 +const DevicePane = lazy(() => loadDevices().then((m) => ({ default: m.DevicePane })));
 +const DevicesHost = lazy(() => loadDevices().then((m) => ({ default: m.DevicesHost })));
 +const PiPane = lazy(() => loadDevices().then((m) => ({ default: m.PiPane })));
++const SshPane = lazy(() => loadDevices().then((m) => ({ default: m.SshPane })));
 +const isPi = (device: DeviceView) => device.id.startsWith("pi:");
++const isSsh = (device: DeviceView) => device.id.startsWith("ssh:");
 +
 +const extraKey = (id: string) => `extra:${id}`;
 +
@@ -32660,13 +33662,16 @@ index 0000000000..1eba99fca9
 +
 +/** [cheesecake] reads linked computers only while one is shown */
 +function DevicesReader({ views }: { views: readonly ViewItem[] }) {
-+  if (!views.some((view) => view.kind === "device" && !isPi(view.device))) return null;
++  if (!views.some((view) => view.kind === "device" && !isPi(view.device) && !isSsh(view.device)))
++    return null;
 +  return (
 +    <Suspense fallback={null}>
 +      <DevicesHost />
 +    </Suspense>
 +  );
 +}
++
++const withoutVisible = <A extends { visible: boolean }>({ visible: _visible, ...rest }: A) => rest;
 +
 +function DeviceSlot({
 +  target,
@@ -32679,6 +33684,7 @@ index 0000000000..1eba99fca9
 +  focused?: boolean;
 +  onFocus?: () => void;
 +  desk?: HTMLElement | null;
++  visible: boolean;
 +}) {
 +  const [, setDevices] = useDeviceViews();
 +  return (
@@ -32689,7 +33695,14 @@ index 0000000000..1eba99fca9
 +        </Notice>
 +      }
 +    >
-+      {isPi(device) ? (
++      {isSsh(device) ? (
++        <SshPane
++          target={target}
++          view={device}
++          onRemove={() => setDevices((views) => withoutDevice(views, device.id))}
++          {...withoutVisible(rest)}
++        />
++      ) : isPi(device) ? (
 +        <PiPane
 +          target={target}
 +          view={device}
@@ -32700,7 +33713,7 @@ index 0000000000..1eba99fca9
 +        <DevicePane
 +          view={device}
 +          onRemove={() => setDevices((views) => withoutDevice(views, device.id))}
-+          {...rest}
++          {...withoutVisible(rest)}
 +        />
 +      )}
 +    </Suspense>
@@ -32886,6 +33899,7 @@ index 0000000000..1eba99fca9
 +                    <DeviceSlot
 +                      target={target}
 +                      device={each.device}
++                      visible={each.key === current.key || each.key === leaving}
 +                      desk={each.key === current.key ? controls : null}
 +                    />
 +                  ) : (
@@ -32940,6 +33954,7 @@ index 0000000000..1eba99fca9
 +                key={view.key}
 +                target={target}
 +                device={view.device}
++                visible={visible}
 +                alone={active.length === 1}
 +                focused={focused === view.key}
 +                onFocus={() => setFocus(focused === view.key ? null : view.key)}

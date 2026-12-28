@@ -6,6 +6,8 @@ Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
 - **Other devices in Environments:** a plus beside the environments adds a linked computer as a view next to the sandboxes, with its state, the agents switch, its chats and its screen. The Devices page stays as the overview.
 - **Raspberry Pi link:** make a link in Zenith that works once and for ten minutes; the Pi uses it to dial this computer and gets its own key. Zenith shows the Pi's desktop, and agents can see, click, type and run commands on it once you switch them on. Nothing on the Pi listens on the network, and **Unlink** stops its key at once.
+- **SSH link:** add any SSH host from the same plus menu. Zenith signs in with a key it makes for itself, keeps no password, and pins the host's key on first use. Agents can run commands and read and write files there once you switch them on.
+- **Faster:** linked Pis and SSH hosts share one reader for the whole window instead of one per view, read less while the window is hidden, and draw again only when something changed. A Pi's desktop streams only while its view is on screen, and the plus menu's dialogs load only when one opens.
 
 ## v1.0.0, 2026-12-28 (T3 Code 0.1.18)
 

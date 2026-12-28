@@ -13,6 +13,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [Account switcher](#account-switcher-account) | | |
 | [Devices](#devices) | | |
 | [Raspberry Pi](#raspberry-pi) | | |
+| [SSH hosts](#ssh-hosts) | | |
 | [Studio](#studio) | | |
 
 ## Environment
@@ -109,6 +110,20 @@ Zenith can show a Raspberry Pi's desktop and let agents work on it, over a link 
 - **Agents:** off until you switch **Agents** on in the Pi's view. Then any provider gets `pi_screenshot`, `pi_act` (mouse and keys) and `pi_run` (a shell command as the Pi's user, like SSH). Link with `--no-shell` to leave `pi_run` out.
 - **Network:** both must be on the same network or Tailscale. Windows asks once whether Node may use the network; allow it on private networks. The hub runs only while a Pi is linked.
 - Works with X11 (`x11vnc`) and Wayland (`wayvnc`, already on Raspberry Pi OS). Needs Node 18 or newer on the Pi.
+
+### SSH hosts
+
+For any computer you reach over SSH, such as a Raspberry Pi without a desktop.
+
+1. In Environments, press **+**, then **Add an SSH host**, and **Make Zenith's key**.
+2. On the host, run the line Zenith shows once; it adds Zenith's public key to `~/.ssh/authorized_keys`.
+3. Fill in user, host and port, and press **Add and test**.
+
+- **Keys only:** Zenith uses its own key in its Scratch folder (`devices/ssh/id_ed25519`) or your own SSH keys; it never asks for or keeps a password. The host's key is learned on the first connection and a changed one is refused after that.
+- **The view:** a command line with its output, the host's state, and a copy of the `ssh` line for your own terminal.
+- **Agents:** off until you switch **Agents** on in the host's view. Then any provider gets `ssh_run`, `ssh_read` and `ssh_write`, so it can build and edit code on the host.
+- **Forget this host** stops using it and forgets its host key; remove Zenith's key from the host's `authorized_keys` yourself.
+- Needs OpenSSH, which Windows 10 and 11 include.
 
 ## Studio
 

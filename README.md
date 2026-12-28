@@ -22,6 +22,7 @@ A second desktop for agents, so their tests stay off your screen:
 | [Robot simulation](docs/Features.md#robot-simulation) | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
 | [Devices](docs/Features.md#devices) | Every linked computer on one page or beside the sandboxes in Environments: let agents work there, stop its chats, and open its screen over Tailscale |
 | [Raspberry Pi](docs/Features.md#raspberry-pi) | Link a Pi with a ten-minute link it opens itself; see its desktop in Zenith and let agents work on it |
+| [SSH hosts](docs/Features.md#ssh-hosts) | Add any SSH host with a key Zenith makes; run commands there and let agents build and edit files on it |
 | [Studio](docs/Features.md#studio) | Plan, make and post short videos with your agents: ideas, mockups, a week plan, results, a local voice with captions, clips from long footage and a weekly batch; off until switched on |
 | [Captains](docs/Features.md#captains) | Long-lived threads with a face, a memory file and a crew |
 | [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
