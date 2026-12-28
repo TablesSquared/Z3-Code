@@ -2,6 +2,15 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.2.0, 2026-12-28 (T3 Code 0.1.18)
+
+- **One-prompt reels:** a new Reels tab in Studio. Type one line, like "Make a reel about what an ADE is", and copy the request to any chat with Studio's tools. The agent researches it, saves its notes and sources, and writes the whole script. **Preview the opening** draws the first 6 seconds with no voice; **Make it** adds the voice, captions and picture. Write "what should change here?" on any scene, and the agent redoes just those scenes.
+- **Remix:** a new Remix tab. Paste winners from FastMoss, Social1 or a spreadsheet (Studio never scrapes them), tear one down into a picture each second, contact sheets and a transcript, mark its hook, reveal and payoff, then rewrite it for your product. Carousels export as 3:4 or 9:16 slides. A copy check warns when a remix is too close to the original, an AI label stays on until you say you posted with it, and each remix's sales and views sit beside the original's.
+- **Better clips:** a Shorts length (15 to 60 seconds), an agent's title and grades for hook, flow and value on each clip, a grid of clips with those grades, captions burned in, framing that follows the face, a split screen with B-roll you may use, and a reminder to add your own commentary when the footage isn't yours. **Import from a link** downloads a video you may use, and only with its licence written down.
+- **Optional helpers:** MediaPipe (face framing) and yt-dlp (link import) are not installed by Studio. Without them clips crop to the middle and footage is added by its path. See [Studio](docs/Features.md#studio).
+- **Fix:** a missing program, such as yt-dlp, no longer keeps Studio's helper running for 30 minutes.
+- Agents now get fourteen Studio tools. None of them approves, connects, cuts, exports or posts.
+
 ## v1.1.1, 2026-12-28 (T3 Code 0.1.18)
 
 - **Any device:** the one-way link is no longer only for a Raspberry Pi. **Link a device** gives setup lines for Linux, macOS and Windows; Linux devices share their desktop, and every device gives agents its shell (PowerShell on Windows). Agents' tools are now `device_list`, `device_screenshot`, `device_act` and `device_run`, and the script on the device is `z3-link.mjs`.

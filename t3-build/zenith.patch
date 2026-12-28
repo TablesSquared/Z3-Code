@@ -52560,10 +52560,10 @@ index 0000000000..2d4c9bac4e
 +}
 diff --git a/apps/web/src/mods/builtin/studio/StudioPage.tsx b/apps/web/src/mods/builtin/studio/StudioPage.tsx
 new file mode 100644
-index 0000000000..2b19d5a6c5
+index 0000000000..0f2a0179a2
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/StudioPage.tsx
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,177 @@
 +// [cheesecake] The Studio page: make, publish, learn. One calm view at a time.
 +import { useGT } from "gt-react";
 +import {
@@ -52572,6 +52572,8 @@ index 0000000000..2b19d5a6c5
 +  ChartLineIcon,
 +  FilmIcon,
 +  LightbulbIcon,
++  RepeatIcon,
++  ClapperboardIcon,
 +  Settings2Icon,
 +  SlidersHorizontalIcon,
 +  XIcon,
@@ -52597,6 +52599,8 @@ index 0000000000..2b19d5a6c5
 +import { Ideas } from "./views/Ideas";
 +import { Mockups } from "./views/Mockups";
 +import { Polish } from "./views/Polish";
++import { Reels } from "./views/Reels";
++import { Remix } from "./views/Remix";
 +import { Results } from "./views/Results";
 +import { Week } from "./views/Week";
 +import { Wiki } from "./views/Wiki";
@@ -52672,6 +52676,8 @@ index 0000000000..2b19d5a6c5
 +  useStudioPoll(tab);
 +  const tabs: readonly { id: Tab; icon: LucideIcon; name: string; count?: number }[] = [
 +    { id: "ideas", icon: LightbulbIcon, name: gt`Ideas` },
++    { id: "reels", icon: ClapperboardIcon, name: gt`Reels` },
++    { id: "remix", icon: RepeatIcon, name: gt`Remix` },
 +    { id: "mockups", icon: FilmIcon, name: gt`Mock-ups`, count: waiting },
 +    { id: "polish", icon: SlidersHorizontalIcon, name: gt`Polish` },
 +    { id: "week", icon: CalendarDaysIcon, name: gt`Week`, count: problems },
@@ -52713,6 +52719,10 @@ index 0000000000..2b19d5a6c5
 +            <p className="text-sm text-muted-foreground">{gt`Connect a machine to use Studio.`}</p>
 +          ) : tab === "ideas" ? (
 +            <Ideas />
++          ) : tab === "reels" ? (
++            <Reels />
++          ) : tab === "remix" ? (
++            <Remix />
 +          ) : tab === "mockups" ? (
 +            <Mockups />
 +          ) : tab === "polish" ? (
@@ -53067,22 +53077,26 @@ index 0000000000..441441eb1d
 +}
 diff --git a/apps/web/src/mods/builtin/studio/files/clips.mjs b/apps/web/src/mods/builtin/studio/files/clips.mjs
 new file mode 100644
-index 0000000000..81863fb143
+index 0000000000..a0bcc0f5de
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/clips.mjs
-@@ -0,0 +1,349 @@
-+/* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node; its text is for agents and logs */
-+// [cheesecake] long footage to short clips: code finds moments, an agent or the user picks, FFmpeg cuts 9:16
+@@ -0,0 +1,585 @@
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents and logs */
++// [cheesecake] long footage to short clips: code finds moments, an agent grades and picks, FFmpeg cuts 9:16 with captions
 +import fs from "node:fs";
 +
 +import { change, find, insert, inTransaction } from "./db.mjs";
 +import { probe, run } from "./render.mjs";
-+import { inside, newId, Problem } from "./util.mjs";
-+import { wordsOf } from "./voice.mjs";
++import { inside, newId, parse, Problem } from "./util.mjs";
++import { venvPython, wordsOf } from "./voice.mjs";
 +
 +const SHORTEST = 2;
 +const LONGEST = 60;
-+const CROPS = ["center", "left", "right", "fit"];
++const CROPS = ["center", "left", "right", "fit", "face"];
++export const PRESETS = { short: [3, 12], shorts: [15, 60] };
++const GRADE = /^(A\+|A|B|C|D)$/;
++/** [cheesecake] footage that is not the user's own needs their own words on top before it earns */
++export const isOwn = (licence) => /^own\b/i.test(String(licence ?? "").trim());
 +const tool = (ctx, name) => ctx.config[name] || name;
 +const ffmpeg = (ctx, args, options) =>
 +  run(tool(ctx, "ffmpeg"), ["-hide_banner", "-nostdin", "-y", ...args], options);
@@ -53180,7 +53194,12 @@ index 0000000000..81863fb143
 +      if (inner > 0) why.push(`${inner} cut${inner === 1 ? "" : "s"} inside`);
 +      if (talk > 0.6) why.push("mostly sound");
 +      else if (talk < 0.15) why.push("mostly quiet");
-+      score += span <= 8 ? 0.1 : 0;
++      if (longest <= 12) score += span <= 8 ? 0.1 : 0;
++      else {
++        // [cheesecake] Shorts: 25 to 45 s holds best, and a long clip must end on a whole thought
++        if (span >= 25 && span <= 45) score += 0.15;
++        if (words?.length && !near(ends, stop)) score -= 0.15;
++      }
 +      if (best === null || score > best.score)
 +        best = { start, end: stop, score, why: why.join(", "), said };
 +    }
@@ -53236,11 +53255,9 @@ index 0000000000..81863fb143
 +}
 +
 +/** [cheesecake] replaces the earlier unpicked moments of this file */
-+export async function findClips(
-+  ctx,
-+  { asset_id, shortest = 3, longest = 12, count = 8 },
-+  step = () => {},
-+) {
++export async function findClips(ctx, input, step = () => {}) {
++  const [low, high] = PRESETS[input.preset] ?? PRESETS.short;
++  const { asset_id, shortest = low, longest = high, count = 8 } = input;
 +  const { asset, file } = footage(ctx, asset_id);
 +  if (!(shortest >= SHORTEST && longest <= LONGEST && shortest < longest))
 +    throw new Problem(`Clips are ${SHORTEST} to ${LONGEST} seconds.`);
@@ -53317,13 +53334,30 @@ index 0000000000..81863fb143
 +  const { seconds } = await probe(ctx, file);
 +  const lines = [];
 +  const fresh = [];
-+  picks.forEach(({ start, end, why = "" }, index) => {
++  picks.forEach(({ start, end, why = "", title = "", hook, flow, value }, index) => {
 +    const span = end - start;
++    const grades = { hook, flow, value };
++    const wrong = Object.entries(grades).filter(
++      ([, grade]) => grade !== undefined && !GRADE.test(grade),
++    );
 +    if (!(start >= 0 && end <= seconds + 0.05 && span >= SHORTEST && span <= LONGEST))
 +      lines.push(
 +        `picks[${index}]: needs start and end inside 0 to ${seconds.toFixed(1)}, ${SHORTEST} to ${LONGEST} seconds long`,
 +      );
-+    else fresh.push({ start, end: Math.min(end, seconds), why: String(why).slice(0, 200) });
++    else if (wrong.length > 0)
++      lines.push(
++        `picks[${index}]: ${wrong.map(([name]) => name).join(", ")} is one of A+, A, B, C, D`,
++      );
++    else
++      fresh.push({
++        start,
++        end: Math.min(end, seconds),
++        why: String(why).slice(0, 200),
++        title: String(title).slice(0, 80),
++        hook: hook ?? null,
++        flow: flow ?? null,
++        value: value ?? null,
++      });
 +  });
 +  if (lines.length > 0) throw new Problem("Some picks are wrong.", { lines });
 +  const words = await wordsOf(ctx, file);
@@ -53334,8 +53368,18 @@ index 0000000000..81863fb143
 +        "SELECT id FROM clip WHERE asset_id = ? AND abs(start - ?) < 0.3 AND abs(end - ?) < 0.3",
 +      )
 +      .get(asset.id, one.start, one.end);
++    const graded = {
++      ...(one.title && { title: one.title }),
++      ...(one.hook && { hook: one.hook }),
++      ...(one.flow && { flow: one.flow }),
++      ...(one.value && { value: one.value }),
++    };
 +    if (same) {
-+      change(ctx.db, "clip", same.id, { picked_by: by, ...(one.why && { why: one.why }) });
++      change(ctx.db, "clip", same.id, {
++        picked_by: by,
++        ...(one.why && { why: one.why }),
++        ...graded,
++      });
 +      saved.push(same.id);
 +      continue;
 +    }
@@ -53352,6 +53396,7 @@ index 0000000000..81863fb143
 +      picked_by: by,
 +      cut_asset_id: null,
 +      created_at: ctx.now(),
++      ...graded,
 +    });
 +    saved.push(id);
 +  }
@@ -53366,39 +53411,165 @@ index 0000000000..81863fb143
 +const FIT =
 +  "split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2[back];[b]scale=1080:1920:force_original_aspect_ratio=decrease[front];[back][front]overlay=(W-w)/2:(H-h)/2";
 +
++/** [cheesecake] word captions, three words at a time, big and centred */
++export function clipAss(words, start, end, { y = 1380 } = {}) {
++  const time = (at) => {
++    const t = Math.max(0, at);
++    const h = Math.floor(t / 3600);
++    const m = Math.floor((t % 3600) / 60);
++    const sec = (t % 60).toFixed(2).padStart(5, "0");
++    return `${h}:${String(m).padStart(2, "0")}:${sec}`;
++  };
++  const inside = (words ?? []).filter(({ start: at }) => at >= start - 0.05 && at < end);
++  const lines = [];
++  for (let i = 0; i < inside.length; i += 3) {
++    const group = inside.slice(i, i + 3);
++    const from = group[0].start - start;
++    const to = Math.min(end, (inside[i + 3]?.start ?? group.at(-1).end) + 0.05) - start;
++    const said = group
++      .map(({ text }) => text.replace(/[{}\\]/g, ""))
++      .join(" ")
++      .toUpperCase();
++    lines.push(
++      `Dialogue: 0,${time(from)},${time(Math.max(to, from + 0.2))},Words,,0,0,0,,{\\pos(540,${y})}${said}`,
++    );
++  }
++  return `[Script Info]
++ScriptType: v4.00+
++PlayResX: 1080
++PlayResY: 1920
++WrapStyle: 2
++ScaledBorderAndShadow: yes
++
++[V4+ Styles]
++Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
++Style: Words,Arial,86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,0,5,60,60,0,1
++
++[Events]
++Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
++${lines.join("\n")}
++`;
++}
++
++/** [cheesecake] the face's centre, a key each second, as a crop x expression; null without MediaPipe or a face */
++async function faceCrop(ctx, file, clip, width) {
++  const python = venvPython(ctx);
++  if (!fs.existsSync(python)) return null;
++  const out = inside(ctx.root, `clips/${clip.id}.track.json`);
++  try {
++    await run(
++      python,
++      ["-I", inside(ctx.root, "track.py"), file, String(clip.start), String(clip.end), out],
++      { timeout: 10 * 60_000 },
++    );
++  } catch {
++    return null;
++  }
++  const keys = parse(fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "", null)?.centres;
++  if (!Array.isArray(keys) || keys.every((one) => one === null)) return null;
++  return cropExpression(keys, width);
++}
++
++/** [cheesecake] pure: per-second centres (0 to 1, null = no face) to a smoothed crop x for a 1080 wide window */
++export function cropExpression(centres, width) {
++  let last = centres.find((one) => one !== null) ?? 0.5;
++  const filled = centres.map((one) => (last = one ?? last));
++  const smooth = filled.map((_, i) => {
++    const near = filled.slice(Math.max(0, i - 1), i + 2);
++    return near.reduce((sum, one) => sum + one, 0) / near.length;
++  });
++  const x = (centre) =>
++    Math.round(Math.min(Math.max(centre * width - 540, 0), Math.max(0, width - 1080)));
++  // [cheesecake] keys move linearly from one second to the next
++  let expression = String(x(smooth.at(-1)));
++  for (let i = smooth.length - 2; i >= 0; i -= 1) {
++    const [from, to] = [x(smooth[i]), x(smooth[i + 1])];
++    expression =
++      from === to && expression === String(to)
++        ? String(from)
++        : `if(lt(t,${i + 1}),${from}+(${to - from})*(t-${i}),${expression})`;
++  }
++  return expression;
++}
++
 +/** [cheesecake] one moment to a 1080x1920 clip asset; keeps the source and licence of the file */
-+export async function cutClip(ctx, { clip_id, crop = "center" }, step = () => {}) {
++export async function cutClip(
++  ctx,
++  { clip_id, crop = "center", captions = false, layout = "full", broll_asset_id },
++  step = () => {},
++) {
 +  if (!CROPS.includes(crop)) throw new Problem(`crop is one of ${CROPS.join(", ")}.`);
++  if (!["full", "split"].includes(layout)) throw new Problem("layout is full or split.");
 +  const clip = find(ctx.db, "clip", clip_id);
 +  const { asset, file } = footage(ctx, clip.asset_id);
 +  const info = await probe(ctx, file);
++  const seconds = clip.end - clip.start;
++  fs.mkdirSync(inside(ctx.root, "clips"), { recursive: true });
++  const broll = layout === "split" ? footage(ctx, broll_asset_id ?? "") : null;
++  if (broll && !broll.asset.licence.trim()) throw new Problem("The B-roll needs a licence.");
++  const height = layout === "split" ? 960 : 1920;
 +  const id = newId("asset");
 +  const relative = `assets/${id}.mp4`;
 +  const out = inside(ctx.root, relative);
 +  const fresh = `${out}.new.mp4`;
++  let frame = crop === "fit" ? FIT : FRAME[crop === "face" ? "center" : crop];
++  let used = crop;
++  if (crop === "face") {
++    step("Following the face");
++    const scaledWidth =
++      info.video?.width && info.video?.height
++        ? Math.round((info.video.width * height) / info.video.height / 2) * 2
++        : 0;
++    const expression = scaledWidth > 1080 ? await faceCrop(ctx, file, clip, scaledWidth) : null;
++    if (expression) frame = `scale=-2:${height},crop=1080:${height}:'${expression}':0`;
++    else used = "center";
++  }
++  if (layout === "split") frame = frame.replaceAll("1920", "960");
++  let filter = `[0:v]${frame},fps=30,setsar=1[top]`;
++  if (broll)
++    filter += `;[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,fps=30,setsar=1[bottom];[top][bottom]vstack=inputs=2[stack]`;
++  const last = broll ? "stack" : "top";
++  const words = captions ? await wordsOf(ctx, file) : null;
++  if (captions && !words)
++    throw new Problem("Set up the voice with captions first, on the Channels tab.");
++  const assName = `${clip.id}.ass`;
++  if (words)
++    fs.writeFileSync(
++      inside(ctx.root, `clips/${assName}`),
++      clipAss(words, clip.start, clip.end, { y: broll ? 960 : 1380 }),
++    );
++  filter += words ? `;[${last}]ass=${assName},format=yuv420p[v]` : `;[${last}]format=yuv420p[v]`;
 +  step("Cutting the clip");
-+  await ffmpeg(ctx, [
-+    "-ss",
-+    clip.start.toFixed(3),
-+    "-t",
-+    (clip.end - clip.start).toFixed(3),
-+    "-i",
-+    file,
-+    "-filter_complex",
-+    `[0:v]${crop === "fit" ? FIT : FRAME[crop]},fps=30,setsar=1,format=yuv420p[v]`,
-+    "-map",
-+    "[v]",
-+    ...(info.audio ? ["-map", "0:a:0", "-c:a", "aac", "-b:a", "160k"] : ["-an"]),
-+    "-c:v",
-+    "libx264",
-+    "-preset",
-+    "veryfast",
-+    "-crf",
-+    "20",
-+    "-movflags",
-+    "+faststart",
-+    fresh,
-+  ]);
++  await ffmpeg(
++    ctx,
++    [
++      "-ss",
++      clip.start.toFixed(3),
++      "-t",
++      seconds.toFixed(3),
++      "-i",
++      file,
++      ...(broll ? ["-stream_loop", "-1", "-i", broll.file] : []),
++      "-filter_complex",
++      filter,
++      "-map",
++      "[v]",
++      ...(info.audio ? ["-map", "0:a:0", "-c:a", "aac", "-b:a", "160k"] : ["-an"]),
++      "-t",
++      seconds.toFixed(3),
++      "-c:v",
++      "libx264",
++      "-preset",
++      "veryfast",
++      "-crf",
++      "20",
++      "-movflags",
++      "+faststart",
++      fresh,
++    ],
++    { cwd: inside(ctx.root, "clips") },
++  );
++  fs.rmSync(inside(ctx.root, `clips/${assName}`), { force: true });
 +  fs.renameSync(fresh, out);
 +  inTransaction(ctx.db, () => {
 +    insert(ctx.db, "asset", {
@@ -53411,14 +53582,89 @@ index 0000000000..81863fb143
 +    });
 +    change(ctx.db, "clip", clip.id, { cut_asset_id: id, picked_by: clip.picked_by ?? "user" });
 +  });
-+  return { asset_id: id, path: relative };
++  return {
++    asset_id: id,
++    path: relative,
++    crop: used,
++    captions: Boolean(words),
++    layout,
++    ...(isOwn(asset.licence)
++      ? {}
++      : {
++          warning:
++            "Not your own footage: add your own commentary or story before posting, or it may not earn.",
++        }),
++  };
++}
++
++const LICENCES = { own: "own", cc: "cc", permission: "permission" };
++
++/** [cheesecake] a link to a file, with yt-dlp; only footage the user may use, so the licence comes first */
++export async function importLink(ctx, { url, kind, licence }, step = () => {}) {
++  if (!/^https?:\/\/\S+$/.test(String(url ?? "")))
++    throw new Problem("Paste the link of one video.");
++  if (!Object.hasOwn(LICENCES, kind))
++    throw new Problem("Say why you may use it: your own, Creative Commons, or written permission.");
++  const note = String(licence ?? "")
++    .trim()
++    .slice(0, 180);
++  if (kind !== "own" && note === "")
++    throw new Problem("Write the licence or the permission, so the clip carries it.");
++  const id = newId("asset");
++  fs.mkdirSync(inside(ctx.root, "assets"), { recursive: true });
++  const out = inside(ctx.root, `assets/${id}.mp4`);
++  step("Downloading");
++  try {
++    await run(ctx.config.ytdlp || "yt-dlp", [
++      "--no-playlist",
++      "--no-progress",
++      "--max-filesize",
++      "2G",
++      "-f",
++      "mp4/bestvideo*+bestaudio/best",
++      "--merge-output-format",
++      "mp4",
++      "-o",
++      out,
++      "--",
++      url,
++    ]);
++  } catch (error) {
++    fs.rmSync(out, { force: true });
++    throw new Problem(
++      /not installed/.test(error.message)
++        ? "yt-dlp is not installed. Save the file and add it by its path instead."
++        : error.message,
++    );
++  }
++  if (!fs.existsSync(out)) throw new Problem("The download gave no file.");
++  return insert(ctx.db, "asset", {
++    id,
++    path: `assets/${id}.mp4`,
++    kind: "clip",
++    source_url: url,
++    licence: `${LICENCES[kind]}${note ? `: ${note}` : ""}`,
++    ai_made: 0,
++  });
++}
++
++/** The user added their own commentary to a clip of someone else's footage. */
++export function commentaryDone(ctx, { clip_id }) {
++  find(ctx.db, "clip", clip_id);
++  change(ctx.db, "clip", clip_id, { commentary_ok: 1 });
 +}
 +
 +export function clipRows(db) {
 +  return db
-+    .prepare("SELECT * FROM clip ORDER BY asset_id, picked_by IS NULL, score DESC, start")
++    .prepare(
++      "SELECT clip.*, asset.licence AS licence FROM clip JOIN asset ON asset.id = clip.asset_id ORDER BY clip.asset_id, picked_by IS NULL, score DESC, start",
++    )
 +    .all()
-+    .map((row) => ({ ...row, said: row.said ?? "" }));
++    .map(({ licence, commentary_ok, ...row }) => ({
++      ...row,
++      said: row.said ?? "",
++      needs_commentary: !isOwn(licence) && commentary_ok !== 1,
++    }));
 +}
 diff --git a/apps/web/src/mods/builtin/studio/files/connect.mjs b/apps/web/src/mods/builtin/studio/files/connect.mjs
 new file mode 100644
@@ -53685,10 +53931,10 @@ index 0000000000..4f87e73515
 +}
 diff --git a/apps/web/src/mods/builtin/studio/files/db.mjs b/apps/web/src/mods/builtin/studio/files/db.mjs
 new file mode 100644
-index 0000000000..e5c8d61ad0
+index 0000000000..02157cb36a
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/db.mjs
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,285 @@
 +/* oxlint-disable t3code/namespace-node-imports, t3code/no-low-value-comments -- runs alone under plain Node; its text is for agents and logs */
 +// The database: tables, and the rules about what may change into what.
 +import fs from "node:fs";
@@ -53736,6 +53982,29 @@ index 0000000000..e5c8d61ad0
 +    time TEXT NOT NULL, project TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'auto', models_json TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1,
 +    version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL);
 +  `,
++  `
++  CREATE TABLE winner (id TEXT PRIMARY KEY, product TEXT NOT NULL, country TEXT NOT NULL DEFAULT '', units INTEGER, views INTEGER, link TEXT,
++    source TEXT NOT NULL DEFAULT 'paste', note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
++  CREATE TABLE teardown (id TEXT PRIMARY KEY, winner_id TEXT REFERENCES winner(id) ON DELETE SET NULL, title TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('video','carousel')),
++    folder TEXT NOT NULL, frames_json TEXT NOT NULL DEFAULT '[]', sheets_json TEXT NOT NULL DEFAULT '[]', transcript TEXT, beats_json TEXT NOT NULL DEFAULT '[]',
++    why TEXT NOT NULL DEFAULT '', seconds REAL, created_at INTEGER NOT NULL);
++  CREATE TABLE remix (id TEXT PRIMARY KEY, teardown_id TEXT NOT NULL REFERENCES teardown(id) ON DELETE CASCADE, product TEXT NOT NULL, channel_id TEXT REFERENCES channel(id),
++    format TEXT NOT NULL CHECK (format IN ('carousel','video')), ratio TEXT NOT NULL DEFAULT '3:4' CHECK (ratio IN ('3:4','9:16')), slides_json TEXT NOT NULL DEFAULT '[]',
++    overlap REAL NOT NULL DEFAULT 0, ai_made INTEGER NOT NULL DEFAULT 0, labelled_at INTEGER, exports_json TEXT NOT NULL DEFAULT '[]', video_id TEXT REFERENCES video(id),
++    orders INTEGER, units INTEGER, views INTEGER, made_by TEXT NOT NULL DEFAULT 'user', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
++  CREATE INDEX remix_teardown ON remix (teardown_id);
++  ALTER TABLE clip ADD COLUMN title TEXT NOT NULL DEFAULT '';
++  ALTER TABLE clip ADD COLUMN hook TEXT;
++  ALTER TABLE clip ADD COLUMN flow TEXT;
++  ALTER TABLE clip ADD COLUMN value TEXT;
++  ALTER TABLE clip ADD COLUMN commentary_ok INTEGER NOT NULL DEFAULT 0;
++  CREATE TABLE reel (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channel(id) ON DELETE CASCADE, prompt TEXT NOT NULL, seconds INTEGER NOT NULL DEFAULT 45,
++    research TEXT NOT NULL DEFAULT '', sources_json TEXT NOT NULL DEFAULT '[]', video_id TEXT REFERENCES video(id) ON DELETE SET NULL, preview_path TEXT,
++    made_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
++  CREATE TABLE reel_note (id TEXT PRIMARY KEY, reel_id TEXT NOT NULL REFERENCES reel(id) ON DELETE CASCADE, scene INTEGER, at REAL, note TEXT NOT NULL,
++    done_at INTEGER, created_at INTEGER NOT NULL);
++  CREATE INDEX reel_note_reel ON reel_note (reel_id);
++  `,
 +];
 +
 +export function openDb(file) {
@@ -53781,6 +54050,11 @@ index 0000000000..e5c8d61ad0
 +  "job",
 +  "clip",
 +  "batch",
++  "winner",
++  "teardown",
++  "remix",
++  "reel",
++  "reel_note",
 +];
 +const table = (name) => {
 +  if (!TABLES.includes(name)) throw new Error(`No table ${name}`);
@@ -54325,18 +54599,21 @@ index 0000000000..8b1499a449
 +}
 diff --git a/apps/web/src/mods/builtin/studio/files/mcp.mjs b/apps/web/src/mods/builtin/studio/files/mcp.mjs
 new file mode 100644
-index 0000000000..f3622c6047
+index 0000000000..e708ac247c
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/mcp.mjs
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,374 @@
 +/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents and logs */
-+// Eight tools for agents, over stdin and stdout. None of them can approve, connect or post.
++// Fourteen tools for agents, over stdin and stdout. None of them can approve, connect or post.
++import fs from "node:fs";
 +import { createInterface } from "node:readline";
 +
 +import { clipsOf, pickClips } from "./clips.mjs";
 +import { find, scriptOf } from "./db.mjs";
 +import { brief, editScript, saveScripts } from "./library.mjs";
 +import { currentRender } from "./render.mjs";
++import { reelFor, saveReel } from "./reel.mjs";
++import { ROLES, saveRemix, saveTeardown, teardownFor } from "./remix.mjs";
 +import { scores } from "./score.mjs";
 +import { HOOK_TYPES, TEMPLATES, TRAITS } from "./script.mjs";
 +import { clean, DAY } from "./util.mjs";
@@ -54490,16 +54767,24 @@ index 0000000000..f3622c6047
 +  },
 +  studio_pick_clips: {
 +    description:
-+      "Marks 1 to 12 spans of a footage file as good clips, with why. Spans may be new. The user cuts them; nothing is posted.",
++      "Marks 1 to 12 spans of a footage file as good clips, with a short title, why, and grades A+, A, B, C or D: hook (the first 2 seconds make you stay), flow (starts and ends cleanly, on a whole sentence), value (a payoff, a number or a punchline). Shorts are 15 to 60 seconds. Spans may be new. The user cuts them; nothing is posted.",
 +    inputSchema: shape(
 +      {
 +        asset_id: string,
 +        picks: {
 +          type: "array",
-+          items: shape({ start: { type: "number" }, end: { type: "number" }, why: string }, [
-+            "start",
-+            "end",
-+          ]),
++          items: shape(
++            {
++              start: { type: "number" },
++              end: { type: "number" },
++              why: string,
++              title: string,
++              hook: { enum: ["A+", "A", "B", "C", "D"] },
++              flow: { enum: ["A+", "A", "B", "C", "D"] },
++              value: { enum: ["A+", "A", "B", "C", "D"] },
++            },
++            ["start", "end"],
++          ),
 +        },
 +      },
 +      ["asset_id", "picks"],
@@ -54507,6 +54792,130 @@ index 0000000000..f3622c6047
 +    writes: true,
 +    call: (ctx, { asset_id, picks }) => pickClips(ctx, { asset_id, picks, by: "agent" }),
 +  },
++  studio_winners: {
++    description:
++      "Products that already sell, as the user pasted them from FastMoss, Social1 or a spreadsheet: product, country, units, views, link. Studio never scrapes.",
++    inputSchema: shape({ limit: { type: "integer" } }),
++    call: (ctx, { limit = 50 }) =>
++      ctx.db
++        .prepare(
++          "SELECT id, product, country, units, views, link, source FROM winner ORDER BY units IS NULL, units DESC LIMIT ?",
++        )
++        .all(Math.min(200, Math.max(1, limit))),
++  },
++  studio_teardown: {
++    description:
++      "A reference post to tear down: contact sheets (a frame each second) or carousel slides as pictures, the transcript with times, and any beats saved so far. Without teardown_id: the list.",
++    inputSchema: shape({ teardown_id: string }),
++    call: (ctx, { teardown_id }) =>
++      teardown_id
++        ? teardownFor(ctx, { teardown_id })
++        : ctx.db
++            .prepare(
++              "SELECT id, title, kind, seconds, winner_id FROM teardown ORDER BY created_at DESC LIMIT 30",
++            )
++            .all(),
++  },
++  studio_save_teardown: {
++    description:
++      "Saves the timed scene list (video: at seconds) or what each slide does (carousel: slide from 1), with role hook, reveal, payoff, proof, cta or other, and why the post works.",
++    inputSchema: shape(
++      {
++        teardown_id: string,
++        why: string,
++        beats: {
++          type: "array",
++          items: shape(
++            {
++              at: { type: "number" },
++              slide: { type: "integer" },
++              role: { enum: ROLES },
++              what: string,
++              text: string,
++            },
++            ["role"],
++          ),
++        },
++      },
++      ["teardown_id", "beats", "why"],
++    ),
++    writes: true,
++    call: saveTeardown,
++  },
++  studio_reels: {
++    description:
++      "One-prompt reels the user asked for. Without reel_id: the list. With it: the user's line, the length, research and script so far, footage you may use, and the user's open notes on moments (scene counted from 0).",
++    inputSchema: shape({ reel_id: string }),
++    call: reelFor,
++  },
++  studio_save_reel: {
++    description:
++      "Answers a one-prompt reel in one call: research (what you found, in your own words), sources (text and link each), and the whole script (studio_brief has the channel's rules; scenes may use the footage listed). Call it again to redo the script after notes, with the note ids you fixed in `fixed`. The user previews and makes it; nothing is posted.",
++    inputSchema: shape(
++      {
++        reel_id: string,
++        research: string,
++        sources: {
++          type: "array",
++          items: shape({ text: string, source: string }, ["text", "source"]),
++        },
++        script: SCRIPT,
++        fixed: { type: "array", items: string },
++      },
++      ["reel_id", "research", "sources", "script"],
++    ),
++    writes: true,
++    call: (ctx, input) => saveReel(ctx, input, "agent"),
++  },
++  studio_remix: {
++    description:
++      "Rewrites a torn-down post for the user's product: same beats, new words. Carousel: 3 to 6 slides with text (and photo, an image asset id). Video: shots with text and shot. Answers with a copy check (too close means rewrite) and whether TikTok's AI label is needed. Set ai true on a slide a model will picture.",
++    inputSchema: shape(
++      {
++        remix_id: { ...string, description: "To change an earlier remix" },
++        teardown_id: string,
++        product: string,
++        channel_id: string,
++        format: { enum: ["carousel", "video"] },
++        ratio: { enum: ["3:4", "9:16"] },
++        slides: {
++          type: "array",
++          items: shape(
++            {
++              role: { enum: ROLES },
++              text: string,
++              shot: string,
++              photo: string,
++              ai: { type: "boolean" },
++            },
++            ["text"],
++          ),
++        },
++      },
++      ["product", "slides"],
++    ),
++    writes: true,
++    call: (ctx, input) => saveRemix(ctx, input, "agent"),
++  },
++};
++
++/** [cheesecake] a result's __images go out as pictures, the rest as text */
++const contentOf = (result) => {
++  const plain = result !== null && typeof result === "object" && !Array.isArray(result);
++  const { __images: images = [], ...rest } = plain ? result : {};
++  const pictures = images.flatMap((file) => {
++    try {
++      const type = file.endsWith(".png")
++        ? "image/png"
++        : file.endsWith(".webp")
++          ? "image/webp"
++          : "image/jpeg";
++      return [{ type: "image", data: fs.readFileSync(file).toString("base64"), mimeType: type }];
++    } catch {
++      return [];
++    }
++  });
++  return [{ type: "text", text: JSON.stringify(plain ? rest : result) }, ...pictures];
 +};
 +
 +export async function answer(ctx, { method, params = {} }) {
@@ -54538,7 +54947,7 @@ index 0000000000..f3622c6047
 +      if (input[name] === undefined) throw new Error(`${name} is missing`);
 +    const result = await call(ctx, input);
 +    if (writes) await writeViews(ctx);
-+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
++    return { content: contentOf(result) };
 +  } catch (error) {
 +    return {
 +      content: [{ type: "text", text: clean([error.message, ...(error.lines ?? [])].join("\n")) }],
@@ -55771,12 +56180,789 @@ index 0000000000..421d5ea60c
 +    await send(ctx, find(db, "post", post.id), sure);
 +  }
 +}
+diff --git a/apps/web/src/mods/builtin/studio/files/reel.mjs b/apps/web/src/mods/builtin/studio/files/reel.mjs
+new file mode 100644
+index 0000000000..add4eb4412
+--- /dev/null
++++ b/apps/web/src/mods/builtin/studio/files/reel.mjs
+@@ -0,0 +1,238 @@
++// [cheesecake] One-prompt reels: the user types one line, an agent writes it all, one press makes it
++import { change, find, insert, scriptOf } from "./db.mjs";
++import { editScript, make, saveScripts } from "./library.mjs";
++import { currentRender, previewOpening } from "./render.mjs";
++import { newId, parse, Problem } from "./util.mjs";
++
++const text = (value, most) =>
++  String(value ?? "")
++    .trim()
++    .slice(0, most);
++const reelOf = (row) => ({ ...row, sources: parse(row.sources_json, []) });
++
++/** [cheesecake] where each scene starts, from the script's own seconds */
++export function sceneStarts(script) {
++  let at = 0;
++  return (script?.scenes ?? []).map((scene) => {
++    const start = at;
++    at += Number(scene.seconds) || 0;
++    return { start, end: at };
++  });
++}
++
++export function sceneAt(script, at) {
++  const starts = sceneStarts(script);
++  const index = starts.findIndex(({ end }) => at < end);
++  return index === -1 ? (starts.length > 0 ? starts.length - 1 : null) : index;
++}
++
++/** The user's one line. Nothing is written or made until an agent answers it. */
++export function newReel(ctx, { channel_id, prompt, seconds = 45 }) {
++  find(ctx.db, "channel", channel_id);
++  const line = text(prompt, 400);
++  if (line === "") throw new Problem("Say what the reel is about, in one line.");
++  const length = Math.round(Number(seconds));
++  if (!(length >= 15 && length <= 90)) throw new Problem("A reel is 15 to 90 seconds.");
++  const now = ctx.now();
++  return insert(ctx.db, "reel", {
++    id: newId("reel"),
++    channel_id,
++    prompt: line,
++    seconds: length,
++    created_at: now,
++    updated_at: now,
++  });
++}
++
++function openNotes(db, reelId) {
++  return db
++    .prepare(
++      "SELECT id, scene, at, note FROM reel_note WHERE reel_id = ? AND done_at IS NULL ORDER BY created_at",
++    )
++    .all(reelId);
++}
++
++/** What an agent needs: the line, the channel, the footage it may use, and the notes still open. */
++export function reelFor(ctx, { reel_id } = {}) {
++  const { db } = ctx;
++  if (!reel_id)
++    return db
++      .prepare(
++        "SELECT id, prompt, channel_id, video_id, (SELECT count(*) FROM reel_note WHERE reel_id = reel.id AND done_at IS NULL) AS open_notes FROM reel ORDER BY updated_at DESC LIMIT 30",
++      )
++      .all();
++  const reel = reelOf(find(db, "reel", reel_id));
++  const video = reel.video_id ? find(db, "video", reel.video_id) : null;
++  const assets = db
++    .prepare("SELECT id, kind, path, licence, ai_made FROM asset ORDER BY rowid DESC LIMIT 60")
++    .all()
++    .map(({ path: file, ...rest }) => ({ ...rest, file: file.split("/").at(-1) }));
++  return {
++    id: reel.id,
++    prompt: reel.prompt,
++    seconds: reel.seconds,
++    channel_id: reel.channel_id,
++    research: reel.research,
++    sources: reel.sources,
++    video_id: reel.video_id,
++    state: video?.state ?? null,
++    script: video ? scriptOf(video) : null,
++    notes: openNotes(db, reel.id),
++    assets,
++  };
++}
++
++const SOURCE = /^https?:\/\/\S+$/;
++
++/** An agent's whole answer: research with sources, then the script. Later calls redo it and close notes. */
++export function saveReel(
++  ctx,
++  { reel_id, research, sources = [], script, fixed = [] },
++  by = "agent",
++) {
++  const { db } = ctx;
++  const reel = find(db, "reel", reel_id);
++  const notes = text(research, 6000);
++  if (notes === "") throw new Problem("research: write what you found, in a few lines.");
++  if (!Array.isArray(sources) || sources.length === 0 || sources.length > 12)
++    throw new Problem("sources: 1 to 12, each with text and a link.");
++  const wrong = sources.flatMap((one, index) =>
++    typeof one?.text === "string" &&
++    one.text.trim() !== "" &&
++    SOURCE.test(String(one?.source ?? ""))
++      ? []
++      : [`sources[${index}]: needs text and a link that starts with http`],
++  );
++  if (wrong.length > 0) throw new Problem("Nothing was saved.", { lines: wrong });
++  if (script === null || typeof script !== "object")
++    throw new Problem("script: send the whole script.");
++  const total = (script.scenes ?? []).reduce(
++    (sum, scene) => sum + (Number(scene?.seconds) || 0),
++    0,
++  );
++  if (total > reel.seconds * 1.25)
++    throw new Problem(
++      `The scenes add up to ${Math.round(total)} s; this reel is about ${reel.seconds} s.`,
++    );
++  let videoId = reel.video_id;
++  if (videoId) {
++    const old = scriptOf(find(db, "video", videoId)) ?? {};
++    // [cheesecake] a whole new script: fields left out go
++    const changes = {
++      ...Object.fromEntries(Object.keys(old).map((name) => [name, null])),
++      ...script,
++    };
++    editScript(ctx, { video_id: videoId, changes });
++  } else {
++    const [answer] = saveScripts(ctx, {
++      channel_id: reel.channel_id,
++      items: [{ title: script.title, script, note: `One-prompt reel: ${reel.prompt}` }],
++    });
++    if (answer.wrong) throw new Problem("The script needs a fix first.", { lines: answer.wrong });
++    videoId = answer.video_id;
++  }
++  const close = Array.isArray(fixed) ? fixed.filter((id) => typeof id === "string") : [];
++  for (const id of close)
++    db.prepare(
++      "UPDATE reel_note SET done_at = ? WHERE id = ? AND reel_id = ? AND done_at IS NULL",
++    ).run(ctx.now(), id, reel_id);
++  change(db, "reel", reel_id, {
++    research: notes,
++    sources_json: JSON.stringify(
++      sources.map((one) => ({ text: text(one.text, 200), source: text(one.source, 500) })),
++    ),
++    video_id: videoId,
++    preview_path: null,
++    made_by: by,
++    updated_at: ctx.now(),
++  });
++  return { reel_id, video_id: videoId, open_notes: openNotes(db, reel_id) };
++}
++
++/** "What should change here?" at a moment of the reel; the agent redoes that scene. */
++export function addReelNote(ctx, { reel_id, at = null, note }) {
++  const { db } = ctx;
++  const reel = find(db, "reel", reel_id);
++  const line = text(note, 500);
++  if (line === "") throw new Problem("Write what should change.");
++  const when = at === null || at === undefined || at === "" ? null : Number(at);
++  if (when !== null && !(when >= 0))
++    throw new Problem("The moment must be in seconds from the start.");
++  const script = reel.video_id ? scriptOf(find(db, "video", reel.video_id)) : null;
++  return insert(db, "reel_note", {
++    id: newId("note"),
++    reel_id,
++    scene: when === null || !script ? null : sceneAt(script, when),
++    at: when,
++    note: line,
++    created_at: ctx.now(),
++  });
++}
++
++export function closeReelNote(ctx, { note_id }) {
++  find(ctx.db, "reel_note", note_id);
++  change(ctx.db, "reel_note", note_id, { done_at: ctx.now() });
++}
++
++function videoOf(ctx, reelId) {
++  const reel = find(ctx.db, "reel", reelId);
++  if (!reel.video_id) throw new Problem("No script yet: ask an agent first.");
++  return reel;
++}
++
++/** The opening only, no voice: seconds to look at before the full make. */
++export async function previewReel(ctx, { reel_id, seconds = 6 }, step = () => {}) {
++  const reel = videoOf(ctx, reel_id);
++  step("Drawing the opening");
++  const done = await previewOpening(ctx, reel.video_id, seconds);
++  change(ctx.db, "reel", reel_id, { preview_path: done.path, updated_at: ctx.now() });
++  return done;
++}
++
++/** Voice, captions and picture: the usual draft, through the render queue. */
++export async function makeReel(ctx, { reel_id }, step = () => {}) {
++  const reel = videoOf(ctx, reel_id);
++  const [job] = await make(ctx, { video_ids: [reel.video_id], level: "draft" }, step);
++  if (job.status !== "done") throw new Problem(job.error ?? "The reel was not made.");
++  change(ctx.db, "reel", reel_id, { updated_at: ctx.now() });
++  return job;
++}
++
++export function dropReel(ctx, { reel_id }) {
++  find(ctx.db, "reel", reel_id);
++  ctx.db.prepare("DELETE FROM reel WHERE id = ?").run(reel_id);
++}
++
++export function reelsView(db) {
++  const reels = db
++    .prepare("SELECT * FROM reel ORDER BY updated_at DESC LIMIT 100")
++    .all()
++    .map((row) => {
++      const { sources_json: _s, ...reel } = reelOf(row);
++      const video = row.video_id
++        ? db.prepare("SELECT * FROM video WHERE id = ?").get(row.video_id)
++        : null;
++      const script = video ? scriptOf(video) : null;
++      const starts = sceneStarts(script);
++      const draft = video ? currentRender(db, video, "draft") : null;
++      return {
++        ...reel,
++        video: video ? { id: video.id, title: video.title, state: video.state } : null,
++        scenes: (script?.scenes ?? []).map((scene, index) => ({
++          start: starts[index].start,
++          end: starts[index].end,
++          show: scene.show,
++          text: scene.text,
++          say: scene.say ?? "",
++          asset: scene.asset ?? null,
++        })),
++        draft: draft ? { path: draft.path, seconds: draft.seconds } : null,
++        notes: db
++          .prepare(
++            "SELECT id, scene, at, note, done_at FROM reel_note WHERE reel_id = ? ORDER BY created_at",
++          )
++          .all(row.id),
++      };
++    });
++  return { reels };
++}
+diff --git a/apps/web/src/mods/builtin/studio/files/remix.mjs b/apps/web/src/mods/builtin/studio/files/remix.mjs
+new file mode 100644
+index 0000000000..7cc444fc22
+--- /dev/null
++++ b/apps/web/src/mods/builtin/studio/files/remix.mjs
+@@ -0,0 +1,527 @@
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents and logs */
++// [cheesecake] Remix: winners pasted in, a teardown of one, a rewrite for your product, carousel slides out
++import fs from "node:fs";
++import path from "node:path";
++
++import { change, find, insert } from "./db.mjs";
++import { saveScripts } from "./library.mjs";
++import { probe, run } from "./render.mjs";
++import { inside, newId, parse, Problem } from "./util.mjs";
++import { wordsOf } from "./voice.mjs";
++
++export const ROLES = ["hook", "reveal", "payoff", "proof", "cta", "other"];
++export const RATIOS = { "3:4": [1080, 1440], "9:16": [1080, 1920] };
++const MAX_SECONDS = 180;
++/** [cheesecake] share of the remix's word triples found in the reference */
++export const TOO_CLOSE = 0.3;
++const SLIDE_TOO_CLOSE = 0.5;
++
++const tool = (ctx, name) => ctx.config[name] || name;
++const ffmpeg = (ctx, args, options) =>
++  run(tool(ctx, "ffmpeg"), ["-hide_banner", "-nostdin", "-y", ...args], options);
++const text = (value, most) =>
++  String(value ?? "")
++    .trim()
++    .slice(0, most);
++const count = (value) => {
++  if (value === null || value === undefined || value === "") return null;
++  const number = Number(
++    String(value)
++      .replace(/[\s,_]/g, "")
++      .replace(/k$/i, "e3")
++      .replace(/m$/i, "e6"),
++  );
++  return Number.isFinite(number) && number >= 0 ? Math.round(number) : null;
++};
++
++const COLUMNS = {
++  product: ["product", "name", "product name", "title", "item"],
++  country: ["country", "region", "market"],
++  units: ["units", "units sold", "sold", "sales", "orders"],
++  views: ["views", "plays", "video views"],
++  link: ["link", "url", "post", "video", "post link", "video link"],
++};
++
++const splitLine = (line, by) => {
++  if (by !== ",") return line.split(by).map((cell) => cell.trim());
++  const cells = [];
++  let cell = "";
++  let quoted = false;
++  for (let i = 0; i < line.length; i += 1) {
++    const char = line[i];
++    if (char === '"' && quoted && line[i + 1] === '"') {
++      cell += '"';
++      i += 1;
++    } else if (char === '"') quoted = !quoted;
++    else if (char === "," && !quoted) {
++      cells.push(cell.trim());
++      cell = "";
++    } else cell += char;
++  }
++  return [...cells, cell.trim()];
++};
++
++/** [cheesecake] CSV, tab-separated (a spreadsheet paste) or "product | country | units | views | link" lines */
++export function parseWinners(input) {
++  const lines = String(input ?? "")
++    .split(/\r?\n/)
++    .map((line) => line.trim())
++    .filter(Boolean);
++  if (lines.length === 0) return [];
++  const by = lines[0].includes("\t") ? "\t" : lines[0].includes("|") ? "|" : ",";
++  const first = splitLine(lines[0], by).map((cell) => cell.toLowerCase());
++  const at = Object.fromEntries(
++    Object.entries(COLUMNS).map(([name, names]) => [
++      name,
++      first.findIndex((cell) => names.includes(cell)),
++    ]),
++  );
++  const headed = at.product !== -1;
++  const order = headed ? at : { product: 0, country: 1, units: 2, views: 3, link: 4 };
++  return (headed ? lines.slice(1) : lines)
++    .map((line) => splitLine(line, by))
++    .map((cells) => {
++      const cell = (name) => (order[name] >= 0 ? cells[order[name]] : undefined);
++      const link = text(cell("link"), 500);
++      return {
++        product: text(cell("product"), 200),
++        country: text(cell("country"), 60),
++        units: count(cell("units")),
++        views: count(cell("views")),
++        link: /^https?:\/\/\S+$/.test(link) ? link : null,
++      };
++    })
++    .filter((row) => row.product !== "")
++    .slice(0, 500);
++}
++
++export function importWinners(ctx, { text: pasted, source = "paste" }) {
++  const rows = parseWinners(pasted);
++  if (rows.length === 0)
++    throw new Problem(
++      "No rows found. Paste a table with a product column, or one product per line.",
++    );
++  const from = ["fastmoss", "social1", "csv", "paste"].includes(source) ? source : "paste";
++  for (const row of rows)
++    insert(ctx.db, "winner", {
++      id: newId("win"),
++      ...row,
++      source: from,
++      note: "",
++      created_at: ctx.now(),
++    });
++  return { added: rows.length };
++}
++
++const teardownOf = (row) => ({
++  ...row,
++  frames: parse(row.frames_json, []),
++  sheets: parse(row.sheets_json, []),
++  beats: parse(row.beats_json, []),
++});
++
++/** Frames each second and contact sheets from a video, or the slides of a carousel; plus what is said. */
++export async function newTeardown(ctx, { title, winner_id, asset_ids }, step = () => {}) {
++  if (!Array.isArray(asset_ids) || asset_ids.length === 0 || asset_ids.length > 12)
++    throw new Problem("Pick one video, or 1 to 12 carousel pictures.");
++  const assets = asset_ids.map((id) => find(ctx.db, "asset", id));
++  if (winner_id) find(ctx.db, "winner", winner_id);
++  const video = assets.length === 1 && assets[0].kind === "clip";
++  if (!video && !assets.every(({ kind }) => kind === "image"))
++    throw new Problem("A teardown takes one video, or pictures only.");
++  const id = newId("tear");
++  const folder = `teardowns/${id}`;
++  const where = inside(ctx.root, folder);
++  fs.mkdirSync(where, { recursive: true });
++  let frames = [];
++  let sheets = [];
++  let transcript = null;
++  let seconds = null;
++  if (video) {
++    const file = inside(ctx.root, assets[0].path);
++    const info = await probe(ctx, file);
++    if (!info.video) throw new Problem("That file has no picture.");
++    seconds = Math.min(info.seconds ?? MAX_SECONDS, MAX_SECONDS);
++    step("Taking a frame each second");
++    await ffmpeg(
++      ctx,
++      [
++        "-t",
++        String(seconds),
++        "-i",
++        file,
++        "-vf",
++        "fps=1,scale=360:-2",
++        "-q:v",
++        "4",
++        "frame-%03d.jpg",
++      ],
++      { cwd: where },
++    );
++    step("Making contact sheets");
++    await ffmpeg(
++      ctx,
++      [
++        "-t",
++        String(seconds),
++        "-i",
++        file,
++        "-vf",
++        "fps=1,scale=240:-2,tile=6x4",
++        "-q:v",
++        "5",
++        "sheet-%02d.jpg",
++      ],
++      { cwd: where },
++    );
++    const names = fs.readdirSync(where).toSorted();
++    frames = names
++      .filter((name) => name.startsWith("frame-"))
++      .map((name, index) => ({ at: index, path: `${folder}/${name}` }));
++    sheets = names.filter((name) => name.startsWith("sheet-")).map((name) => `${folder}/${name}`);
++    if (info.audio) {
++      step("Reading what is said");
++      const words = await wordsOf(ctx, file);
++      transcript = words
++        ? words
++            .filter(({ start }) => start <= seconds)
++            .map(({ text: said, start }) => `${start.toFixed(1)} ${said}`)
++            .join("\n")
++            .slice(0, 12_000)
++        : null;
++    }
++  } else {
++    frames = assets.map((asset, index) => ({ slide: index + 1, path: asset.path }));
++  }
++  const row = {
++    id,
++    winner_id: winner_id ?? null,
++    title: text(title, 200) || (video ? "Video teardown" : "Carousel teardown"),
++    kind: video ? "video" : "carousel",
++    folder,
++    frames_json: JSON.stringify(frames),
++    sheets_json: JSON.stringify(sheets),
++    transcript,
++    beats_json: "[]",
++    why: "",
++    seconds,
++    created_at: ctx.now(),
++  };
++  insert(ctx.db, "teardown", row);
++  return { teardown_id: id, kind: row.kind, frames: frames.length, heard: transcript !== null };
++}
++
++const cleanBeats = (beats) => {
++  if (!Array.isArray(beats) || beats.length === 0 || beats.length > 60)
++    throw new Problem("beats must hold 1 to 60 items.");
++  return beats.map((beat, index) => {
++    const role = ROLES.includes(beat?.role) ? beat.role : null;
++    if (role === null) throw new Problem(`beat ${index}: role is one of ${ROLES.join(", ")}.`);
++    return {
++      ...(typeof beat.at === "number" ? { at: Math.max(0, Number(beat.at.toFixed(1))) } : {}),
++      ...(Number.isInteger(beat.slide) ? { slide: beat.slide } : {}),
++      role,
++      what: text(beat.what, 300),
++      text: text(beat.text, 300),
++    };
++  });
++};
++
++/** The timed scene list or per-slide roles, and why it works. */
++export function saveTeardown(ctx, { teardown_id, beats, why }) {
++  find(ctx.db, "teardown", teardown_id);
++  const clean = cleanBeats(beats);
++  change(ctx.db, "teardown", teardown_id, {
++    beats_json: JSON.stringify(clean),
++    why: text(why, 2000),
++  });
++  return { teardown_id, beats: clean.length };
++}
++
++/** For agents: what to look at, with the contact sheets as pictures. */
++export function teardownFor(ctx, { teardown_id }) {
++  const row = teardownOf(find(ctx.db, "teardown", teardown_id));
++  const winner = row.winner_id ? find(ctx.db, "winner", row.winner_id) : null;
++  const pictures =
++    row.kind === "video"
++      ? row.sheets.slice(0, 6)
++      : row.frames.map(({ path: file }) => file).slice(0, 8);
++  return {
++    teardown_id: row.id,
++    title: row.title,
++    kind: row.kind,
++    seconds: row.seconds,
++    winner: winner && {
++      product: winner.product,
++      country: winner.country,
++      units: winner.units,
++      views: winner.views,
++    },
++    how_to_read:
++      row.kind === "video"
++        ? "Each contact sheet holds 24 frames, one a second, left to right then down."
++        : "One picture per slide, in order.",
++    transcript: row.transcript,
++    beats: row.beats,
++    why: row.why,
++    __images: pictures.map((file) => inside(ctx.root, file)),
++  };
++}
++
++const tokens = (value) =>
++  String(value ?? "")
++    .toLowerCase()
++    .match(/[\p{L}\p{N}']+/gu) ?? [];
++const triples = (words) => {
++  const out = new Set();
++  for (let i = 0; i + 2 < words.length; i += 1)
++    out.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
++  return out;
++};
++
++/** [cheesecake] 0 when no three words in a row repeat the reference; 1 when every triple does */
++export function overlap(mine, reference) {
++  const own = triples(tokens(mine));
++  if (own.size === 0) {
++    const short = tokens(mine).join(" ");
++    return short !== "" && tokens(reference).join(" ").includes(short) ? 1 : 0;
++  }
++  const theirs = triples(tokens(reference));
++  let same = 0;
++  for (const triple of own) if (theirs.has(triple)) same += 1;
++  return same / own.size;
++}
++
++export function copyCheck(slides, teardown) {
++  const reference = [
++    ...teardown.beats.map((beat) => beat.text),
++    teardown.transcript?.replace(/^\d+(\.\d+)? /gm, "") ?? "",
++  ].join("\n");
++  const each = slides.map((slide) => overlap(slide.text, reference));
++  const whole = overlap(slides.map((slide) => slide.text).join("\n"), reference);
++  const close = whole >= TOO_CLOSE || each.some((share) => share >= SLIDE_TOO_CLOSE);
++  return {
++    overlap: Number(whole.toFixed(2)),
++    close,
++    slides: each.map((share) => Number(share.toFixed(2))),
++  };
++}
++
++const remixOf = (row) => ({
++  ...row,
++  slides: parse(row.slides_json, []),
++  exports: parse(row.exports_json, []),
++  ai_made: row.ai_made === 1,
++});
++
++const cleanSlides = (ctx, slides, format) => {
++  const most = format === "carousel" ? 10 : 30;
++  if (!Array.isArray(slides) || slides.length === 0 || slides.length > most)
++    throw new Problem(`slides must hold 1 to ${most} items.`);
++  return slides.map((slide, index) => {
++    const role = ROLES.includes(slide?.role) ? slide.role : "other";
++    const words = text(slide?.text, 300);
++    if (words === "") throw new Problem(`slide ${index}: text is empty.`);
++    const asset = slide.photo ? find(ctx.db, "asset", slide.photo) : null;
++    if (asset && asset.kind !== "image")
++      throw new Problem(`slide ${index}: the photo must be a picture.`);
++    return {
++      role,
++      text: words,
++      shot: text(slide.shot, 300),
++      photo: asset?.id ?? null,
++      // [cheesecake] an AI picture, or one the agent says a model will make
++      ai: asset ? asset.ai_made === 1 : slide.ai === true,
++    };
++  });
++};
++
++/** Saves a rewrite for your product; answers with the copy check and whether TikTok's AI label is needed. */
++export function saveRemix(
++  ctx,
++  { remix_id, teardown_id, product, channel_id, format, ratio = "3:4", slides },
++  by = "user",
++) {
++  const old = remix_id ? remixOf(find(ctx.db, "remix", remix_id)) : null;
++  const teardown = teardownOf(find(ctx.db, "teardown", teardown_id ?? old?.teardown_id));
++  const kind = format ?? old?.format ?? (teardown.kind === "video" ? "video" : "carousel");
++  if (!["carousel", "video"].includes(kind)) throw new Problem("format is carousel or video.");
++  if (!Object.hasOwn(RATIOS, ratio)) throw new Problem("ratio is 3:4 or 9:16.");
++  if (channel_id) find(ctx.db, "channel", channel_id);
++  const name = text(product ?? old?.product, 200);
++  if (name === "") throw new Problem("Name your product.");
++  const clean = cleanSlides(ctx, slides, kind);
++  const check = copyCheck(clean, teardown);
++  const ai = clean.some((slide) => slide.ai);
++  const row = {
++    product: name,
++    channel_id: channel_id ?? old?.channel_id ?? null,
++    format: kind,
++    ratio,
++    slides_json: JSON.stringify(clean),
++    overlap: check.overlap,
++    ai_made: Number(ai || (old?.ai_made && old.labelled_at === null) || false),
++    updated_at: ctx.now(),
++  };
++  const id = old?.id ?? newId("remix");
++  if (old) change(ctx.db, "remix", id, { ...row, exports_json: "[]" });
++  else
++    insert(ctx.db, "remix", {
++      id,
++      teardown_id: teardown.id,
++      ...row,
++      made_by: by,
++      created_at: ctx.now(),
++    });
++  return {
++    remix_id: id,
++    copy_check: check.close
++      ? `Too close to the original (${Math.round(check.overlap * 100)}% of word triples repeat it). Keep the structure, write new words.`
++      : "ok",
++    slide_overlap: check.slides,
++    ai_label: ai ? "Needed: turn on TikTok's AI-generated label when you post." : "not needed",
++  };
++}
++
++const assText = (value) =>
++  String(value)
++    .replace(/[{}\\]/g, "")
++    .replace(/\n/g, "\\N");
++
++/** [cheesecake] text near the top, inside the safe area, white on a soft box */
++export function slideAss([width, height], words) {
++  return `[Script Info]
++ScriptType: v4.00+
++PlayResX: ${width}
++PlayResY: ${height}
++WrapStyle: 0
++ScaledBorderAndShadow: yes
++
++[V4+ Styles]
++Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
++Style: Slide,Arial,${Math.round(width / 15)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H66000000,-1,0,0,0,100,100,0,0,3,${Math.round(width / 70)},0,8,${Math.round(width * 0.08)},${Math.round(width * 0.08)},${Math.round(height * 0.12)},1
++
++[Events]
++Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
++Dialogue: 0,0:00:00.00,0:00:05.00,Slide,,0,0,0,,${assText(words)}
++`;
++}
++
++/** PNG slides for TikTok's photo mode, at 3:4 or 9:16, plus the caption text. */
++export async function exportCarousel(ctx, { remix_id }, step = () => {}) {
++  const remix = remixOf(find(ctx.db, "remix", remix_id));
++  if (remix.format !== "carousel")
++    throw new Problem("Only a carousel exports as slides; send a video remake to Ideas.");
++  const size = RATIOS[remix.ratio];
++  const folder = `remix/${remix.id}`;
++  const where = inside(ctx.root, folder);
++  fs.rmSync(where, { recursive: true, force: true });
++  fs.mkdirSync(where, { recursive: true });
++  const out = [];
++  for (const [index, slide] of remix.slides.entries()) {
++    step(`Slide ${index + 1} of ${remix.slides.length}`);
++    const name = `slide-${index + 1}`;
++    fs.writeFileSync(path.join(where, `${name}.ass`), slideAss(size, slide.text));
++    const photo = slide.photo ? inside(ctx.root, find(ctx.db, "asset", slide.photo).path) : null;
++    const input = photo
++      ? ["-i", photo]
++      : ["-f", "lavfi", "-i", `color=c=0x14302c:s=${size[0]}x${size[1]}`];
++    const fit = photo
++      ? `scale=${size[0]}:${size[1]}:force_original_aspect_ratio=increase,crop=${size[0]}:${size[1]},`
++      : "";
++    await ffmpeg(ctx, [...input, "-vf", `${fit}ass=${name}.ass`, "-frames:v", "1", `${name}.png`], {
++      cwd: where,
++    });
++    fs.rmSync(path.join(where, `${name}.ass`), { force: true });
++    out.push(`${folder}/${name}.png`);
++  }
++  const caption = [
++    ...remix.slides.map((slide, index) => `${index + 1}. ${slide.text}`),
++    ...(remix.ai_made
++      ? ["", "AI-generated: turn on TikTok's AI-generated label when you post."]
++      : []),
++  ].join("\n");
++  fs.writeFileSync(path.join(where, "slides.txt"), `${caption}\n`);
++  change(ctx.db, "remix", remix.id, { exports_json: JSON.stringify(out), updated_at: ctx.now() });
++  return { folder, slides: out.length };
++}
++
++/** A video remake becomes an idea with its shot list, ready for a script. */
++export function remixToIdea(ctx, { remix_id }) {
++  const remix = remixOf(find(ctx.db, "remix", remix_id));
++  if (!remix.channel_id) throw new Problem("Pick a channel for this remix first.");
++  const lines = remix.slides.map(
++    (slide, index) => `${index + 1}. ${slide.role}: ${slide.shot || "(shot)"} / "${slide.text}"`,
++  );
++  const [saved] = saveScripts(ctx, {
++    channel_id: remix.channel_id,
++    items: [
++      {
++        title: `${remix.product}: remake`,
++        note: [`Remake in your own style, not a copy.`, ...lines].join("\n").slice(0, 2000),
++      },
++    ],
++  });
++  if (!saved?.video_id) throw new Problem(saved?.error ?? "The idea could not be saved.");
++  change(ctx.db, "remix", remix.id, { video_id: saved.video_id, updated_at: ctx.now() });
++  return { video_id: saved.video_id };
++}
++
++/** The user turned on TikTok's AI label when posting; until then the flag stays. */
++export function markLabelled(ctx, { remix_id }) {
++  find(ctx.db, "remix", remix_id);
++  change(ctx.db, "remix", remix_id, { labelled_at: ctx.now(), updated_at: ctx.now() });
++}
++
++export function remixResults(ctx, { remix_id, orders, units, views }) {
++  find(ctx.db, "remix", remix_id);
++  change(ctx.db, "remix", remix_id, {
++    orders: count(orders),
++    units: count(units),
++    views: count(views),
++    updated_at: ctx.now(),
++  });
++}
++
++export function dropRow(ctx, { table, id }) {
++  if (!["winner", "teardown", "remix"].includes(table)) throw new Problem("Unknown kind.");
++  const row = find(ctx.db, table, id);
++  if (table === "teardown")
++    fs.rmSync(inside(ctx.root, row.folder), { recursive: true, force: true });
++  if (table === "remix")
++    fs.rmSync(inside(ctx.root, `remix/${id}`), { recursive: true, force: true });
++  ctx.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
++}
++
++/** What the Remix tab reads. */
++export function remixView(db) {
++  const winners = db
++    .prepare("SELECT * FROM winner ORDER BY units IS NULL, units DESC, created_at DESC LIMIT 200")
++    .all();
++  const teardowns = db
++    .prepare("SELECT * FROM teardown ORDER BY created_at DESC")
++    .all()
++    .map((row) => {
++      const { frames_json: _f, sheets_json: _s, beats_json: _b, ...rest } = teardownOf(row);
++      return { ...rest, frames: teardownOf(row).frames.slice(0, 12) };
++    });
++  const remixes = db
++    .prepare("SELECT * FROM remix ORDER BY updated_at DESC")
++    .all()
++    .map((row) => {
++      const { slides_json: _s, exports_json: _e, ...rest } = remixOf(row);
++      const teardown = teardowns.find(({ id }) => id === row.teardown_id);
++      const winner = teardown?.winner_id
++        ? winners.find(({ id }) => id === teardown.winner_id)
++        : null;
++      return {
++        ...rest,
++        too_close: row.overlap >= TOO_CLOSE,
++        label_needed: row.ai_made === 1 && row.labelled_at === null,
++        reference: winner
++          ? { product: winner.product, units: winner.units, views: winner.views }
++          : null,
++      };
++    });
++  return { winners, teardowns, remixes };
++}
 diff --git a/apps/web/src/mods/builtin/studio/files/render.mjs b/apps/web/src/mods/builtin/studio/files/render.mjs
 new file mode 100644
-index 0000000000..6e135f4e8b
+index 0000000000..245dfe9f3f
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/render.mjs
-@@ -0,0 +1,462 @@
+@@ -0,0 +1,489 @@
 +/* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node; its text is for agents and logs */
 +// Script to files: storyboard pictures, a rough draft, the final video. Needs FFmpeg; HyperFrames is optional.
 +import { spawn } from "node:child_process";
@@ -55798,26 +56984,34 @@ index 0000000000..6e135f4e8b
 +      cwd,
 +      env: { ...process.env, ...env },
 +      windowsHide: true,
-+      timeout,
 +      stdio: ["ignore", "pipe", "pipe"],
 +    });
++    // [cheesecake] own timer: spawn's timeout keeps the process alive when the program is missing
++    let late = false;
++    const timer = setTimeout(() => {
++      late = true;
++      child.kill("SIGKILL");
++    }, timeout);
++    timer.unref();
 +    const out = [];
 +    let err = "";
 +    child.stdout.on("data", (part) => out.push(part));
 +    // ffmpeg writes a lot; the end is what matters
 +    child.stderr.on("data", (part) => (err = (err + part).slice(-60_000)));
-+    child.on("error", (error) =>
++    child.on("error", (error) => {
++      clearTimeout(timer);
 +      fail(
 +        error.code === "ENOENT"
 +          ? new Problem(`${path.basename(command)} is not installed, or not on the PATH.`)
 +          : error,
-+      ),
-+    );
-+    child.on("close", (code, signal) => {
++      );
++    });
++    child.on("close", (code) => {
++      clearTimeout(timer);
 +      if (code === 0) return done({ out: Buffer.concat(out).toString(), err });
 +      fail(
 +        new Problem(
-+          `${path.basename(command)} ${signal ? "took too long" : "failed"}: ${err.trim().split("\n").slice(-3).join(" ").slice(-400)}`,
++          `${path.basename(command)} ${late ? "took too long" : "failed"}: ${err.trim().split("\n").slice(-3).join(" ").slice(-400)}`,
 +        ),
 +      );
 +    });
@@ -55951,7 +57145,7 @@ index 0000000000..6e135f4e8b
 +  final: ["-preset", "medium", "-crf", "18", "-maxrate", "12M", "-bufsize", "24M"],
 +};
 +
-+async function drawWithFfmpeg(ctx, plan, level, work, out) {
++async function drawWithFfmpeg(ctx, plan, level, work, out, upto = null) {
 +  const size = SIZES[level];
 +  fs.writeFileSync(path.join(work, "words.ass"), toAss(plan));
 +  const { inputs, graph } = drawing(plan, size);
@@ -55963,6 +57157,7 @@ index 0000000000..6e135f4e8b
 +      `${graph}[v]`,
 +      "-map",
 +      "[v]",
++      ...(upto ? ["-t", String(upto)] : []),
 +      "-an",
 +      "-c:v",
 +      "libx264",
@@ -56120,6 +57315,24 @@ index 0000000000..6e135f4e8b
 +}
 +
 +/** Makes one level of one video and records it. */
++/** A cheap look at the opening: no voice, draft size, the first `seconds`. Saved beside the video, not as a render. */
++export async function previewOpening(ctx, videoId, seconds = 6) {
++  const video = find(ctx.db, "video", videoId);
++  const { plan } = await planOf(ctx, video, { voiced: false });
++  const upto = Math.min(Math.max(Number(seconds) || 6, 2), 15, plan.seconds);
++  const folder = inside(ctx.root, `media/${videoId}`);
++  const work = inside(ctx.root, `cache/work/${newId("preview")}`);
++  fs.mkdirSync(folder, { recursive: true });
++  fs.mkdirSync(work, { recursive: true });
++  const out = path.join(folder, "preview.mp4");
++  try {
++    await drawWithFfmpeg(ctx, plan, "draft", work, out, upto);
++  } finally {
++    fs.rmSync(work, { recursive: true, force: true });
++  }
++  return { path: path.relative(ctx.root, out).replaceAll("\\", "/"), seconds: upto };
++}
++
 +export async function render(ctx, videoId, level, step = () => {}) {
 +  if (!LEVELS.includes(level)) throw new Problem(`No level ${level}.`);
 +  const video = find(ctx.db, "video", videoId);
@@ -56604,10 +57817,10 @@ index 0000000000..65cd1ba04d
 +}
 diff --git a/apps/web/src/mods/builtin/studio/files/studio.mjs b/apps/web/src/mods/builtin/studio/files/studio.mjs
 new file mode 100644
-index 0000000000..8f620e6575
+index 0000000000..0e0df6338f
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/studio.mjs
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,274 @@
 +#!/usr/bin/env node
 +/* oxlint-disable t3code/namespace-node-imports, t3code/no-low-value-comments -- runs alone under plain Node; its text is for agents and logs */
 +/*
@@ -56623,7 +57836,7 @@ index 0000000000..8f620e6575
 +import path from "node:path";
 +
 +import { saveBatch, storyboardNew } from "./batch.mjs";
-+import { cutClip, findClips, pickClips } from "./clips.mjs";
++import { commentaryDone, cutClip, findClips, importLink, pickClips } from "./clips.mjs";
 +import { bufferChannels, connect } from "./connect.mjs";
 +import { alone, find, moveVideo, openDb } from "./db.mjs";
 +import {
@@ -56647,7 +57860,19 @@ index 0000000000..8f620e6575
 +  resolvePost,
 +  sendDue,
 +} from "./publish.mjs";
++import { addReelNote, closeReelNote, dropReel, makeReel, newReel, previewReel } from "./reel.mjs";
 +import { run } from "./render.mjs";
++import {
++  dropRow,
++  exportCarousel,
++  importWinners,
++  markLabelled,
++  newTeardown,
++  remixResults,
++  remixToIdea,
++  saveRemix,
++  saveTeardown,
++} from "./remix.mjs";
 +import { judgeAll } from "./score.mjs";
 +import { windowsSecrets } from "./secrets.mjs";
 +import { clean, inside, iso, Problem, readJson, writeJson } from "./util.mjs";
@@ -56712,8 +57937,25 @@ index 0000000000..8f620e6575
 +      throw new Problem("That clip is cut already; it stays with the footage.");
 +    ctx.db.prepare("DELETE FROM clip WHERE id = ?").run(clip.id);
 +  },
++  import_link: importLink,
++  commentary_done: commentaryDone,
 +  save_batch: saveBatch,
 +  storyboard_new: storyboardNew,
++  import_winners: importWinners,
++  new_teardown: newTeardown,
++  save_teardown: saveTeardown,
++  save_remix: (ctx, input) => saveRemix(ctx, input, "user"),
++  export_carousel: exportCarousel,
++  remix_to_idea: remixToIdea,
++  mark_labelled: markLabelled,
++  remix_results: remixResults,
++  drop_remix_row: dropRow,
++  new_reel: newReel,
++  reel_note: addReelNote,
++  close_reel_note: closeReelNote,
++  preview_reel: previewReel,
++  make_reel: makeReel,
++  drop_reel: dropReel,
 +};
 +
 +export async function tick(ctx, _input, step = () => {}) {
@@ -56814,6 +58056,16 @@ index 0000000000..8f620e6575
 +      ok: voiceState(ctx).words,
 +      need: "optional: set up the voice with captions for exact word times",
 +    },
++    {
++      name: "Face crop",
++      ok: voiceState(ctx).faces,
++      need: "optional: MediaPipe in the voice venv (see README); without it clips crop to the middle",
++    },
++    await look(
++      "Link import",
++      async () => (await run(config.ytdlp || "yt-dlp", ["--version"])).out.trim(),
++      "optional: yt-dlp on the PATH, for footage you may use; without it add files by path",
++    ),
 +    {
 +      name: "HyperFrames",
 +      ok: Boolean(config.hyperframes && fs.existsSync(config.hyperframes)),
@@ -57317,6 +58569,57 @@ index 0000000000..fbf2bce329
 +</html>
 +`;
 +}
+diff --git a/apps/web/src/mods/builtin/studio/files/track.py b/apps/web/src/mods/builtin/studio/files/track.py
+new file mode 100644
+index 0000000000..b7bd939775
+--- /dev/null
++++ b/apps/web/src/mods/builtin/studio/files/track.py
+@@ -0,0 +1,45 @@
++# [cheesecake] where the face is, once a second, for Studio's face-following crop
++# use: python track.py <video> <start> <end> <out.json>; needs mediapipe in Studio's voice venv (optional)
++import json
++import sys
++
++
++def main():
++    video, start, end, out = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
++    try:
++        import cv2
++        import mediapipe as mp
++    except ImportError:
++        print("mediapipe is not installed", file=sys.stderr)
++        sys.exit(2)
++    capture = cv2.VideoCapture(video)
++    fps = capture.get(cv2.CAP_PROP_FPS) or 30
++    seconds = max(1, int(round(end - start)))
++    # [cheesecake] five looks a second, averaged into one centre per second
++    found = [[] for _ in range(seconds)]
++    with mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5) as faces:
++        for second in range(seconds):
++            for part in range(5):
++                at = start + second + part / 5
++                if at >= end:
++                    break
++                capture.set(cv2.CAP_PROP_POS_FRAMES, int(at * fps))
++                ok, frame = capture.read()
++                if not ok:
++                    continue
++                result = faces.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
++                if not result.detections:
++                    continue
++                biggest = max(
++                    result.detections,
++                    key=lambda one: one.location_data.relative_bounding_box.width * one.location_data.relative_bounding_box.height,
++                )
++                box = biggest.location_data.relative_bounding_box
++                found[second].append(min(1.0, max(0.0, box.xmin + box.width / 2)))
++    centres = [sum(spot) / len(spot) if spot else None for spot in found]
++    with open(out, "w", encoding="utf-8") as file:
++        json.dump({"centres": centres}, file)
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/apps/web/src/mods/builtin/studio/files/types.d.ts b/apps/web/src/mods/builtin/studio/files/types.d.ts
 new file mode 100644
 index 0000000000..4ecefd17cc
@@ -57795,10 +59098,10 @@ index 0000000000..4518656d20
 +    print(json.dumps(answer(json.loads(sys.stdin.buffer.read()))))
 diff --git a/apps/web/src/mods/builtin/studio/files/views.mjs b/apps/web/src/mods/builtin/studio/files/views.mjs
 new file mode 100644
-index 0000000000..4398d36b9b
+index 0000000000..83eb61d7c4
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/views.mjs
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,173 @@
 +/* oxlint-disable t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents and logs */
 +// What the page reads: one small file per view in state/. The shapes are in types.d.ts.
 +import { currentRender, LEVELS } from "./render.mjs";
@@ -57806,6 +59109,8 @@ index 0000000000..4398d36b9b
 +import { scores } from "./score.mjs";
 +import { batchRows } from "./batch.mjs";
 +import { clipRows } from "./clips.mjs";
++import { reelsView } from "./reel.mjs";
++import { remixView } from "./remix.mjs";
 +import { DAY, inside, iso, median, parse, writeJson } from "./util.mjs";
 +import { voiceState } from "./voice.mjs";
 +
@@ -57916,6 +59221,8 @@ index 0000000000..4398d36b9b
 +      posts_this_week: posts.filter(({ posted_at }) => posted_at > now - 7 * DAY).length,
 +      median_score: median(recent.map(({ score }) => score)),
 +    },
++    remix: remixView(db),
++    reels: reelsView(db),
 +    wiki: {
 +      findings: all("SELECT * FROM finding ORDER BY created_at DESC").map((row) => ({
 +        ...bare(row),
@@ -57970,10 +59277,10 @@ index 0000000000..4398d36b9b
 +}
 diff --git a/apps/web/src/mods/builtin/studio/files/voice.mjs b/apps/web/src/mods/builtin/studio/files/voice.mjs
 new file mode 100644
-index 0000000000..52285b6e4f
+index 0000000000..1ce4205142
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/files/voice.mjs
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,244 @@
 +/* oxlint-disable t3code/namespace-node-imports, t3code/no-global-process-runtime -- runs alone under plain Node; its text is for agents and logs */
 +// [cheesecake] Studio's own voice (Kokoro) and word times (Whisper), both local, in studio/voice
 +import { spawn } from "node:child_process";
@@ -58037,6 +59344,9 @@ index 0000000000..52285b6e4f
 +  };
 +};
 +
++/** [cheesecake] the venv's python, for other optional helpers (face tracking) */
++export const venvPython = (ctx) => where(ctx).python;
++
 +/** [cheesecake] what is set up; read by the page and by renders */
 +export function voiceState(ctx) {
 +  const { python, marker } = where(ctx);
@@ -58046,8 +59356,21 @@ index 0000000000..52285b6e4f
 +    custom: Boolean(ctx.config.voice?.command),
 +    voice: there && ready.voice === true,
 +    words: there && ready.words === true,
++    faces: there && facesIn(path.dirname(path.dirname(python))),
 +    voices: VOICES,
 +  };
++}
++
++/** [cheesecake] MediaPipe in the voice venv: installed by hand, see the README */
++function facesIn(venv) {
++  const lib = [path.join(venv, "Lib", "site-packages")];
++  try {
++    for (const name of fs.readdirSync(path.join(venv, "lib")))
++      lib.push(path.join(venv, "lib", name, "site-packages"));
++  } catch {
++    // [cheesecake] Windows venvs have no lib folder
++  }
++  return lib.some((folder) => fs.existsSync(path.join(folder, "mediapipe")));
 +}
 +
 +// [cheesecake] own spawn: pip and downloads print a lot, and stdin must stay closed
@@ -58438,10 +59761,10 @@ index 0000000000..fa73934f72
 +}
 diff --git a/apps/web/src/mods/builtin/studio/store.test.ts b/apps/web/src/mods/builtin/studio/store.test.ts
 new file mode 100644
-index 0000000000..1d22d73c0f
+index 0000000000..0c2812f6e1
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/store.test.ts
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,215 @@
 +import { describe, expect, it } from "vite-plus/test";
 +
 +import {
@@ -58612,7 +59935,17 @@ index 0000000000..1d22d73c0f
 +  });
 +
 +  it("lists one file's moments, picked first", () => {
-+    const base = { why: "", said: "", cover: null, cut_asset_id: null } as const;
++    const base = {
++      why: "",
++      said: "",
++      cover: null,
++      cut_asset_id: null,
++      title: "",
++      hook: null,
++      flow: null,
++      value: null,
++      needs_commentary: false,
++    } as const;
 +    const clips = [
 +      { ...base, id: "a", asset_id: "x", start: 1, end: 4, score: 0.9, picked_by: null },
 +      {
@@ -58649,10 +59982,10 @@ index 0000000000..1d22d73c0f
 +});
 diff --git a/apps/web/src/mods/builtin/studio/store.ts b/apps/web/src/mods/builtin/studio/store.ts
 new file mode 100644
-index 0000000000..c50e962cf5
+index 0000000000..ea86afc0bd
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/store.ts
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,369 @@
 +/* oxlint-disable t3code/no-untranslated-copy -- Studio's own errors and agent requests, shown or sent as written */
 +// [cheesecake] Studio state: view files and the request in flight
 +import { create } from "zustand";
@@ -58667,9 +60000,13 @@ index 0000000000..c50e962cf5
 +  Platform,
 +  Post,
 +  PostStatus,
++  Reel,
++  Remix,
 +  Result,
++  Teardown,
 +  VideoCard,
 +  Views,
++  Winner,
 +} from "./types";
 +
 +export const VIEW_NAMES = [
@@ -58681,13 +60018,26 @@ index 0000000000..c50e962cf5
 +  "results",
 +  "wiki",
 +  "channels",
++  "remix",
++  "reels",
 +] as const;
 +export type ViewName = (typeof VIEW_NAMES)[number];
-+export type Tab = "ideas" | "mockups" | "polish" | "week" | "results" | "wiki" | "channels";
++export type Tab =
++  | "ideas"
++  | "remix"
++  | "reels"
++  | "mockups"
++  | "polish"
++  | "week"
++  | "results"
++  | "wiki"
++  | "channels";
 +
 +// [cheesecake] The files each tab reads; `studio` is always read, as the stamp.
 +export const TAB_VIEWS: Readonly<Record<Tab, readonly ViewName[]>> = {
 +  ideas: ["ideas", "channels"],
++  remix: ["remix", "channels"],
++  reels: ["reels", "channels"],
 +  mockups: ["mockups", "channels"],
 +  polish: ["polish", "channels"],
 +  week: ["week", "polish", "channels"],
@@ -58705,6 +60055,8 @@ index 0000000000..c50e962cf5
 +  results: "videos",
 +  wiki: "findings",
 +  channels: "channels",
++  remix: "remixes",
++  reels: "reels",
 +};
 +
 +export type StudioViews = { readonly [Name in ViewName]?: Views[Name] };
@@ -58726,6 +60078,10 @@ index 0000000000..c50e962cf5
 +export const NO_FINDINGS: readonly Finding[] = [];
 +export const NO_CLIPS: readonly Clip[] = [];
 +export const NO_BATCHES: readonly Batch[] = [];
++export const NO_WINNERS: readonly Winner[] = [];
++export const NO_TEARDOWNS: readonly Teardown[] = [];
++export const NO_REMIXES: readonly Remix[] = [];
++export const NO_REELS: readonly Reel[] = [];
 +
 +// [cheesecake] null for a bad file, so the last good copy stays
 +export function parseView<Name extends ViewName>(
@@ -58977,12 +60333,34 @@ index 0000000000..c50e962cf5
 +  const [instanceId = "", model = ""] = key.split("\u0000");
 +  return instanceId && model ? { instanceId, model } : null;
 +}
++
++/** [cheesecake] what an agent is asked to do with a teardown, pasted into any thread */
++export function remixRequest(teardownId: string, product: string): string {
++  const rest = product.trim()
++    ? ` Then call studio_remix for my product "${product.trim()}": same beats, new words, 3 to 6 slides for a carousel. If the copy check says too close, rewrite.`
++    : "";
++  return `Call studio_teardown with teardown_id "${teardownId}". Look at the pictures and transcript, then save the timed scene list or what each slide does, and why it works, with studio_save_teardown.${rest}`;
++}
++
++/** [cheesecake] a remix's numbers against the original's, as a share */
++export function againstReference(mine: number | null, theirs: number | null): number | null {
++  if (mine === null || theirs === null || theirs <= 0) return null;
++  return mine / theirs;
++}
++
++/** [cheesecake] what an agent is asked to do with a one-prompt reel */
++export function reelRequest(reel: Reel): string {
++  const open = reel.notes.filter(({ done_at }) => done_at === null).length;
++  return reel.video_id && open > 0
++    ? `Call studio_reels with reel_id "${reel.id}". Fix the ${open} open note${open === 1 ? "" : "s"} on its moments, then save the whole script again with studio_save_reel, listing the note ids you fixed in fixed. Do not post anything.`
++    : `Call studio_reels with reel_id "${reel.id}", then studio_brief with its channel_id. Research the topic from good sources, then write one ${reel.seconds}-second reel and save research, sources and the whole script with studio_save_reel. Use the listed footage where it fits. Do not post anything.`;
++}
 diff --git a/apps/web/src/mods/builtin/studio/types.ts b/apps/web/src/mods/builtin/studio/types.ts
 new file mode 100644
-index 0000000000..afd43c2bf0
+index 0000000000..8184965b8d
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/types.ts
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,406 @@
 +// [cheesecake] shapes of state/*.json and requests; times in ms unless ending in Z
 +export type Platform = "youtube" | "instagram" | "tiktok";
 +export type Template = "ladder" | "list" | "claim";
@@ -59192,6 +60570,8 @@ index 0000000000..afd43c2bf0
 +    median_score: number | null;
 +  }>;
 +  wiki: File<{ findings: Finding[] }>;
++  remix: File<{ winners: Winner[]; teardowns: Teardown[]; remixes: Remix[] }>;
++  reels: File<{ reels: Reel[] }>;
 +  channels: File<{
 +    channels: {
 +      id: string;
@@ -59229,6 +60609,7 @@ index 0000000000..afd43c2bf0
 +  custom: boolean;
 +  voice: boolean;
 +  words: boolean;
++  faces: boolean;
 +  voices: string[];
 +}
 +
@@ -59243,7 +60624,14 @@ index 0000000000..afd43c2bf0
 +  cover: string | null;
 +  picked_by: "agent" | "user" | null;
 +  cut_asset_id: string | null;
++  title: string;
++  hook: Grade | null;
++  flow: Grade | null;
++  value: Grade | null;
++  needs_commentary: boolean;
 +}
++
++export type Grade = "A+" | "A" | "B" | "C" | "D";
 +
 +export interface BatchModel {
 +  instanceId: string;
@@ -59281,6 +60669,104 @@ index 0000000000..afd43c2bf0
 +export type Answer<T = unknown> =
 +  | { ok: true; result: T }
 +  | { ok: false; error: string; lines: string[] };
++
++export type BeatRole = "hook" | "reveal" | "payoff" | "proof" | "cta" | "other";
++
++export interface Winner {
++  id: string;
++  product: string;
++  country: string;
++  units: number | null;
++  views: number | null;
++  link: string | null;
++  source: string;
++}
++
++export interface Beat {
++  at?: number;
++  slide?: number;
++  role: BeatRole;
++  what: string;
++  text: string;
++}
++
++export interface Teardown {
++  id: string;
++  winner_id: string | null;
++  title: string;
++  kind: "video" | "carousel";
++  frames: { at?: number; slide?: number; path: string }[];
++  sheets: string[];
++  transcript: string | null;
++  beats: Beat[];
++  why: string;
++  seconds: number | null;
++}
++
++export interface RemixSlide {
++  role: BeatRole;
++  text: string;
++  shot: string;
++  photo: string | null;
++  ai: boolean;
++}
++
++export interface Remix {
++  id: string;
++  teardown_id: string;
++  product: string;
++  channel_id: string | null;
++  format: "carousel" | "video";
++  ratio: "3:4" | "9:16";
++  slides: RemixSlide[];
++  overlap: number;
++  too_close: boolean;
++  ai_made: boolean;
++  label_needed: boolean;
++  labelled_at: number | null;
++  exports: string[];
++  video_id: string | null;
++  orders: number | null;
++  units: number | null;
++  views: number | null;
++  made_by: "user" | "agent";
++  reference: { product: string; units: number | null; views: number | null } | null;
++}
++
++export interface ReelScene {
++  start: number;
++  end: number;
++  show: string;
++  text: string;
++  say: string;
++  asset: string | null;
++}
++
++export interface ReelNote {
++  id: string;
++  scene: number | null;
++  at: number | null;
++  note: string;
++  done_at: number | null;
++}
++
++export interface Reel {
++  id: string;
++  channel_id: string;
++  prompt: string;
++  seconds: number;
++  research: string;
++  sources: { text: string; source: string }[];
++  video_id: string | null;
++  preview_path: string | null;
++  made_by: "agent" | "user" | null;
++  created_at: number;
++  updated_at: number;
++  video: { id: string; title: string; state: string } | null;
++  scenes: ReelScene[];
++  draft: { path: string; seconds: number } | null;
++  notes: ReelNote[];
++}
 diff --git a/apps/web/src/mods/builtin/studio/use.ts b/apps/web/src/mods/builtin/studio/use.ts
 new file mode 100644
 index 0000000000..c86f732592
@@ -59804,10 +61290,10 @@ index 0000000000..c098a68838
 +}
 diff --git a/apps/web/src/mods/builtin/studio/views/Channels.tsx b/apps/web/src/mods/builtin/studio/views/Channels.tsx
 new file mode 100644
-index 0000000000..56ac6ca674
+index 0000000000..71c272193d
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/views/Channels.tsx
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,629 @@
 +// [cheesecake] channels: audience, formats, footage, accounts, agent switch
 +import { useGT } from "gt-react";
 +import { PlusIcon } from "lucide-react";
@@ -60282,7 +61768,7 @@ index 0000000000..56ac6ca674
 +        />
 +        <Input
 +          value={form.licence}
-+          placeholder={gt`Licence`}
++          placeholder={gt`Licence, or own: for yours`}
 +          onChange={(event) => setForm({ ...form, licence: event.target.value })}
 +        />
 +        <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -60301,7 +61787,65 @@ index 0000000000..56ac6ca674
 +          {gt`Add`}
 +        </Button>
 +      </form>
++      <LinkImport />
 +    </Section>
++  );
++}
++
++// [cheesecake] yt-dlp, only for footage you may use; the reason goes with every clip
++function LinkImport() {
++  const gt = useGT();
++  const [form, setForm] = useState<{
++    url: string;
++    kind: "own" | "cc" | "permission";
++    licence: string;
++  }>({
++    url: "",
++    kind: "own",
++    licence: "",
++  });
++  return (
++    <form
++      className="grid gap-2 sm:grid-cols-[2fr_auto_1fr_auto]"
++      onSubmit={(event) => {
++        event.preventDefault();
++        void ask("import_link", form).then(
++          (answer) => answer.ok && setForm({ url: "", kind: "own", licence: "" }),
++        );
++      }}
++    >
++      <Input
++        value={form.url}
++        placeholder={gt`Or a link to a video you may use`}
++        aria-label={gt`Video link`}
++        onChange={(event) => setForm({ ...form, url: event.target.value })}
++      />
++      <Choice
++        label={gt`Why you may use it`}
++        className="w-44"
++        value={form.kind}
++        onChange={(kind) => setForm({ ...form, kind })}
++        options={[
++          { value: "own", label: gt`It is my own` },
++          { value: "cc", label: gt`Creative Commons` },
++          { value: "permission", label: gt`Written permission` },
++        ]}
++      />
++      <Input
++        value={form.licence}
++        placeholder={form.kind === "own" ? gt`Note (optional)` : gt`Licence or permission`}
++        aria-label={gt`Licence`}
++        onChange={(event) => setForm({ ...form, licence: event.target.value })}
++      />
++      <Button
++        type="submit"
++        variant="outline"
++        disabled={!form.url.trim() || (form.kind !== "own" && !form.licence.trim())}
++      >
++        {gt`Import`}
++      </Button>
++      <p className="text-xs text-muted-foreground sm:col-span-4">{gt`Needs yt-dlp on this machine (optional). Without it, save the file and add it by its path.`}</p>
++    </form>
 +  );
 +}
 +
@@ -60381,11 +61925,11 @@ index 0000000000..56ac6ca674
 +}
 diff --git a/apps/web/src/mods/builtin/studio/views/Clips.tsx b/apps/web/src/mods/builtin/studio/views/Clips.tsx
 new file mode 100644
-index 0000000000..665f29acbb
+index 0000000000..4b2c2b8120
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/studio/views/Clips.tsx
-@@ -0,0 +1,160 @@
-+// [cheesecake] long footage to short clips: find moments, let an agent pick, cut 9:16
+@@ -0,0 +1,249 @@
++// [cheesecake] long footage to short clips: find moments, an agent grades them, you cut 9:16
 +import { useGT } from "gt-react";
 +import { BotIcon, ScissorsIcon } from "lucide-react";
 +import { useState } from "react";
@@ -60399,60 +61943,141 @@ index 0000000000..665f29acbb
 +  DialogPopup,
 +  DialogTitle,
 +} from "../../../../components/ui/dialog";
-+import type { Clip } from "../types";
++import { Switch } from "../../../../components/ui/switch";
++import type { Clip, Grade } from "../types";
 +import { clipsOfAsset, clockOf, NO_CLIPS, useStudio } from "../store";
 +import { ask } from "../use";
 +import { CARD, Choice, copyText, Empty, Pill, useMedia } from "./ui";
 +
-+type Crop = "center" | "left" | "right" | "fit";
-+const LENGTHS = { short: [3, 8], mid: [5, 15], long: [10, 30] } as const;
++type Crop = "center" | "face" | "left" | "right" | "fit";
++type Layout = "full" | "split";
++type Preset = "short" | "shorts";
 +
 +function Cover({ path }: { path: string | null }) {
 +  const url = useMedia(path);
 +  return (
-+    <span className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-md bg-muted">
++    <span className="relative aspect-video w-full overflow-hidden rounded-md bg-muted">
 +      {url ? <img className="absolute inset-0 size-full object-cover" src={url} alt="" /> : null}
 +    </span>
 +  );
 +}
 +
-+function ClipRow({ clip }: { clip: Clip }) {
++const toneOf = (grade: Grade | null) =>
++  grade === "A+" || grade === "A" ? "good" : grade === "B" ? "quiet" : grade ? "wait" : "quiet";
++
++function Grades({ clip }: { clip: Clip }) {
 +  const gt = useGT();
-+  const [crop, setCrop] = useState<Crop>("center");
++  const marks = [
++    { name: gt`Hook`, grade: clip.hook },
++    { name: gt`Flow`, grade: clip.flow },
++    { name: gt`Value`, grade: clip.value },
++  ].filter(({ grade }) => grade !== null);
++  if (marks.length === 0) return null;
 +  return (
-+    <li className="flex gap-3 px-3 py-3 text-sm">
++    <div className="flex flex-wrap gap-1">
++      {marks.map(({ name, grade }) => (
++        <Pill key={name} tone={toneOf(grade)}>{`${name} ${grade}`}</Pill>
++      ))}
++    </div>
++  );
++}
++
++function ClipCard({ clip, faces }: { clip: Clip; faces: boolean }) {
++  const gt = useGT();
++  const broll = useStudio((state) => state.views.channels?.assets);
++  const [crop, setCrop] = useState<Crop>(faces ? "face" : "center");
++  const [captions, setCaptions] = useState(true);
++  const [layout, setLayout] = useState<Layout>("full");
++  const others = (broll ?? []).filter(
++    ({ id, kind, licence }) => id !== clip.asset_id && kind === "clip" && licence.trim() !== "",
++  );
++  const [extra, setExtra] = useState("");
++  const chosen = extra || others[0]?.id || "";
++  return (
++    <li className={`${CARD} flex flex-col gap-2 p-3 text-sm`}>
 +      <Cover path={clip.cover} />
-+      <div className="flex min-w-0 flex-1 flex-col gap-1">
-+        <div className="flex flex-wrap items-center gap-2">
-+          <span className="tabular-nums">{gt`${clockOf(clip.start)} to ${clockOf(clip.end)}`}</span>
-+          {clip.cut_asset_id ? (
-+            <Pill tone="good">{gt`Cut`}</Pill>
-+          ) : clip.picked_by === "agent" ? (
-+            <Pill tone="wait">{gt`Agent's pick`}</Pill>
-+          ) : clip.picked_by === "user" ? (
-+            <Pill tone="wait">{gt`Your pick`}</Pill>
-+          ) : null}
-+        </div>
-+        {clip.why ? <span className="text-xs text-muted-foreground">{clip.why}</span> : null}
-+        {clip.said ? (
-+          <span className="line-clamp-2 text-xs text-muted-foreground">{`“${clip.said}”`}</span>
++      <div className="flex flex-wrap items-center gap-2">
++        <span className="min-w-0 flex-1 truncate font-medium">
++          {clip.title || gt`${clockOf(clip.start)} to ${clockOf(clip.end)}`}
++        </span>
++        {clip.cut_asset_id ? (
++          <Pill tone="good">{gt`Cut`}</Pill>
++        ) : clip.picked_by === "agent" ? (
++          <Pill tone="wait">{gt`Agent's pick`}</Pill>
++        ) : clip.picked_by === "user" ? (
++          <Pill tone="wait">{gt`Your pick`}</Pill>
 +        ) : null}
 +      </div>
++      <span className="text-xs tabular-nums text-muted-foreground">
++        {gt`${clockOf(clip.start)} to ${clockOf(clip.end)} · ${Math.round(clip.end - clip.start)} s`}
++      </span>
++      <Grades clip={clip} />
++      {clip.why ? <span className="text-xs text-muted-foreground">{clip.why}</span> : null}
++      {clip.said ? (
++        <span className="line-clamp-2 text-xs text-muted-foreground">{`“${clip.said}”`}</span>
++      ) : null}
++      {clip.needs_commentary ? (
++        <div className="flex items-center gap-2 rounded-md bg-warning/12 px-2 py-1.5 text-xs text-warning-foreground">
++          <span className="min-w-0 flex-1">{gt`Not your own footage: add your own commentary or story before posting.`}</span>
++          <Button
++            size="compact"
++            variant="ghost"
++            onClick={() => void ask("commentary_done", { clip_id: clip.id })}
++          >
++            {gt`I added it`}
++          </Button>
++        </div>
++      ) : null}
 +      {clip.cut_asset_id ? null : (
-+        <div className="flex shrink-0 flex-col items-end gap-1.5">
-+          <Choice
-+            label={gt`Framing`}
-+            className="w-28"
-+            value={crop}
-+            onChange={setCrop}
-+            options={[
-+              { value: "center", label: gt`Middle` },
-+              { value: "left", label: gt`Left` },
-+              { value: "right", label: gt`Right` },
-+              { value: "fit", label: gt`Whole picture` },
-+            ]}
-+          />
-+          <div className="flex gap-1">
++        <div className="mt-auto flex flex-col gap-2 border-t border-foreground/10 pt-2">
++          <div className="flex flex-wrap items-center gap-2">
++            <Choice
++              label={gt`Framing`}
++              className="w-36"
++              value={crop}
++              onChange={setCrop}
++              options={[
++                { value: "face", label: gt`Follow the face` },
++                { value: "center", label: gt`Middle` },
++                { value: "left", label: gt`Left` },
++                { value: "right", label: gt`Right` },
++                { value: "fit", label: gt`Whole picture` },
++              ]}
++            />
++            <Choice
++              label={gt`Layout`}
++              className="w-32"
++              value={layout}
++              onChange={setLayout}
++              options={[
++                { value: "full", label: gt`Full screen` },
++                { value: "split", label: gt`Split screen` },
++              ]}
++            />
++            <label className="flex items-center gap-2 text-xs">
++              <Switch checked={captions} onCheckedChange={setCaptions} />
++              {gt`Captions`}
++            </label>
++          </div>
++          {layout === "split" ? (
++            others.length > 0 ? (
++              <Choice
++                label={gt`B-roll for the bottom half`}
++                value={chosen}
++                onChange={setExtra}
++                options={others.map(({ id, path }) => ({
++                  value: id,
++                  label: path.split("/").at(-1) ?? id,
++                }))}
++              />
++            ) : (
++              <span className="text-xs text-muted-foreground">{gt`Add a B-roll clip with its licence in Channels first.`}</span>
++            )
++          ) : null}
++          {crop === "face" && !faces ? (
++            <span className="text-xs text-muted-foreground">{gt`MediaPipe is not set up, so this crops to the middle. See the setup notes.`}</span>
++          ) : null}
++          <div className="flex justify-end gap-1">
 +            <Button
 +              size="compact"
 +              variant="ghost-destructive"
@@ -60463,7 +62088,16 @@ index 0000000000..665f29acbb
 +            <Button
 +              size="compact"
 +              variant="outline"
-+              onClick={() => void ask("cut_clip", { clip_id: clip.id, crop })}
++              disabled={layout === "split" && chosen === ""}
++              onClick={() =>
++                void ask("cut_clip", {
++                  clip_id: clip.id,
++                  crop,
++                  captions,
++                  layout,
++                  ...(layout === "split" ? { broll_asset_id: chosen } : {}),
++                })
++              }
 +            >
 +              <ScissorsIcon aria-hidden />
 +              {gt`Cut`}
@@ -60486,34 +62120,33 @@ index 0000000000..665f29acbb
 +}) {
 +  const gt = useGT();
 +  const all = useStudio((state) => state.views.channels?.clips ?? NO_CLIPS);
++  const faces = useStudio((state) => state.views.channels?.voice.faces ?? false);
 +  const clips = clipsOfAsset(all, assetId);
-+  const [length, setLength] = useState<keyof typeof LENGTHS>("short");
-+  const find = () => {
-+    const [shortest, longest] = LENGTHS[length];
-+    void ask("find_clips", { asset_id: assetId, shortest, longest, count: 8 });
-+  };
++  const [preset, setPreset] = useState<Preset>("shorts");
 +  return (
 +    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-+      <DialogPopup className="sm:max-w-2xl">
++      <DialogPopup className="sm:max-w-4xl">
 +        <DialogHeader>
 +          <DialogTitle>{gt`Clips from ${name}`}</DialogTitle>
-+          <DialogDescription>{gt`Studio looks for cuts, pauses and whole sentences. An agent can pick from them; you cut. Every clip keeps the file's source and licence.`}</DialogDescription>
++          <DialogDescription>{gt`Studio looks for cuts, pauses and whole sentences. An agent grades the best ones; you cut. Every clip keeps the file's source and licence.`}</DialogDescription>
 +        </DialogHeader>
 +        <DialogPanel>
 +          <div className="flex flex-col gap-4">
 +            <div className="flex flex-wrap items-center gap-2">
 +              <Choice
 +                label={gt`Clip length`}
-+                className="w-36"
-+                value={length}
-+                onChange={setLength}
++                className="w-40"
++                value={preset}
++                onChange={setPreset}
 +                options={[
-+                  { value: "short", label: gt`3 to 8 s` },
-+                  { value: "mid", label: gt`5 to 15 s` },
-+                  { value: "long", label: gt`10 to 30 s` },
++                  { value: "shorts", label: gt`Shorts, 15 to 60 s` },
++                  { value: "short", label: gt`Quick, 3 to 12 s` },
 +                ]}
 +              />
-+              <Button variant={clips.length === 0 ? "default" : "outline"} onClick={find}>
++              <Button
++                variant={clips.length === 0 ? "default" : "outline"}
++                onClick={() => void ask("find_clips", { asset_id: assetId, preset, count: 8 })}
++              >
 +                {clips.length === 0 ? gt`Find moments` : gt`Find again`}
 +              </Button>
 +              <Button
@@ -60521,21 +62154,21 @@ index 0000000000..665f29acbb
 +                variant="ghost"
 +                onClick={() =>
 +                  void copyText(
-+                    `Call studio_clips with asset_id "${assetId}". Pick the 3 best moments for a short video and save them with studio_pick_clips, each with why. Do not cut or post anything.`,
++                    `Call studio_clips with asset_id "${assetId}". Pick the 3 best moments for ${preset === "shorts" ? "Shorts (15 to 60 seconds)" : "a short video"} and save them with studio_pick_clips, each with a short title, why, and grades for hook, flow and value. Do not cut or post anything.`,
 +                    gt`Copied. Paste it in a thread with Studio's tools.`,
 +                  )
 +                }
 +              >
 +                <BotIcon aria-hidden />
-+                {gt`Ask an agent to pick`}
++                {gt`Ask an agent to grade`}
 +              </Button>
 +            </div>
 +            {clips.length === 0 ? (
 +              <Empty title={gt`No moments yet`} hint={gt`Long files take a minute or two.`} />
 +            ) : (
-+              <ul className={`${CARD} divide-y divide-foreground/10`}>
++              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 +                {clips.map((clip) => (
-+                  <ClipRow key={clip.id} clip={clip} />
++                  <ClipCard key={clip.id} clip={clip} faces={faces} />
 +                ))}
 +              </ul>
 +            )}
@@ -60969,6 +62602,1124 @@ index 0000000000..b168a00a43
 +        </div>
 +      ) : null}
 +      <Video key={picked.id} video={picked} />
++    </div>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/studio/views/Reels.tsx b/apps/web/src/mods/builtin/studio/views/Reels.tsx
+new file mode 100644
+index 0000000000..4a3d8af3a9
+--- /dev/null
++++ b/apps/web/src/mods/builtin/studio/views/Reels.tsx
+@@ -0,0 +1,292 @@
++// [cheesecake] one-prompt reels: one line in, an agent writes it all, a cheap look, then one press makes it
++import { useGT } from "gt-react";
++import { BotIcon, CheckIcon, PlayIcon, Trash2Icon, ClapperboardIcon } from "lucide-react";
++import { useState } from "react";
++
++import { Button } from "../../../../components/ui/button";
++import { Input } from "../../../../components/ui/input";
++import { clockOf, NO_REELS, reelRequest, useStudio } from "../store";
++import type { Reel } from "../types";
++import { ask } from "../use";
++import { CARD, Choice, copyText, Empty, Pill, Section, useMedia } from "./ui";
++
++type Length = "30" | "45" | "60";
++
++function NewReel() {
++  const gt = useGT();
++  const channels = useStudio((state) => state.views.channels?.channels);
++  const [channel, setChannel] = useState("");
++  const [prompt, setPrompt] = useState("");
++  const [length, setLength] = useState<Length>("45");
++  const list = channels ?? [];
++  const chosen = channel || list[0]?.id || "";
++  if (list.length === 0)
++    return <Empty title={gt`No channel yet`} hint={gt`Add a channel first, in Channels.`} />;
++  const start = async () => {
++    const answer = await ask<Reel>("new_reel", {
++      channel_id: chosen,
++      prompt,
++      seconds: Number(length),
++    });
++    if (answer.ok) setPrompt("");
++  };
++  return (
++    <form
++      className={`${CARD} flex flex-wrap items-center gap-2 p-4`}
++      onSubmit={(event) => {
++        event.preventDefault();
++        void start();
++      }}
++    >
++      <Input
++        className="min-w-64 flex-1"
++        value={prompt}
++        placeholder={gt`Make a reel about…`}
++        aria-label={gt`What the reel is about`}
++        onChange={(event) => setPrompt(event.target.value)}
++      />
++      {list.length > 1 ? (
++        <Choice
++          label={gt`Channel`}
++          className="w-40"
++          value={chosen}
++          onChange={setChannel}
++          options={list.map(({ id, name }) => ({ value: id, label: name }))}
++        />
++      ) : null}
++      <Choice
++        label={gt`Length`}
++        className="w-24"
++        value={length}
++        onChange={setLength}
++        options={[
++          { value: "30", label: gt`30 s` },
++          { value: "45", label: gt`45 s` },
++          { value: "60", label: gt`60 s` },
++        ]}
++      />
++      <Button type="submit" disabled={prompt.trim() === ""}>
++        <ClapperboardIcon aria-hidden />
++        {gt`Start`}
++      </Button>
++    </form>
++  );
++}
++
++function Player({ path, label }: { path: string; label: string }) {
++  const url = useMedia(path);
++  return (
++    <div className="relative aspect-[9/16] w-40 shrink-0 overflow-hidden rounded-md bg-muted">
++      {url ? (
++        <video
++          className="absolute inset-0 size-full object-cover"
++          src={url}
++          controls
++          playsInline
++          aria-label={label}
++        />
++      ) : null}
++    </div>
++  );
++}
++
++function SceneNote({ reel, index }: { reel: Reel; index: number }) {
++  const gt = useGT();
++  const [note, setNote] = useState("");
++  const scene = reel.scenes[index];
++  if (!scene) return null;
++  return (
++    <form
++      className="flex items-center gap-2"
++      onSubmit={(event) => {
++        event.preventDefault();
++        void ask("reel_note", { reel_id: reel.id, at: scene.start, note }).then((answer) => {
++          if (answer.ok) setNote("");
++        });
++      }}
++    >
++      <Input
++        className="flex-1"
++        value={note}
++        placeholder={gt`What should change here?`}
++        aria-label={gt`Note on the scene at ${clockOf(scene.start)}`}
++        onChange={(event) => setNote(event.target.value)}
++      />
++      <Button size="sm" type="submit" variant="outline" disabled={note.trim() === ""}>
++        {gt`Add note`}
++      </Button>
++    </form>
++  );
++}
++
++function ReelCard({ reel }: { reel: Reel }) {
++  const gt = useGT();
++  const [scene, setScene] = useState<number | null>(null);
++  const [research, setResearch] = useState(false);
++  const open = reel.notes.filter(({ done_at }) => done_at === null);
++  const state = !reel.video
++    ? { tone: "wait" as const, text: gt`Waiting for an agent` }
++    : reel.draft
++      ? { tone: "good" as const, text: gt`Made` }
++      : { tone: "quiet" as const, text: gt`Written` };
++  return (
++    <li className={`${CARD} flex flex-col gap-3 p-4`}>
++      <div className="flex flex-wrap items-center gap-2">
++        <span className="min-w-0 flex-1 truncate font-medium">
++          {reel.video?.title ?? reel.prompt}
++        </span>
++        <Pill tone={state.tone}>{state.text}</Pill>
++        {open.length > 0 ? <Pill tone="wait">{gt`${open.length} open notes`}</Pill> : null}
++        <span className="text-xs tabular-nums text-muted-foreground">{gt`${reel.seconds} s`}</span>
++        <Button
++          size="icon-sm"
++          variant="ghost-destructive"
++          aria-label={gt`Remove`}
++          onClick={() => void ask("drop_reel", { reel_id: reel.id })}
++        >
++          <Trash2Icon aria-hidden />
++        </Button>
++      </div>
++      {reel.video ? <p className="text-xs text-muted-foreground">{`“${reel.prompt}”`}</p> : null}
++      <div className="flex flex-wrap gap-4">
++        {reel.draft ? (
++          <Player path={reel.draft.path} label={gt`The reel`} />
++        ) : reel.preview_path ? (
++          <Player path={reel.preview_path} label={gt`The opening, no voice`} />
++        ) : null}
++        <div className="flex min-w-64 flex-1 flex-col gap-2">
++          {reel.scenes.length > 0 ? (
++            <ol className="flex flex-col divide-y divide-foreground/10 text-sm">
++              {reel.scenes.map((one, index) => (
++                <li key={`${reel.id}-${one.start}`} className="flex flex-col gap-1.5 py-2">
++                  <button
++                    type="button"
++                    className="flex items-baseline gap-3 text-left"
++                    aria-expanded={scene === index}
++                    onClick={() => setScene(scene === index ? null : index)}
++                  >
++                    <span className="w-10 shrink-0 text-xs tabular-nums text-muted-foreground">
++                      {clockOf(one.start)}
++                    </span>
++                    <span className="min-w-0 flex-1">
++                      <span className="font-medium">{one.show}</span>
++                      <span className="text-muted-foreground">{` · ${one.text}`}</span>
++                      {one.say ? (
++                        <span className="block text-xs text-muted-foreground">{one.say}</span>
++                      ) : null}
++                    </span>
++                  </button>
++                  {scene === index ? <SceneNote reel={reel} index={index} /> : null}
++                  {open
++                    .filter((note) => note.scene === index)
++                    .map((note) => (
++                      <div key={note.id} className="ms-13 flex items-center gap-2 text-xs">
++                        <Pill tone="wait">{gt`Note`}</Pill>
++                        <span className="min-w-0 flex-1">{note.note}</span>
++                        <Button
++                          size="icon-sm"
++                          variant="ghost"
++                          aria-label={gt`Mark done`}
++                          onClick={() => void ask("close_reel_note", { note_id: note.id })}
++                        >
++                          <CheckIcon aria-hidden />
++                        </Button>
++                      </div>
++                    ))}
++                </li>
++              ))}
++            </ol>
++          ) : (
++            <p className="text-sm text-muted-foreground">{gt`Copy the request into a chat with Studio's tools. The agent researches it, writes the script and saves it here.`}</p>
++          )}
++          {reel.research ? (
++            <div className="text-xs">
++              <button
++                type="button"
++                className="text-muted-foreground underline-offset-2 hover:underline"
++                aria-expanded={research}
++                onClick={() => setResearch(!research)}
++              >
++                {research ? gt`Hide research` : gt`Research and ${reel.sources.length} sources`}
++              </button>
++              {research ? (
++                <div className="mt-2 flex flex-col gap-2">
++                  <p className="whitespace-pre-wrap text-muted-foreground">{reel.research}</p>
++                  <ul className="flex flex-col gap-1">
++                    {reel.sources.map((source) => (
++                      <li key={source.source}>
++                        <a
++                          className="underline-offset-2 hover:underline"
++                          href={source.source}
++                          target="_blank"
++                          rel="noreferrer"
++                        >
++                          {source.text}
++                        </a>
++                      </li>
++                    ))}
++                  </ul>
++                </div>
++              ) : null}
++            </div>
++          ) : null}
++        </div>
++      </div>
++      <div className="flex flex-wrap items-center gap-2 border-t border-foreground/10 pt-3">
++        <Button
++          size="sm"
++          variant={reel.video ? "ghost" : "default"}
++          onClick={() =>
++            void copyText(
++              reelRequest(reel),
++              gt`Copied. Paste it into any chat with Studio's tools on.`,
++            )
++          }
++        >
++          <BotIcon aria-hidden />
++          {reel.video && open.length > 0
++            ? gt`Copy notes for an agent`
++            : gt`Copy request for an agent`}
++        </Button>
++        {reel.video ? (
++          <>
++            <Button
++              size="sm"
++              variant="outline"
++              className="ms-auto"
++              onClick={() => void ask("preview_reel", { reel_id: reel.id, seconds: 6 })}
++            >
++              <PlayIcon aria-hidden />
++              {gt`Preview the opening`}
++            </Button>
++            <Button size="sm" onClick={() => void ask("make_reel", { reel_id: reel.id })}>
++              {reel.draft ? gt`Make it again` : gt`Make it`}
++            </Button>
++          </>
++        ) : null}
++      </div>
++    </li>
++  );
++}
++
++export function Reels() {
++  const gt = useGT();
++  const reels = useStudio((state) => state.views.reels?.reels ?? NO_REELS);
++  return (
++    <div className="flex flex-col gap-8">
++      <Section title={gt`One-prompt reels`}>
++        <p className="text-sm text-muted-foreground">{gt`Type one line. An agent researches it and writes the script; Studio adds the voice, captions and picture when you press Make it. The preview is the first 6 seconds with no voice.`}</p>
++        <NewReel />
++      </Section>
++      {reels.length === 0 ? (
++        <Empty title={gt`No reels yet`} hint={gt`Try “Make a reel about what an ADE is”.`} />
++      ) : (
++        <ul className="flex flex-col gap-3">
++          {reels.map((reel) => (
++            <ReelCard key={reel.id} reel={reel} />
++          ))}
++        </ul>
++      )}
++    </div>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/studio/views/Remix.tsx b/apps/web/src/mods/builtin/studio/views/Remix.tsx
+new file mode 100644
+index 0000000000..a014e771e0
+--- /dev/null
++++ b/apps/web/src/mods/builtin/studio/views/Remix.tsx
+@@ -0,0 +1,814 @@
++// [cheesecake] Remix: winners pasted in, a teardown of one, a rewrite for your product, slides out
++import { useGT } from "gt-react";
++import { BotIcon, FolderOpenIcon, PlusIcon, Trash2Icon } from "lucide-react";
++import { useState } from "react";
++
++import { Button } from "../../../../components/ui/button";
++import {
++  Dialog,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../../../../components/ui/dialog";
++import { Input } from "../../../../components/ui/input";
++import { Textarea } from "../../../../components/ui/textarea";
++import { Toggle, ToggleGroup } from "../../../../components/ui/toggle-group";
++import {
++  againstReference,
++  compact,
++  NO_REMIXES,
++  NO_TEARDOWNS,
++  NO_WINNERS,
++  percent,
++  remixRequest,
++  useStudio,
++} from "../store";
++import type { BeatRole, Remix as RemixRow, RemixSlide, Teardown, Winner } from "../types";
++import { ask, openStudioFolder } from "../use";
++import { CARD, Choice, copyText, Empty, Field, Pill, Section, useMedia } from "./ui";
++
++type Assets = NonNullable<ReturnType<typeof useAssets>>;
++const useAssets = () => useStudio((state) => state.views.channels?.assets);
++const ROLE_ORDER: readonly BeatRole[] = ["hook", "reveal", "payoff", "proof", "cta", "other"];
++
++function useRoles() {
++  const gt = useGT();
++  const names: Record<BeatRole, string> = {
++    hook: gt`Hook`,
++    reveal: gt`Reveal`,
++    payoff: gt`Payoff`,
++    proof: gt`Proof`,
++    cta: gt`Ask`,
++    other: gt`Other`,
++  };
++  return { names, options: ROLE_ORDER.map((value) => ({ value, label: names[value] })) };
++}
++
++function Picture({ path, className }: { path: string | null; className: string }) {
++  const url = useMedia(path);
++  return (
++    <span className={`relative shrink-0 overflow-hidden rounded-md bg-muted ${className}`}>
++      {url ? <img className="absolute inset-0 size-full object-cover" src={url} alt="" /> : null}
++    </span>
++  );
++}
++
++function Winners({
++  winners,
++  onTearDown,
++}: {
++  winners: readonly Winner[];
++  onTearDown: (id: string) => void;
++}) {
++  const gt = useGT();
++  const [open, setOpen] = useState(false);
++  const [text, setText] = useState("");
++  const [source, setSource] = useState<"fastmoss" | "social1" | "csv" | "paste">("fastmoss");
++  const save = async () => {
++    const answer = await ask("import_winners", { text, source });
++    if (answer.ok) {
++      setText("");
++      setOpen(false);
++    }
++  };
++  return (
++    <Section
++      title={gt`Winners`}
++      action={
++        <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>
++          <PlusIcon aria-hidden />
++          {gt`Paste winners`}
++        </Button>
++      }
++    >
++      {open ? (
++        <div className={`${CARD} flex flex-col gap-3 p-4`}>
++          <p className="text-sm text-muted-foreground">{gt`Copy a table from FastMoss, Social1 or a spreadsheet, or a CSV file's text, with a product column. One product per line works too: product | country | units | views | link. Studio never scrapes those sites.`}</p>
++          <Textarea
++            value={text}
++            rows={5}
++            aria-label={gt`Winners to import`}
++            onChange={(event) => setText(event.target.value)}
++          />
++          <div className="flex flex-wrap items-center gap-2">
++            <Choice
++              label={gt`Where it is from`}
++              className="w-36"
++              value={source}
++              onChange={setSource}
++              options={[
++                { value: "fastmoss", label: gt`FastMoss` },
++                { value: "social1", label: gt`Social1` },
++                { value: "csv", label: gt`Spreadsheet` },
++                { value: "paste", label: gt`Other` },
++              ]}
++            />
++            <Button size="sm" disabled={text.trim() === ""} onClick={() => void save()}>
++              {gt`Import`}
++            </Button>
++          </div>
++        </div>
++      ) : null}
++      {winners.length === 0 ? (
++        open ? null : (
++          <Empty
++            title={gt`No winners yet`}
++            hint={gt`Products that already sell in your country, with the posts that sell them. Paste them in to tear one down.`}
++          />
++        )
++      ) : (
++        <ul className={`${CARD} divide-y divide-foreground/10`}>
++          {winners.slice(0, 30).map((winner) => (
++            <li key={winner.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
++              <span className="min-w-0 flex-1 truncate font-medium">{winner.product}</span>
++              {winner.country ? <Pill>{winner.country}</Pill> : null}
++              <span className="w-24 text-right text-xs tabular-nums text-muted-foreground">
++                {gt`${compact(winner.units)} sold`}
++              </span>
++              <span className="w-24 text-right text-xs tabular-nums text-muted-foreground">
++                {gt`${compact(winner.views)} views`}
++              </span>
++              {winner.link ? (
++                <a
++                  className="text-xs underline-offset-2 hover:underline"
++                  href={winner.link}
++                  target="_blank"
++                  rel="noreferrer"
++                >
++                  {gt`Post`}
++                </a>
++              ) : null}
++              <Button size="xs" variant="ghost" onClick={() => onTearDown(winner.id)}>
++                {gt`Tear down`}
++              </Button>
++              <Button
++                size="icon-xs"
++                variant="ghost"
++                aria-label={gt`Remove ${{ name: winner.product }}`}
++                onClick={() => void ask("drop_remix_row", { table: "winner", id: winner.id })}
++              >
++                <Trash2Icon aria-hidden />
++              </Button>
++            </li>
++          ))}
++        </ul>
++      )}
++    </Section>
++  );
++}
++
++function NewTeardown({
++  winners,
++  assets,
++  winnerId,
++  onClose,
++}: {
++  winners: readonly Winner[];
++  assets: Assets;
++  winnerId: string | null;
++  onClose: () => void;
++}) {
++  const gt = useGT();
++  const [title, setTitle] = useState("");
++  const [winner, setWinner] = useState(winnerId ?? "none");
++  const [kind, setKind] = useState<"video" | "carousel">("video");
++  const [video, setVideo] = useState("");
++  const [pictures, setPictures] = useState<readonly string[]>([]);
++  const videos = assets.filter(({ kind: type }) => type === "clip");
++  const images = assets.filter(({ kind: type }) => type === "image");
++  const chosen = kind === "video" ? (video ? [video] : []) : pictures;
++  const start = async () => {
++    const answer = await ask("new_teardown", {
++      title,
++      winner_id: winner === "none" ? null : winner,
++      asset_ids: chosen,
++    });
++    if (answer.ok) onClose();
++  };
++  return (
++    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
++      <DialogPopup className="sm:max-w-lg">
++        <DialogHeader>
++          <DialogTitle>{gt`New teardown`}</DialogTitle>
++          <DialogDescription>{gt`Pick the post you saved. Studio takes a frame each second and what is said; an agent then writes what each part does.`}</DialogDescription>
++        </DialogHeader>
++        <DialogPanel>
++          <div className="flex flex-col gap-4">
++            <Field label={gt`Name`}>
++              <Input
++                value={title}
++                placeholder={gt`Advent calendar carousel`}
++                onChange={(event) => setTitle(event.target.value)}
++              />
++            </Field>
++            <Field label={gt`From the winners`}>
++              <Choice
++                label={gt`Winner`}
++                value={winner}
++                onChange={setWinner}
++                options={[
++                  { value: "none", label: gt`None` },
++                  ...winners.map(({ id, product }) => ({ value: id, label: product })),
++                ]}
++              />
++            </Field>
++            <ToggleGroup
++              aria-label={gt`Kind of post`}
++              value={[kind]}
++              onValueChange={([next]: string[]) => {
++                if (next === "video" || next === "carousel") setKind(next);
++              }}
++            >
++              <Toggle value="video">{gt`Video`}</Toggle>
++              <Toggle value="carousel">{gt`Carousel`}</Toggle>
++            </ToggleGroup>
++            {kind === "video" ? (
++              videos.length === 0 ? (
++                <p className="text-sm text-muted-foreground">{gt`Add the video on the Channels tab first, with its link as the source.`}</p>
++              ) : (
++                <Field label={gt`Video`}>
++                  <Choice
++                    label={gt`Video`}
++                    value={video}
++                    onChange={setVideo}
++                    options={videos.map(({ id, source_url }) => ({
++                      value: id,
++                      label: source_url || id,
++                    }))}
++                  />
++                </Field>
++              )
++            ) : images.length === 0 ? (
++              <p className="text-sm text-muted-foreground">{gt`Add the slides as pictures on the Channels tab first.`}</p>
++            ) : (
++              <div className="flex flex-col gap-1.5">
++                <span className="text-xs text-muted-foreground">{gt`Slides, in order`}</span>
++                <div className="flex flex-wrap gap-2">
++                  {images.map(({ id, path }) => {
++                    const at = pictures.indexOf(id);
++                    return (
++                      <button
++                        key={id}
++                        type="button"
++                        aria-pressed={at !== -1}
++                        aria-label={at === -1 ? gt`Add slide` : gt`Slide ${{ n: at + 1 }}`}
++                        className={`relative rounded-lg ring-2 ${at === -1 ? "ring-transparent" : "ring-foreground"}`}
++                        onClick={() =>
++                          setPictures(
++                            at === -1
++                              ? [...pictures, id].slice(0, 12)
++                              : pictures.filter((each) => each !== id),
++                          )
++                        }
++                      >
++                        <Picture path={path} className="block h-20 w-15" />
++                        {at === -1 ? null : (
++                          <span className="absolute top-1 left-1 rounded bg-foreground px-1 text-2xs text-background tabular-nums">
++                            {at + 1}
++                          </span>
++                        )}
++                      </button>
++                    );
++                  })}
++                </div>
++              </div>
++            )}
++          </div>
++        </DialogPanel>
++        <DialogFooter>
++          <Button variant="ghost" onClick={onClose}>
++            {gt`Cancel`}
++          </Button>
++          <Button disabled={chosen.length === 0} onClick={() => void start()}>
++            {gt`Tear down`}
++          </Button>
++        </DialogFooter>
++      </DialogPopup>
++    </Dialog>
++  );
++}
++
++function TeardownCard({ teardown, onRemix }: { teardown: Teardown; onRemix: () => void }) {
++  const gt = useGT();
++  const { names } = useRoles();
++  const [product, setProduct] = useState("");
++  const cover = teardown.sheets[0] ?? teardown.frames[0]?.path ?? null;
++  return (
++    <li className={`${CARD} flex flex-col gap-3 p-4 text-sm`}>
++      <div className="flex gap-3">
++        <Picture
++          path={cover}
++          className={teardown.kind === "video" ? "aspect-[3/2] w-36" : "aspect-[3/4] w-20"}
++        />
++        <div className="flex min-w-0 flex-1 flex-col gap-1">
++          <div className="flex flex-wrap items-center gap-2">
++            <span className="font-medium">{teardown.title}</span>
++            <Pill>{teardown.kind === "video" ? gt`Video` : gt`Carousel`}</Pill>
++            {teardown.beats.length > 0 ? (
++              <Pill tone="good">{gt`Torn down`}</Pill>
++            ) : (
++              <Pill tone="wait">{gt`Waiting for an agent`}</Pill>
++            )}
++          </div>
++          {teardown.why ? <p className="text-muted-foreground">{teardown.why}</p> : null}
++          <span className="text-xs text-muted-foreground">
++            {teardown.kind === "video"
++              ? gt`${teardown.frames.length > 11 ? "12+" : teardown.frames.length} frames${teardown.transcript ? ", with what is said" : ""}`
++              : gt`${teardown.frames.length} slides`}
++          </span>
++        </div>
++        <Button
++          size="icon-xs"
++          variant="ghost"
++          aria-label={gt`Remove ${{ name: teardown.title }}`}
++          onClick={() => void ask("drop_remix_row", { table: "teardown", id: teardown.id })}
++        >
++          <Trash2Icon aria-hidden />
++        </Button>
++      </div>
++      {teardown.beats.length > 0 ? (
++        <ol className="flex flex-col gap-1.5 border-t border-foreground/10 pt-3">
++          {teardown.beats.map((beat) => (
++            <li
++              key={`${beat.at ?? beat.slide ?? ""}-${beat.role}-${beat.what}-${beat.text}`}
++              className="flex gap-2"
++            >
++              <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">
++                {beat.at !== undefined
++                  ? gt`${beat.at} s`
++                  : beat.slide !== undefined
++                    ? gt`Slide ${{ n: beat.slide }}`
++                    : ""}
++              </span>
++              <Pill>{names[beat.role]}</Pill>
++              <span className="min-w-0 flex-1">
++                {beat.what}
++                {beat.text ? (
++                  <span className="text-muted-foreground">{` “${beat.text}”`}</span>
++                ) : null}
++              </span>
++            </li>
++          ))}
++        </ol>
++      ) : null}
++      <div className="flex flex-wrap items-center gap-2 border-t border-foreground/10 pt-3">
++        <Input
++          className="w-56"
++          value={product}
++          placeholder={gt`Your product`}
++          aria-label={gt`Your product`}
++          onChange={(event) => setProduct(event.target.value)}
++        />
++        <Button
++          size="sm"
++          variant="outline"
++          onClick={() =>
++            void copyText(
++              remixRequest(teardown.id, product),
++              gt`Copied. Paste it into any chat with Studio's tools on.`,
++            )
++          }
++        >
++          <BotIcon aria-hidden />
++          {gt`Copy request for an agent`}
++        </Button>
++        <Button size="sm" variant="ghost" onClick={onRemix}>
++          {gt`Write it myself`}
++        </Button>
++      </div>
++    </li>
++  );
++}
++
++const EMPTY_SLIDE: RemixSlide = { role: "hook", text: "", shot: "", photo: null, ai: false };
++type EditSlide = RemixSlide & { readonly key: string };
++// [cheesecake] keys for slides being edited, so typing never jumps between rows
++let slideKeys = 0;
++const keyed = (slide: RemixSlide): EditSlide => {
++  slideKeys += 1;
++  return { ...slide, key: `slide-${slideKeys}` };
++};
++
++function RemixEditor({
++  teardown,
++  remix,
++  assets,
++  onClose,
++}: {
++  teardown: Teardown;
++  remix: RemixRow | null;
++  assets: Assets;
++  onClose: () => void;
++}) {
++  const gt = useGT();
++  const { options } = useRoles();
++  const channels = useStudio((state) => state.views.channels?.channels) ?? [];
++  const [product, setProduct] = useState(remix?.product ?? "");
++  const [channel, setChannel] = useState(remix?.channel_id ?? channels[0]?.id ?? "");
++  const [format, setFormat] = useState<"carousel" | "video">(
++    remix?.format ?? (teardown.kind === "video" ? "video" : "carousel"),
++  );
++  const [ratio, setRatio] = useState<"3:4" | "9:16">(remix?.ratio ?? "3:4");
++  const [slides, setSlides] = useState<readonly EditSlide[]>(() =>
++    (
++      remix?.slides ??
++      (teardown.beats.length > 0
++        ? teardown.beats.slice(0, 6).map((beat) => ({ ...EMPTY_SLIDE, role: beat.role }))
++        : [
++            EMPTY_SLIDE,
++            { ...EMPTY_SLIDE, role: "reveal" as const },
++            { ...EMPTY_SLIDE, role: "payoff" as const },
++          ])
++    ).map(keyed),
++  );
++  const [said, setSaid] = useState<string | null>(null);
++  const images = assets.filter(({ kind }) => kind === "image");
++  const edit = (index: number, change: Partial<RemixSlide>) =>
++    setSlides(slides.map((slide, at) => (at === index ? { ...slide, ...change } : slide)));
++  const save = async () => {
++    const answer = await ask<{ copy_check: string; ai_label: string }>("save_remix", {
++      ...(remix ? { remix_id: remix.id } : { teardown_id: teardown.id }),
++      product,
++      channel_id: channel || null,
++      format,
++      ratio,
++      slides: slides.map(({ role, text, shot, photo }) => ({ role, text, shot, photo })),
++    });
++    if (!answer.ok) return;
++    if (answer.result.copy_check === "ok") onClose();
++    else setSaid(answer.result.copy_check);
++  };
++  return (
++    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
++      <DialogPopup className="sm:max-w-2xl">
++        <DialogHeader>
++          <DialogTitle>{gt`Rewrite for your product`}</DialogTitle>
++          <DialogDescription>{gt`Keep the beats of ${{ name: teardown.title }}, write new words. Your own photos are safest; an AI picture needs TikTok's AI label.`}</DialogDescription>
++        </DialogHeader>
++        <DialogPanel>
++          <div className="flex flex-col gap-4">
++            <div className="grid gap-3 sm:grid-cols-2">
++              <Field label={gt`Product`}>
++                <Input value={product} onChange={(event) => setProduct(event.target.value)} />
++              </Field>
++              <Field label={gt`Channel`}>
++                <Choice
++                  label={gt`Channel`}
++                  value={channel}
++                  onChange={setChannel}
++                  options={channels.map(({ id, name }) => ({ value: id, label: name }))}
++                />
++              </Field>
++            </div>
++            <div className="flex flex-wrap gap-3">
++              <ToggleGroup
++                aria-label={gt`Format`}
++                value={[format]}
++                onValueChange={([next]: string[]) => {
++                  if (next === "carousel" || next === "video") setFormat(next);
++                }}
++              >
++                <Toggle value="carousel">{gt`Carousel`}</Toggle>
++                <Toggle value="video">{gt`Video remake`}</Toggle>
++              </ToggleGroup>
++              {format === "carousel" ? (
++                <ToggleGroup
++                  aria-label={gt`Shape`}
++                  value={[ratio]}
++                  onValueChange={([next]: string[]) => {
++                    if (next === "3:4" || next === "9:16") setRatio(next);
++                  }}
++                >
++                  <Toggle value="3:4">3:4</Toggle>
++                  <Toggle value="9:16">9:16</Toggle>
++                </ToggleGroup>
++              ) : null}
++            </div>
++            <ol className="flex flex-col gap-2">
++              {slides.map((slide, index) => (
++                <li key={slide.key} className={`${CARD} flex flex-col gap-2 p-3`}>
++                  <div className="flex items-center gap-2">
++                    <span className="w-6 text-xs tabular-nums text-muted-foreground">
++                      {index + 1}
++                    </span>
++                    <Choice
++                      label={gt`Role`}
++                      className="w-28"
++                      value={slide.role}
++                      onChange={(role) => edit(index, { role })}
++                      options={options}
++                    />
++                    <Input
++                      value={slide.text}
++                      placeholder={
++                        format === "carousel"
++                          ? gt`Text on the slide`
++                          : gt`What is said or shown in words`
++                      }
++                      aria-label={gt`Text of slide ${{ n: index + 1 }}`}
++                      onChange={(event) => edit(index, { text: event.target.value })}
++                    />
++                    <Button
++                      size="icon-xs"
++                      variant="ghost"
++                      aria-label={gt`Remove slide ${{ n: index + 1 }}`}
++                      disabled={slides.length === 1}
++                      onClick={() => setSlides(slides.filter((_, at) => at !== index))}
++                    >
++                      <Trash2Icon aria-hidden />
++                    </Button>
++                  </div>
++                  {format === "carousel" ? (
++                    <div className="flex items-center gap-2 ps-8">
++                      <Choice
++                        label={gt`Photo of slide ${{ n: index + 1 }}`}
++                        className="min-w-48"
++                        value={slide.photo ?? "none"}
++                        onChange={(photo) =>
++                          edit(index, { photo: photo === "none" ? null : photo })
++                        }
++                        options={[
++                          { value: "none", label: gt`No photo` },
++                          ...images.map(({ id, source_url, ai_made }) => ({
++                            value: id,
++                            label: ai_made ? gt`${source_url || id} (AI)` : source_url || id,
++                          })),
++                        ]}
++                      />
++                    </div>
++                  ) : (
++                    <Input
++                      className="ms-8"
++                      value={slide.shot}
++                      placeholder={gt`The shot, in your own style`}
++                      aria-label={gt`Shot ${{ n: index + 1 }}`}
++                      onChange={(event) => edit(index, { shot: event.target.value })}
++                    />
++                  )}
++                </li>
++              ))}
++            </ol>
++            <Button
++              size="sm"
++              variant="outline"
++              className="self-start"
++              disabled={slides.length >= (format === "carousel" ? 10 : 30)}
++              onClick={() => setSlides([...slides, keyed({ ...EMPTY_SLIDE, role: "other" })])}
++            >
++              <PlusIcon aria-hidden />
++              {gt`Add a slide`}
++            </Button>
++            {said ? <p className="text-sm text-warning-foreground">{said}</p> : null}
++          </div>
++        </DialogPanel>
++        <DialogFooter>
++          <Button variant="ghost" onClick={onClose}>
++            {said ? gt`Keep it as it is` : gt`Cancel`}
++          </Button>
++          <Button
++            disabled={product.trim() === "" || slides.some(({ text }) => text.trim() === "")}
++            onClick={() => void save()}
++          >
++            {gt`Save`}
++          </Button>
++        </DialogFooter>
++      </DialogPopup>
++    </Dialog>
++  );
++}
++
++function Numbers({ remix }: { remix: RemixRow }) {
++  const gt = useGT();
++  const [orders, setOrders] = useState(remix.orders?.toString() ?? "");
++  const [units, setUnits] = useState(remix.units?.toString() ?? "");
++  const [views, setViews] = useState(remix.views?.toString() ?? "");
++  const share = againstReference(remix.units, remix.reference?.units ?? null);
++  return (
++    <div className="flex flex-wrap items-end gap-2">
++      <Field label={gt`Orders`}>
++        <Input
++          className="w-20"
++          inputMode="numeric"
++          value={orders}
++          onChange={(event) => setOrders(event.target.value)}
++        />
++      </Field>
++      <Field label={gt`Units`}>
++        <Input
++          className="w-20"
++          inputMode="numeric"
++          value={units}
++          onChange={(event) => setUnits(event.target.value)}
++        />
++      </Field>
++      <Field label={gt`Views`}>
++        <Input
++          className="w-24"
++          inputMode="numeric"
++          value={views}
++          onChange={(event) => setViews(event.target.value)}
++        />
++      </Field>
++      <Button
++        size="sm"
++        variant="outline"
++        onClick={() => void ask("remix_results", { remix_id: remix.id, orders, units, views })}
++      >
++        {gt`Save numbers`}
++      </Button>
++      {remix.reference ? (
++        <span className="pb-2 text-xs text-muted-foreground">
++          {gt`Original: ${compact(remix.reference.units)} sold, ${compact(remix.reference.views)} views`}
++          {share === null ? "" : gt` · yours ${percent(share)} of its units`}
++        </span>
++      ) : null}
++    </div>
++  );
++}
++
++function RemixCard({
++  remix,
++  teardown,
++  onEdit,
++}: {
++  remix: RemixRow;
++  teardown: Teardown | undefined;
++  onEdit: () => void;
++}) {
++  const gt = useGT();
++  return (
++    <li className={`${CARD} flex flex-col gap-3 p-4 text-sm`}>
++      <div className="flex flex-wrap items-center gap-2">
++        <span className="font-medium">{remix.product}</span>
++        <Pill>{remix.format === "carousel" ? gt`Carousel ${remix.ratio}` : gt`Video remake`}</Pill>
++        {remix.too_close ? <Pill tone="bad">{gt`Too close to the original`}</Pill> : null}
++        {remix.label_needed ? (
++          <Pill tone="wait">{gt`Needs TikTok's AI label`}</Pill>
++        ) : remix.ai_made ? (
++          <Pill tone="good">{gt`AI label on`}</Pill>
++        ) : null}
++        {remix.made_by === "agent" ? <Pill>{gt`By an agent`}</Pill> : null}
++        <span className="ms-auto text-xs text-muted-foreground">
++          {teardown ? gt`From ${{ name: teardown.title }}` : null}
++        </span>
++        <Button
++          size="icon-xs"
++          variant="ghost"
++          aria-label={gt`Remove ${{ name: remix.product }}`}
++          onClick={() => void ask("drop_remix_row", { table: "remix", id: remix.id })}
++        >
++          <Trash2Icon aria-hidden />
++        </Button>
++      </div>
++      <ol className="flex flex-col gap-1">
++        {remix.slides.map((slide, index) => (
++          <li key={`${slide.role}-${slide.text}`} className="flex gap-2">
++            <span className="w-6 shrink-0 text-xs tabular-nums text-muted-foreground">
++              {index + 1}
++            </span>
++            <span className="min-w-0 flex-1">{slide.text}</span>
++            {slide.ai ? <Pill tone="wait">AI</Pill> : null}
++          </li>
++        ))}
++      </ol>
++      <div className="flex flex-wrap items-center gap-2">
++        <Button size="sm" variant="ghost" onClick={onEdit}>
++          {gt`Edit`}
++        </Button>
++        {remix.format === "carousel" ? (
++          <Button
++            size="sm"
++            variant="outline"
++            onClick={() => void ask("export_carousel", { remix_id: remix.id })}
++          >
++            {remix.exports.length > 0 ? gt`Export again` : gt`Export slides`}
++          </Button>
++        ) : (
++          <Button
++            size="sm"
++            variant="outline"
++            disabled={remix.video_id !== null}
++            onClick={() => void ask("remix_to_idea", { remix_id: remix.id })}
++          >
++            {remix.video_id ? gt`In Ideas` : gt`Send to Ideas`}
++          </Button>
++        )}
++        {remix.exports[0] ? (
++          <Button
++            size="sm"
++            variant="ghost"
++            onClick={() => void openStudioFolder(remix.exports[0]!)}
++          >
++            <FolderOpenIcon aria-hidden />
++            {gt`Open slides`}
++          </Button>
++        ) : null}
++        {remix.label_needed ? (
++          <Button
++            size="sm"
++            variant="ghost"
++            onClick={() => void ask("mark_labelled", { remix_id: remix.id })}
++          >
++            {gt`I posted it with the AI label`}
++          </Button>
++        ) : null}
++      </div>
++      {remix.exports.length > 0 ? (
++        <div className="flex gap-2 overflow-x-auto">
++          {remix.exports.map((path) => (
++            <Picture
++              key={path}
++              path={path}
++              className={remix.ratio === "3:4" ? "aspect-[3/4] w-24" : "aspect-[9/16] w-20"}
++            />
++          ))}
++        </div>
++      ) : null}
++      <Numbers key={`${remix.orders}-${remix.units}-${remix.views}`} remix={remix} />
++    </li>
++  );
++}
++
++export function Remix() {
++  const gt = useGT();
++  const winners = useStudio((state) => state.views.remix?.winners) ?? NO_WINNERS;
++  const teardowns = useStudio((state) => state.views.remix?.teardowns) ?? NO_TEARDOWNS;
++  const remixes = useStudio((state) => state.views.remix?.remixes) ?? NO_REMIXES;
++  const assets = useAssets() ?? [];
++  const [tearing, setTearing] = useState<{ winner: string | null } | null>(null);
++  const [editing, setEditing] = useState<{ teardown: Teardown; remix: RemixRow | null } | null>(
++    null,
++  );
++  return (
++    <div className="flex flex-col gap-8">
++      <Winners winners={winners} onTearDown={(winner) => setTearing({ winner })} />
++      <Section
++        title={gt`Teardowns`}
++        action={
++          <Button size="sm" variant="outline" onClick={() => setTearing({ winner: null })}>
++            <PlusIcon aria-hidden />
++            {gt`New teardown`}
++          </Button>
++        }
++      >
++        {teardowns.length === 0 ? (
++          <Empty
++            title={gt`Nothing torn down yet`}
++            hint={gt`Save a winning video or carousel on the Channels tab, then tear it down here to see why it sells.`}
++          />
++        ) : (
++          <ul className="flex flex-col gap-3">
++            {teardowns.map((teardown) => (
++              <TeardownCard
++                key={teardown.id}
++                teardown={teardown}
++                onRemix={() => setEditing({ teardown, remix: null })}
++              />
++            ))}
++          </ul>
++        )}
++      </Section>
++      <Section title={gt`Remixes`}>
++        {remixes.length === 0 ? (
++          <Empty
++            title={gt`No remixes yet`}
++            hint={gt`Same structure, your product, new words. Studio warns when a remix is too close to the original.`}
++          />
++        ) : (
++          <ul className="flex flex-col gap-3">
++            {remixes.map((remix) => {
++              const teardown = teardowns.find(({ id }) => id === remix.teardown_id);
++              return (
++                <RemixCard
++                  key={remix.id}
++                  remix={remix}
++                  teardown={teardown}
++                  onEdit={() => teardown && setEditing({ teardown, remix })}
++                />
++              );
++            })}
++          </ul>
++        )}
++      </Section>
++      {tearing ? (
++        <NewTeardown
++          winners={winners}
++          assets={assets}
++          winnerId={tearing.winner}
++          onClose={() => setTearing(null)}
++        />
++      ) : null}
++      {editing ? (
++        <RemixEditor
++          teardown={editing.teardown}
++          remix={editing.remix}
++          assets={assets}
++          onClose={() => setEditing(null)}
++        />
++      ) : null}
 +    </div>
 +  );
 +}

@@ -133,6 +133,8 @@ Off by default. Switch it on under Settings, Mods, and a Studio page appears in 
 | Tab | What it holds |
 |---|---|
 | Ideas | A short list per channel and format; agents write the scripts. **Weekly batch** sets a day and time for agents to do it on their own |
+| Reels | One line in, a whole reel out: an agent researches and writes it, you preview the opening and make it |
+| Remix | Winners pasted in, a teardown of one, a rewrite for your product, carousel slides out |
 | Mockups | Drafts in a 9:16 grid; `K` keep, `X` drop, `M` more like this, `N` note |
 | Polish | One kept video at a time: change scene words, make the final, check it |
 | Week | Seven days of posts: plan, approve the exact post, drag to move |
@@ -142,12 +144,25 @@ Off by default. Switch it on under Settings, Mods, and a Studio page appears in 
 
 **Voice and captions.** Set up the voice on the Channels tab once: Studio makes a Python folder of its own and gets [Kokoro](https://github.com/hexgrad/kokoro) (20 English voices, through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)) and, with Exact captions, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for word times. Both run on your PC, free, about 450 MB in all; Python 3.10 to 3.13 is needed. Each channel picks its voice, and the play button lets you hear it first. Without Whisper the caption times are spread over the voice by length.
 
-**Clips from long footage.** In Footage, **Clips** on a video file looks for hard cuts, pauses and, with captions set up, whole sentences, and lists the best moments with a picture and what is said. An agent can read them and the transcript and mark its picks; you choose the framing (middle, left, right or the whole picture on a blurred back) and cut. Each clip is a 1080x1920 file that keeps the source and licence of the footage it came from.
+**Clips from long footage.** In Footage, **Clips** on a video file looks for hard cuts, pauses and, with captions set up, whole sentences, and shows the best moments in a grid. Pick **Shorts, 15 to 60 s** or **Quick, 3 to 12 s**. An agent reads them and the transcript, and marks its picks with a title and grades from A+ to D for hook (the first 2 seconds), flow (starts and ends cleanly) and value (a payoff, a number or a punchline). You choose the framing (follow the face, middle, left, right or the whole picture), captions, and full screen or split screen with B-roll, then cut. Each clip is a 1080x1920 file that keeps the source and licence of the footage it came from; clips from footage that isn't yours carry a reminder to add your own commentary. **Import from a link** under Footage downloads a video that is your own, Creative Commons or used with written permission, and needs that licence written down.
+
+**One-prompt reels.** On the Reels tab, type what the reel is about and its length, then **Copy request for an agent** and paste it into any chat with Studio's tools on. The agent reads the channel's brief, researches the topic, and saves its notes, sources and the whole script in one go. **Preview the opening** draws the first 6 seconds with no voice, which is quick; **Make it** makes the draft with the voice, captions and picture. Click a scene to write what should change there; **Copy notes for an agent** asks it to redo those scenes. Clips you cut and footage you add can be used in the scenes.
+
+**Remix.** Paste a table of winning products from FastMoss, Social1 or a spreadsheet; Studio never scrapes those sites. **Tear down** a winner's video (a picture each second, contact sheets and a transcript) or a carousel's pictures, and an agent or you marks what each beat does: hook, reveal, payoff, proof, ask. Then rewrite it for your product as a carousel (3:4 or 9:16 slides) or a video idea. The copy check warns when the words are too close to the original. Slides with AI pictures keep an AI label until you say you posted with it. Enter a remix's orders, units and views to see them beside the original's.
+
+**Optional helpers.** Studio installs neither of these; add them yourself if you want them.
+
+| Helper | For | How | Without it |
+|---|---|---|---|
+| [MediaPipe](https://github.com/google-ai-edge/mediapipe) | Framing that follows the face | Set up the voice first, then `studio\voice\venv\Scripts\pip install mediapipe` (Linux and macOS: `studio/voice/venv/bin/pip install mediapipe`) in Scratch | Clips crop to the middle |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Import from a link | Put `yt-dlp` on the PATH, or its full path as `ytdlp` in `studio/config.json` | Save the file and add it by its path |
+
+The doctor (`node studio.mjs doctor`) shows whether each is found.
 
 **Weekly batch.** A [T3 workflow](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md): one agent writes ideas, another picks the best and sharpens the hooks, a third writes the scripts, and Studio draws storyboards for you to look at. Each step can use its own model, so a cheaper one can do the ideas. Turn on Settings, Labs, Workflows first; Studio writes `~/.t3/workflows/zenith-studio.ts` and removes it when every batch is off. T3 Code has to be open at that time, as for any workflow.
 
 - Needs Node 22 or newer and FFmpeg on your PC. The first open writes Studio's scripts to Scratch `studio/`.
-- Agents get eight tools: read the brief, save scripts and edits, read results, save findings, read and pick clips. None of them approves, connects, cuts or posts; only you can.
+- Agents get fourteen tools: read the brief, save scripts and edits, read a video and results, save findings, read and grade clips, read winners, read and save teardowns, save remixes, and read and answer one-prompt reels. None of them approves, connects, cuts, exports or posts; only you can.
 - Studio connects to nothing by itself; you can enter numbers by hand.
 - While the page is closed, it only checks every 15 minutes for approved posts to send and numbers that are due.
 
