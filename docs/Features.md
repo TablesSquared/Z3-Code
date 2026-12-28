@@ -12,7 +12,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [Undo](#undo-undo-and-redo) | | |
 | [Account switcher](#account-switcher-account) | | |
 | [Devices](#devices) | | |
-| [Raspberry Pi](#raspberry-pi) | | |
+| [One-way link](#one-way-link) | | |
 | [SSH hosts](#ssh-hosts) | | |
 | [Studio](#studio) | | |
 
@@ -97,33 +97,34 @@ A page for every computer this app is linked to (`Alt+D`). Link one with **Link 
 - Needs Tailscale installed and signed in on both computers for screens. The RustDesk viewer is downloaded once and checked against its known hash.
 - **In Environments:** the **+** beside the environments adds a linked computer as a view next to the sandboxes, with the same switch, chats and screen. **Remove from Environments** only hides the view.
 
-### Raspberry Pi
+### One-way link
 
-Zenith can show a Raspberry Pi's desktop and let agents work on it, over a link that only the Pi opens.
+Zenith can show another computer's desktop and let agents work on it, over a link that only that computer opens: a Raspberry Pi, a laptop, a server, on Linux, macOS or Windows.
 
-1. In Environments, press **+**, then **Link a Raspberry Pi**, and **Make link**.
-2. On the Pi, run the setup line once (`sudo apt install -y nodejs novnc websockify x11vnc`), then the link line Zenith shows. It downloads `z3-pi.mjs` from this computer, checks its hash, and joins.
-3. `node z3-pi.mjs service` keeps the Pi linked after a restart.
+1. In Environments, press **+**, then **Link a device**, and **Make link**.
+2. Pick the device's system. Run its setup line once (Node; on Linux also the desktop viewer: `sudo apt install -y nodejs novnc websockify x11vnc`), then its link line. The link line downloads `z3-link.mjs` from this computer, checks its hash, and joins.
+3. `node z3-link.mjs service` keeps the device linked after a restart (systemd on Linux, launchd on macOS, a sign-in task on Windows).
 
-- **One way:** the Pi dials this computer; nothing on the Pi listens on the network. Its own VNC server and viewer listen on `127.0.0.1` only, and Zenith can reach nothing else there.
-- **Keys:** the link works once and for ten minutes. The Pi trades it for a key of its own, kept in `~/.config/z3-pi/link.json`. The connection is TLS with that shared key (ECDHE-PSK, so each session has fresh keys). **Unlink this Pi** stops the key at once; `node z3-pi.mjs leave` makes the Pi forget it.
-- **Agents:** off until you switch **Agents** on in the Pi's view. Then any provider gets `pi_screenshot`, `pi_act` (mouse and keys) and `pi_run` (a shell command as the Pi's user, like SSH). Link with `--no-shell` to leave `pi_run` out.
-- **Network:** both must be on the same network or Tailscale. Windows asks once whether Node may use the network; allow it on private networks. The hub runs only while a Pi is linked.
-- Works with X11 (`x11vnc`) and Wayland (`wayvnc`, already on Raspberry Pi OS). Needs Node 18 or newer on the Pi.
+- **One way:** the device dials this computer; nothing on it listens on the network. On Linux its own VNC server and viewer listen on `127.0.0.1` only, and Zenith can reach nothing else there.
+- **Keys:** the link works once and for ten minutes. The device trades it for a key of its own, kept in its config folder (`~/.config/z3-link/link.json`). The connection is TLS with that shared key (ECDHE-PSK, so each session has fresh keys). **Unlink this device** stops the key at once; `node z3-link.mjs leave` makes the device forget it.
+- **Desktop:** Linux devices show their desktop, with X11 (`x11vnc`) or Wayland (`wayvnc`, already on Raspberry Pi OS). macOS and Windows devices share no desktop; agents use their shell.
+- **Agents:** off until you switch **Agents** on in the device's view. Then any provider gets `device_screenshot` and `device_act` (mouse and keys, Linux) and `device_run` (a command in the device's own shell, like SSH). Link with `--no-shell` to leave `device_run` out.
+- **Network:** both must be on the same network or Tailscale. Windows asks once whether Node may use the network; allow it on private networks. The hub runs only while a device is linked. Needs Node 18 or newer on the device.
 
 ### SSH hosts
 
-For any computer you reach over SSH, such as a Raspberry Pi without a desktop.
+For any computer with an SSH server: Linux, macOS or Windows.
 
 1. In Environments, press **+**, then **Add an SSH host**, and **Make Zenith's key**.
-2. On the host, run the line Zenith shows once; it adds Zenith's public key to `~/.ssh/authorized_keys`.
-3. Fill in user, host and port, and press **Add and test**.
+2. Pick the host's system and run the line Zenith shows on it once; it adds Zenith's public key to the right file (`~/.ssh/authorized_keys`, `%USERPROFILE%\.ssh\authorized_keys`, or `administrators_authorized_keys` for a Windows administrator).
+3. Fill in user, host and port, and press **Add and test**. The test also finds the host's shell.
 
 - **Keys only:** Zenith uses its own key in its Scratch folder (`devices/ssh/id_ed25519`) or your own SSH keys; it never asks for or keeps a password. The host's key is learned on the first connection and a changed one is refused after that.
-- **The view:** a command line with its output, the host's state, and a copy of the `ssh` line for your own terminal.
-- **Agents:** off until you switch **Agents** on in the host's view. Then any provider gets `ssh_run`, `ssh_read` and `ssh_write`, so it can build and edit code on the host.
-- **Forget this host** stops using it and forgets its host key; remove Zenith's key from the host's `authorized_keys` yourself.
-- Needs OpenSSH, which Windows 10 and 11 include.
+- **Any shell:** commands run in the host's own shell: sh on Linux and macOS, cmd or PowerShell on Windows. Reading and writing files works the same on all of them.
+- **The view:** a command line with its output, the host's system, and a copy of the `ssh` line for your own terminal.
+- **Agents:** off until you switch **Agents** on in the host's view. Then any provider gets `ssh_list`, `ssh_run`, `ssh_read` and `ssh_write`, so it can build and edit code on the host.
+- **Forget this host** stops using it and forgets its host key; remove Zenith's key from the host yourself.
+- Needs OpenSSH on this computer, which Windows 10 and 11 include. The host needs an SSH server: Remote Login on macOS, `openssh-server` on Linux, OpenSSH Server on Windows.
 
 ## Studio
 

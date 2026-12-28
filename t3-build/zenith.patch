@@ -26639,14 +26639,14 @@ index 0000000000..19024736b4
 +    />
 +  );
 +}
-diff --git a/apps/web/src/mods/builtin/devices/files/pi-hub.mjs b/apps/web/src/mods/builtin/devices/files/pi-hub.mjs
+diff --git a/apps/web/src/mods/builtin/devices/files/link-hub.mjs b/apps/web/src/mods/builtin/devices/files/link-hub.mjs
 new file mode 100644
-index 0000000000..f258d435eb
+index 0000000000..574ff6f6e5
 --- /dev/null
-+++ b/apps/web/src/mods/builtin/devices/files/pi-hub.mjs
-@@ -0,0 +1,559 @@
++++ b/apps/web/src/mods/builtin/devices/files/link-hub.mjs
+@@ -0,0 +1,566 @@
 +/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
-+// [cheesecake] Zenith's side of Raspberry Pi links: invite | serve | revoke <id> | state | mcp [ids]
++// [cheesecake] Zenith's side of one-way device links: invite | serve | revoke <id> | state | mcp [ids]
 +import { spawn } from "node:child_process";
 +import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 +import fs from "node:fs";
@@ -26657,10 +26657,10 @@ index 0000000000..f258d435eb
 +import { createInterface } from "node:readline";
 +import tls from "node:tls";
 +
-+import { CIPHERS, frame, frames, TYPE } from "./z3-pi.mjs";
++import { CIPHERS, frame, frames, TYPE } from "./z3-link.mjs";
 +
 +const HERE = import.meta.dirname;
-+const FOLDER = path.join(HERE, "pi");
++const FOLDER = path.join(HERE, "links");
 +const STORE = path.join(FOLDER, "hub.json");
 +const STATE = path.join(FOLDER, "state.json");
 +export const LINK_PORT = Number(process.env.Z3_PI_PORT ?? 47291);
@@ -26695,7 +26695,7 @@ index 0000000000..f258d435eb
 +  };
 +};
 +
-+/** Addresses a Pi may dial: Tailscale first, then the local network. */
++/** Addresses a device may dial: Tailscale first, then the local network. */
 +export function addresses(interfaces = os.networkInterfaces()) {
 +  const all = Object.values(interfaces)
 +    .flat()
@@ -26732,7 +26732,7 @@ index 0000000000..f258d435eb
 +    const next = readJson(STATE, {});
 +    if (next.pid === child.pid && next.control) return;
 +  }
-+  throw new Error("The Raspberry Pi hub did not start.");
++  throw new Error("The link hub did not start.");
 +}
 +
 +async function invite(name) {
@@ -26745,17 +26745,21 @@ index 0000000000..f258d435eb
 +  writeJson(STORE, store);
 +  await ensureHub();
 +  const hosts = addresses();
-+  if (hosts.length === 0) throw new Error("This computer has no network address a Pi could reach.");
++  if (hosts.length === 0)
++    throw new Error("This computer has no network address a device could reach.");
 +  const link = makeLink({ h: hosts, p: LINK_PORT, i: id, s: secret, e: expires });
-+  const script = fs.readFileSync(path.join(HERE, "z3-pi.mjs"));
++  const script = fs.readFileSync(path.join(HERE, "z3-link.mjs"));
 +  const host = hosts[0];
-+  const command = [
-+    `curl -fsS http://${host}:${SCRIPT_PORT}/${id}/z3-pi.mjs -o z3-pi.mjs`,
-+    `echo "${hash(script)}  z3-pi.mjs" | sha256sum -c --quiet`,
-+    `node z3-pi.mjs join '${link}'`,
-+  ].join(" && ");
++  const url = `http://${host}:${SCRIPT_PORT}/${id}/z3-link.mjs`;
++  const sum = hash(script);
++  // [cheesecake] each system downloads the script, checks its hash, then joins
++  const commands = {
++    linux: `curl -fsS ${url} -o z3-link.mjs && echo "${sum}  z3-link.mjs" | sha256sum -c --quiet && node z3-link.mjs join '${link}'`,
++    mac: `curl -fsS ${url} -o z3-link.mjs && echo "${sum}  z3-link.mjs" | shasum -a 256 -c && node z3-link.mjs join '${link}'`,
++    windows: `iwr -UseBasicParsing ${url} -OutFile z3-link.mjs; if ((Get-FileHash z3-link.mjs -Algorithm SHA256).Hash -ne '${sum}') { throw 'z3-link.mjs does not match' }; node z3-link.mjs join '${link}'`,
++  };
 +  const state = readJson(STATE, {});
-+  writeJson(STATE, { ...state, invite: { id, link, command, expires } });
++  writeJson(STATE, { ...state, invite: { id, link, commands, expires } });
 +}
 +
 +function revoke(id) {
@@ -26793,6 +26797,7 @@ index 0000000000..f258d435eb
 +        id,
 +        name: device.name,
 +        shell: device.shell === true,
++        platform: device.platform ?? "linux",
 +        online: live.has(id),
 +        lastSeen: device.lastSeen ?? null,
 +        view: live.has(id)
@@ -26853,8 +26858,9 @@ index 0000000000..f258d435eb
 +        const now = readStore();
 +        now.devices[id] = {
 +          key,
-+          name: String(who.entry.name || hello.name || "Raspberry Pi").slice(0, 40),
++          name: String(who.entry.name || hello.name || "Linked device").slice(0, 40),
 +          shell: hello.shell === true,
++          platform: String(hello.platform ?? "linux").slice(0, 16),
 +          added: Date.now(),
 +        };
 +        writeJson(STORE, now);
@@ -26872,6 +26878,7 @@ index 0000000000..f258d435eb
 +          now.devices[who.id] = {
 +            ...now.devices[who.id],
 +            shell: hello.shell === true,
++            platform: String(hello.platform ?? "linux").slice(0, 16),
 +            lastSeen: Date.now(),
 +          };
 +          writeJson(STORE, now);
@@ -26903,7 +26910,7 @@ index 0000000000..f258d435eb
 +        const channel = next++;
 +        const timer = setTimeout(() => {
 +          asks.delete(channel);
-+          resolve({ ok: false, error: "The Pi did not answer in time." });
++          resolve({ ok: false, error: "The device did not answer in time." });
 +        }, ASK_MS);
 +        asks.set(channel, (reply) => {
 +          clearTimeout(timer);
@@ -26924,7 +26931,7 @@ index 0000000000..f258d435eb
 +    socket.on("close", () => {
 +      clearInterval(ping);
 +      for (const local of channels.values()) local.destroy();
-+      for (const done of asks.values()) done({ ok: false, error: "The Pi went offline." });
++      for (const done of asks.values()) done({ ok: false, error: "The device went offline." });
 +      if (live.get(who.id)?.socket === socket) live.delete(who.id);
 +      publish();
 +    });
@@ -26982,7 +26989,7 @@ index 0000000000..f258d435eb
 +        if (request.url === "/devices")
 +          return reply(200, { ok: true, devices: readJson(STATE, {}).devices ?? [] });
 +        const device = live.get(String(question.device));
-+        if (!device) return reply(200, { ok: false, error: "That Pi is offline." });
++        if (!device) return reply(200, { ok: false, error: "That device is offline." });
 +        reply(200, await device.ask(question));
 +      } catch (error) {
 +        reply(200, { ok: false, error: String(error.message) });
@@ -26990,16 +26997,16 @@ index 0000000000..f258d435eb
 +    });
 +  });
 +
-+  // [cheesecake] hands out z3-pi.mjs, only for an open invite; the command checks its hash
++  // [cheesecake] hands out z3-link.mjs, only for an open invite; the command checks its hash
 +  const script = http.createServer((request, response) => {
-+    const match = /^\/([a-f0-9]{16})\/z3-pi\.mjs$/.exec(request.url ?? "");
++    const match = /^\/([a-f0-9]{16})\/z3-link\.mjs$/.exec(request.url ?? "");
 +    const entry = match && readStore().invites[match[1]];
 +    if (!entry || entry.expires < Date.now()) {
 +      response.writeHead(404);
 +      return response.end();
 +    }
 +    response.writeHead(200, { "content-type": "text/javascript" });
-+    response.end(fs.readFileSync(path.join(HERE, "z3-pi.mjs")));
++    response.end(fs.readFileSync(path.join(HERE, "z3-link.mjs")));
 +  });
 +
 +  const listen = (what, port, host) =>
@@ -27039,14 +27046,14 @@ index 0000000000..f258d435eb
 +async function call(path_, question) {
 +  const state = readJson(STATE, {});
 +  if (!state.controlPort || !state.pid || !alive(state.pid))
-+    throw new Error("Zenith's Raspberry Pi hub is not running. Open the Pi in Environments.");
++    throw new Error("Zenith's link hub is not running. Open the device in Environments.");
 +  const response = await fetch(`http://127.0.0.1:${state.controlPort}${path_}`, {
 +    method: "POST",
 +    headers: { authorization: `Bearer ${readStore().control}`, "content-type": "application/json" },
 +    body: JSON.stringify(question),
 +  });
 +  const reply = await response.json();
-+  if (!reply.ok) throw new Error(reply.error ?? "The Pi refused.");
++  if (!reply.ok) throw new Error(reply.error ?? "The device refused.");
 +  return reply;
 +}
 +
@@ -27059,27 +27066,27 @@ index 0000000000..f258d435eb
 +];
 +
 +async function mcp(allowed) {
-+  const pick = async (pi) => {
++  const pick = async (name) => {
 +    const { devices } = await call("/devices", {});
 +    const usable = devices.filter((device) => allowed.includes(device.id));
-+    const device = pi
-+      ? usable.find((each) => each.id === pi || each.name === pi)
++    const device = name
++      ? usable.find((each) => each.id === name || each.name === name)
 +      : usable.length === 1
 +        ? usable[0]
 +        : null;
 +    if (!device)
 +      throw new Error(
-+        `Name the Pi: ${usable.map((each) => `${each.name} (${each.id})`).join(", ") || "none is allowed"}.`,
++        `Name the device: ${usable.map((each) => `${each.name} (${each.id})`).join(", ") || "none is allowed"}.`,
 +      );
 +    return device;
 +  };
-+  const PI = {
++  const DEVICE = {
 +    type: "string",
-+    description: "Which Pi, by name or id; may be left out when there is one.",
++    description: "Which device, by name or id; may be left out when there is one.",
 +  };
 +  const tools = {
-+    pi_list: {
-+      description: "Lists the Raspberry Pis you may use, and whether each is online.",
++    device_list: {
++      description: "Lists the linked devices you may use, and whether each is online.",
 +      inputSchema: { type: "object", properties: {} },
 +      call: async () => {
 +        const { devices } = await call("/devices", {});
@@ -27090,46 +27097,46 @@ index 0000000000..f258d435eb
 +              `${device.name} (${device.id}): ${device.online ? "online" : "offline"}${device.shell ? ", shell" : ""}`,
 +          )
 +          .join("\n");
-+        return [{ type: "text", text: text || "No Pi is allowed." }];
++        return [{ type: "text", text: text || "No device is allowed." }];
 +      },
 +    },
-+    pi_screenshot: {
-+      description: "Takes a picture of a Raspberry Pi's desktop.",
-+      inputSchema: { type: "object", properties: { pi: PI } },
-+      call: async ({ pi }) => {
-+        const device = await pick(pi);
++    device_screenshot: {
++      description: "Takes a picture of a linked device's desktop (Linux devices only).",
++      inputSchema: { type: "object", properties: { device: DEVICE } },
++      call: async ({ device: name }) => {
++        const device = await pick(name);
 +        return shot(
 +          await call("/ask", { device: device.id, action: "screenshot" }),
 +          `${device.name}.`,
 +        );
 +      },
 +    },
-+    pi_act: {
++    device_act: {
 +      description:
-+        'Mouse and keys on a Raspberry Pi\'s desktop, then a screenshot. Actions: {do:"click"|"double"|"move",x,y,button?}, {do:"drag",x,y,toX,toY}, {do:"scroll",x,y,dy}, {do:"key",keys:"ctrl+alt+t"}, {do:"type",text}, {do:"wait",ms}.',
++        'Mouse and keys on a linked device\'s desktop, then a screenshot. Actions: {do:"click"|"double"|"move",x,y,button?}, {do:"drag",x,y,toX,toY}, {do:"scroll",x,y,dy}, {do:"key",keys:"ctrl+alt+t"}, {do:"type",text}, {do:"wait",ms}.',
 +      inputSchema: {
 +        type: "object",
-+        properties: { pi: PI, actions: { type: "array", items: { type: "object" } } },
++        properties: { device: DEVICE, actions: { type: "array", items: { type: "object" } } },
 +        required: ["actions"],
 +      },
-+      call: async ({ pi, actions }) => {
-+        const device = await pick(pi);
++      call: async ({ device: name, actions }) => {
++        const device = await pick(name);
 +        return shot(
 +          await call("/ask", { device: device.id, action: "act", actions }),
 +          `Done on ${device.name}.`,
 +        );
 +      },
 +    },
-+    pi_run: {
++    device_run: {
 +      description:
-+        "Runs a shell command on a Raspberry Pi as its user, like SSH, and returns its output. Stops after timeoutMs (default 120000).",
++        "Runs a command on a linked device as its user, like SSH, in its own shell (PowerShell on Windows, sh elsewhere), and returns its output. Stops after timeoutMs (default 120000).",
 +      inputSchema: {
 +        type: "object",
-+        properties: { pi: PI, command: { type: "string" }, timeoutMs: { type: "number" } },
++        properties: { device: DEVICE, command: { type: "string" }, timeoutMs: { type: "number" } },
 +        required: ["command"],
 +      },
-+      call: async ({ pi, command, timeoutMs }) => {
-+        const device = await pick(pi);
++      call: async ({ device: name, command, timeoutMs }) => {
++        const device = await pick(name);
 +        const reply = await call("/ask", { device: device.id, action: "run", command, timeoutMs });
 +        return [{ type: "text", text: `Exit ${reply.code}\n${reply.output}` }];
 +      },
@@ -27141,9 +27148,9 @@ index 0000000000..f258d435eb
 +    initialize: ({ protocolVersion }) => ({
 +      protocolVersion: protocolVersion ?? "2025-06-18",
 +      capabilities: { tools: {} },
-+      serverInfo: { name: "z3-pi", version: "1.0.0" },
++      serverInfo: { name: "z3-links", version: "1.0.0" },
 +      instructions:
-+        "Raspberry Pis linked to Zenith. Look with pi_screenshot before you act; pi_run works like SSH.",
++        "Devices linked to Zenith by a one-way link. Look with device_screenshot before you act; device_run works like SSH.",
 +    }),
 +    ping: () => ({}),
 +    "tools/list": () => ({
@@ -27191,7 +27198,7 @@ index 0000000000..f258d435eb
 +  try {
 +    if (command === "invite") await invite(rest.join(" "));
 +    else if (command === "revoke") {
-+      if (!/^[a-f0-9]{16}$/.test(rest[0] ?? "")) throw new Error("Which Pi?");
++      if (!/^[a-f0-9]{16}$/.test(rest[0] ?? "")) throw new Error("Which device?");
 +      revoke(rest[0]);
 +    } else if (command === "state") {
 +      if (Object.keys(readStore().devices).length > 0) await ensureHub();
@@ -27675,12 +27682,12 @@ index 0000000000..c4b60b6e61
 +Write-Json 'result.json' $answer
 diff --git a/apps/web/src/mods/builtin/devices/files/ssh-link.mjs b/apps/web/src/mods/builtin/devices/files/ssh-link.mjs
 new file mode 100644
-index 0000000000..faa61c31f2
+index 0000000000..817e169024
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/files/ssh-link.mjs
-@@ -0,0 +1,341 @@
-+/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
-+// [cheesecake] SSH hosts for Environments and agents: key | add <b64> | test <id> | run <id> <b64> | forget <id> | mcp [ids]
+@@ -0,0 +1,389 @@
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-global-process-runtime, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
++// [cheesecake] SSH hosts of any system for Environments and agents: key | add <b64> | test <id> | run <id> <b64> | forget <id> | mcp [ids]
 +import { spawn } from "node:child_process";
 +import { randomBytes } from "node:crypto";
 +import fs from "node:fs";
@@ -27729,7 +27736,10 @@ index 0000000000..faa61c31f2
 +    host: String(host ?? "").trim(),
 +    port: Number(port ?? 22),
 +  };
-+  if (!/^[a-z_][\w.-]{0,31}$/i.test(clean.user)) throw new Error("The user name is not valid.");
++  // [cheesecake] Windows and domain names allowed (spaces, \\, @); nothing ssh could read as an option
++  if (!/^[^\s\-:][^\0-\x1f:]{0,127}$/.test(clean.user) || clean.user.trim() !== clean.user) {
++    throw new Error("The user name is not valid.");
++  }
 +  if (!/^(?!-)[A-Za-z0-9.-]{1,253}$/.test(clean.host) && !/^\[?[0-9a-f:]+\]?$/i.test(clean.host)) {
 +    throw new Error("The host is not valid.");
 +  }
@@ -27754,8 +27764,11 @@ index 0000000000..faa61c31f2
 +  "ServerAliveInterval=15",
 +  "-p",
 +  String(host.port),
++  // [cheesecake] -l keeps names with @ or \\ whole
++  "-l",
++  host.user,
 +  "--",
-+  `${host.user}@${host.host.replace(/^\[|\]$/g, "")}`,
++  host.host.replace(/^\[|\]$/g, ""),
 +  command,
 +];
 +
@@ -27798,6 +27811,39 @@ index 0000000000..faa61c31f2
 +}
 +
 +const quote = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
++const psQuote = (text) => `'${String(text).replaceAll("'", "''")}'`;
++
++/** [cheesecake] one line that cmd, PowerShell and sh each print differently */
++export const PROBE = 'echo "z3-ok|%OS%|$env:OS|$SHELL"';
++
++export function shellOf(output) {
++  const line = output.split(/\r?\n/).find((each) => each.includes("z3-ok|")) ?? "";
++  if (line.includes("Windows_NT|$env:OS")) return "cmd";
++  if (line.includes("%OS%|Windows_NT")) return "powershell";
++  return "posix";
++}
++
++/** A PowerShell script as the host's shell runs it. */
++const asShell = (host, script) =>
++  host.shell === "cmd"
++    ? `powershell -NoProfile -NonInteractive -Command "${script}"`
++    : host.shell === "powershell"
++      ? script
++      : null;
++
++export function readCommand(host, file) {
++  const ps = asShell(host, `Get-Content -Raw -LiteralPath ${psQuote(file)}`);
++  return ps ?? `head -c 200000 -- ${quote(file)}`;
++}
++
++export function writeCommand(host, file) {
++  const ps = asShell(
++    host,
++    `$i=[Console]::In.ReadToEnd(); $d=Split-Path -Parent ${psQuote(file)}; if ($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null }; [IO.File]::WriteAllText(${psQuote(file)}, $i)`,
++  );
++  const where = quote(file);
++  return ps ?? `mkdir -p -- "$(dirname -- ${where})" && cat > ${where}`;
++}
 +
 +async function ensureKey() {
 +  fs.mkdirSync(FOLDER, { recursive: true });
@@ -27814,6 +27860,17 @@ index 0000000000..faa61c31f2
 +        code === 0 ? resolve() : reject(new Error("ssh-keygen failed.")),
 +      );
 +    });
++    // [cheesecake] Windows' ssh refuses a key that other accounts can read
++    if (process.platform === "win32" && process.env.USERNAME) {
++      await new Promise((resolve) =>
++        spawn("icacls", [KEY, "/inheritance:r", "/grant:r", `${process.env.USERNAME}:F`], {
++          stdio: "ignore",
++          windowsHide: true,
++        })
++          .on("close", resolve)
++          .on("error", resolve),
++      );
++    }
 +  }
 +  const state = readState();
 +  writeState({ ...state, pub: fs.readFileSync(`${KEY}.pub`, "utf8").trim() });
@@ -27837,22 +27894,21 @@ index 0000000000..faa61c31f2
 +  },
 +  test: async (id) => {
 +    const host = find(id);
-+    const result = await ssh(host, "echo z3-ok; uname -sm", { timeoutMs: 20_000 });
-+    const ok = result.code === 0 && result.output.includes("z3-ok");
++    const result = await ssh(host, PROBE, { timeoutMs: 20_000 });
++    const ok = result.code === 0 && result.output.includes("z3-ok|");
++    const shell = ok ? shellOf(result.output) : host.shell;
++    const text = ok
++      ? {
++          posix: "Linux, macOS or another Unix",
++          cmd: "Windows (cmd)",
++          powershell: "Windows (PowerShell)",
++        }[shell]
++      : result.output.trim().slice(-300);
 +    const state = readState();
 +    writeState({
 +      ...state,
 +      hosts: state.hosts.map((each) =>
-+        each.id === id
-+          ? {
-+              ...each,
-+              test: {
-+                ok,
-+                at: Date.now(),
-+                text: result.output.replace("z3-ok", "").trim().slice(0, 300),
-+              },
-+            }
-+          : each,
++        each.id === id ? { ...each, shell, test: { ok, at: Date.now(), text } } : each,
 +      ),
 +    });
 +    if (!ok) throw new Error(result.output.trim().split("\n").pop() || "The host refused.");
@@ -27903,23 +27959,27 @@ index 0000000000..faa61c31f2
 +        text(
 +          readState()
 +            .hosts.filter((host) => allowed.includes(host.id))
-+            .map((host) => `${host.name} (${host.id}): ${host.user}@${host.host}:${host.port}`)
++            .map(
++              (host) =>
++                `${host.name} (${host.id}): ${host.user}@${host.host}:${host.port}, shell ${host.shell ?? "posix"}`,
++            )
 +            .join("\n") || "No host is allowed.",
 +        ),
 +    },
 +    ssh_run: {
 +      description:
-+        "Runs a shell command on an SSH host and returns its output. Stops after timeoutMs (default 120000).",
++        "Runs a command in the SSH host's own shell (sh on Linux and macOS, cmd or PowerShell on Windows; ssh_list says which) and returns its output. Stops after timeoutMs (default 120000).",
 +      inputSchema: {
 +        type: "object",
 +        properties: { host: HOST, command: { type: "string" }, timeoutMs: { type: "number" } },
 +        required: ["command"],
 +      },
 +      call: async ({ host, command, timeoutMs }) => {
-+        const result = await ssh(pick(host), String(command), {
++        const chosen = pick(host);
++        const result = await ssh(chosen, String(command), {
 +          timeoutMs: Number(timeoutMs) || RUN_MS,
 +        });
-+        return text(`Exit ${result.code}\n${result.output}`);
++        return text(`Exit ${result.code} (shell ${chosen.shell ?? "posix"})\n${result.output}`);
 +      },
 +    },
 +    ssh_read: {
@@ -27930,7 +27990,8 @@ index 0000000000..faa61c31f2
 +        required: ["path"],
 +      },
 +      call: async ({ host, path: file }) => {
-+        const result = await ssh(pick(host), `head -c 200000 -- ${quote(file)}`);
++        const chosen = pick(host);
++        const result = await ssh(chosen, readCommand(chosen, file));
 +        if (result.code !== 0) throw new Error(result.output || "Could not read it.");
 +        return text(result.output);
 +      },
@@ -27943,14 +28004,8 @@ index 0000000000..faa61c31f2
 +        required: ["path", "content"],
 +      },
 +      call: async ({ host, path: file, content }) => {
-+        const where = quote(file);
-+        const result = await ssh(
-+          pick(host),
-+          `mkdir -p -- "$(dirname -- ${where})" && cat > ${where}`,
-+          {
-+            input: String(content),
-+          },
-+        );
++        const chosen = pick(host);
++        const result = await ssh(chosen, writeCommand(chosen, file), { input: String(content) });
 +        if (result.code !== 0) throw new Error(result.output || "Could not write it.");
 +        return text(`Wrote ${Buffer.byteLength(String(content))} bytes to ${file}.`);
 +      },
@@ -27964,7 +28019,7 @@ index 0000000000..faa61c31f2
 +      capabilities: { tools: {} },
 +      serverInfo: { name: "z3-ssh", version: "1.0.0" },
 +      instructions:
-+        "SSH hosts linked to Zenith, such as Raspberry Pis. Use ssh_run for commands and builds, ssh_read and ssh_write for files.",
++        "Computers linked to Zenith over SSH: Linux, macOS or Windows. Check ssh_list for each host's shell; use ssh_run for commands and builds, ssh_read and ssh_write for files.",
 +    }),
 +    ping: () => ({}),
 +    "tools/list": () => ({
@@ -28020,16 +28075,16 @@ index 0000000000..faa61c31f2
 +}
 +
 +if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();
-diff --git a/apps/web/src/mods/builtin/devices/files/z3-pi.mjs b/apps/web/src/mods/builtin/devices/files/z3-pi.mjs
+diff --git a/apps/web/src/mods/builtin/devices/files/z3-link.mjs b/apps/web/src/mods/builtin/devices/files/z3-link.mjs
 new file mode 100644
-index 0000000000..f2f5d81e91
+index 0000000000..43a8622183
 --- /dev/null
-+++ b/apps/web/src/mods/builtin/devices/files/z3-pi.mjs
-@@ -0,0 +1,695 @@
++++ b/apps/web/src/mods/builtin/devices/files/z3-link.mjs
+@@ -0,0 +1,747 @@
 +#!/usr/bin/env node
-+/* oxlint-disable t3code/namespace-node-imports -- runs alone on the Raspberry Pi under plain Node 18+ */
-+// [cheesecake] the Pi side of a Zenith link: dials out only, shows its desktop, runs what agents ask
-+// [cheesecake] use: node z3-pi.mjs join <link> [--no-shell] | run | service | leave
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-global-process-runtime -- runs alone on the linked device under plain Node 18+ */
++// [cheesecake] the device side of a Zenith link: dials out only, shows its desktop, runs what agents ask
++// [cheesecake] use: node z3-link.mjs join <link> [--no-shell] | run | service | leave
 +import { spawn } from "node:child_process";
 +import fs from "node:fs";
 +import net from "node:net";
@@ -28042,9 +28097,10 @@ index 0000000000..f2f5d81e91
 +export const CIPHERS = "ECDHE-PSK-CHACHA20-POLY1305:ECDHE-PSK-AES256-CBC-SHA384";
 +const CONFIG = path.join(
 +  process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"),
-+  "z3-pi",
++  "z3-link",
 +);
 +const KEY_FILE = path.join(CONFIG, "link.json");
++const WINDOWS = process.platform === "win32";
 +const VNC_PORT = Number(process.env.Z3_PI_VNC_PORT ?? 5909);
 +const VIEW_PORT = Number(process.env.Z3_PI_VIEW_PORT ?? 6089);
 +const RUN_MS = 120_000;
@@ -28218,7 +28274,7 @@ index 0000000000..f2f5d81e91
 +  ]);
 +}
 +
-+/** One VNC session on this Pi's own screen; no password, as it only listens on 127.0.0.1. */
++/** One VNC session on this device's own screen; no password, as it only listens on 127.0.0.1. */
 +export async function vnc(port = VNC_PORT, host = "127.0.0.1") {
 +  const socket = net.connect(port, host);
 +  let buffered = Buffer.alloc(0);
@@ -28254,7 +28310,7 @@ index 0000000000..f2f5d81e91
 +  if (count === 0) throw new Error("The desktop refused the connection.");
 +  const types = [...(await take(count))];
 +  if (!types.includes(1))
-+    throw new Error("The desktop wants a password; z3-pi starts its own without one.");
++    throw new Error("The desktop wants a password; z3-link starts its own without one.");
 +  socket.write(Buffer.from([1]));
 +  if ((await take(4)).readUInt32BE(0) !== 0) throw new Error("The desktop refused the connection.");
 +  socket.write(Buffer.from([1]));
@@ -28422,10 +28478,15 @@ index 0000000000..f2f5d81e91
 +/** A shell command, as over SSH; output is cut at OUTPUT_LIMIT. */
 +export function runCommand(command, timeoutMs = RUN_MS) {
 +  return new Promise((resolve) => {
-+    const child = spawn("bash", ["-lc", command], {
++    // [cheesecake] the device's own shell: PowerShell on Windows, a login shell elsewhere
++    const [program, ...args] = WINDOWS
++      ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command]
++      : [fs.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh", "-lc", command];
++    const child = spawn(program, args, {
 +      cwd: os.homedir(),
 +      stdio: ["ignore", "pipe", "pipe"],
-+      detached: true,
++      detached: !WINDOWS,
++      windowsHide: true,
 +    });
 +    let output = "";
 +    const add = (chunk) => {
@@ -28457,8 +28518,10 @@ index 0000000000..f2f5d81e91
 +
 +const which = (name) =>
 +  (process.env.PATH ?? "")
-+    .split(":")
-+    .map((folder) => path.join(folder, name))
++    .split(path.delimiter)
++    .flatMap((folder) =>
++      (WINDOWS ? [".exe", ".cmd", ""] : [""]).map((end) => path.join(folder, name + end)),
++    )
 +    .find((file) => fs.existsSync(file));
 +
 +const listening = (port) =>
@@ -28475,6 +28538,12 @@ index 0000000000..f2f5d81e91
 +
 +/** Its own VNC server and web viewer, both on 127.0.0.1 only. */
 +async function startDesktop() {
++  // [cheesecake] macOS and Windows: only a VNC server the user already runs on 127.0.0.1 without a password
++  if (process.platform !== "linux") {
++    if (!(await listening(VIEW_PORT)))
++      console.log("No desktop view here: agents get the shell only.");
++    return;
++  }
 +  if (!(await listening(VNC_PORT))) {
 +    const wayland =
 +      process.env.WAYLAND_DISPLAY || fs.existsSync(`/run/user/${process.getuid?.()}/wayland-0`);
@@ -28539,7 +28608,7 @@ index 0000000000..f2f5d81e91
 +  fs.renameSync(`${KEY_FILE}.part`, KEY_FILE);
 +}
 +
-+/** Trades the one-time link for this Pi's own key. */
++/** Trades the one-time link for this device's own key. */
 +export async function join(link, { shell = true, name = os.hostname() } = {}) {
 +  const value = readLink(link);
 +  if (typeof value.e === "number" && Date.now() > value.e)
@@ -28557,7 +28626,9 @@ index 0000000000..f2f5d81e91
 +      }
 +    });
 +    socket.once("close", () => reject(new Error("Zenith closed the link.")));
-+    socket.write(frame(TYPE.hello, 0, { name, version: VERSION, shell }));
++    socket.write(
++      frame(TYPE.hello, 0, { name, version: VERSION, shell, platform: process.platform }),
++    );
 +  });
 +  socket.destroy();
 +  if (!/^[a-f0-9]{16}$/.test(welcome.id) || !/^[a-f0-9]{64}$/.test(welcome.key))
@@ -28568,7 +28639,7 @@ index 0000000000..f2f5d81e91
 +
 +/** Stays linked, dialling again after a drop; never listens on the network. */
 +export async function stay(saved = readSaved(), { once = false } = {}) {
-+  if (saved === null) throw new Error("Not linked yet: node z3-pi.mjs join <link>");
++  if (saved === null) throw new Error("Not linked yet: node z3-link.mjs join <link>");
 +  await startDesktop();
 +  let wait = 1000;
 +  for (;;) {
@@ -28596,7 +28667,7 @@ index 0000000000..f2f5d81e91
 +    };
 +    const read = frames((type, channel, payload) => {
 +      if (type === TYPE.open) {
-+        // [cheesecake] the only place Zenith can reach: this Pi's own viewer
++        // [cheesecake] the only place Zenith can reach: this device's own viewer
 +        const local = net.connect(VIEW_PORT, "127.0.0.1");
 +        channels.set(channel, local);
 +        local.on("data", (chunk) => send(TYPE.data, channel, chunk));
@@ -28632,7 +28703,12 @@ index 0000000000..f2f5d81e91
 +    };
 +    socket.once("close", end);
 +    socket.on("error", () => socket.destroy());
-+    send(TYPE.hello, 0, { name: saved.name, version: VERSION, shell: saved.shell });
++    send(TYPE.hello, 0, {
++      name: saved.name,
++      version: VERSION,
++      shell: saved.shell,
++      platform: process.platform,
++    });
 +  });
 +}
 +
@@ -28642,7 +28718,7 @@ index 0000000000..f2f5d81e91
 +export async function answer(ask, saved) {
 +  try {
 +    if (ask.action === "run") {
-+      if (!saved.shell) throw new Error("This Pi was linked without the shell.");
++      if (!saved.shell) throw new Error("This device was linked without the shell.");
 +      return {
 +        ok: true,
 +        ...(await runCommand(String(ask.command), Number(ask.timeoutMs) || RUN_MS)),
@@ -28677,21 +28753,52 @@ index 0000000000..f2f5d81e91
 +}
 +
 +function service() {
-+  const unit = path.join(os.homedir(), ".config", "systemd", "user", "z3-pi.service");
++  const script = path.resolve(import.meta.filename);
++  if (WINDOWS) {
++    // [cheesecake] runs at sign-in, as this user, hidden
++    spawn(
++      "schtasks",
++      [
++        "/create",
++        "/f",
++        "/sc",
++        "onlogon",
++        "/tn",
++        "Z3 Link",
++        "/tr",
++        `"${process.execPath}" "${script}" run`,
++      ],
++      { stdio: "inherit" },
++    );
++    console.log("Added the task Z3 Link; it starts when you sign in.");
++    return;
++  }
++  if (process.platform === "darwin") {
++    const plist = path.join(os.homedir(), "Library", "LaunchAgents", "com.z3.link.plist");
++    fs.mkdirSync(path.dirname(plist), { recursive: true });
++    fs.writeFileSync(
++      plist,
++      `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.z3.link</string><key>ProgramArguments</key><array><string>${process.execPath}</string><string>${script}</string><string>run</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>\n`,
++    );
++    spawn("launchctl", ["load", "-w", plist], { stdio: "inherit" });
++    console.log(`Wrote ${plist}. It starts when you sign in.`);
++    return;
++  }
++  const unit = path.join(os.homedir(), ".config", "systemd", "user", "z3-link.service");
 +  fs.mkdirSync(path.dirname(unit), { recursive: true });
 +  fs.writeFileSync(
 +    unit,
-+    `[Unit]\nDescription=Zenith link\nAfter=graphical-session.target network-online.target\n\n[Service]\nExecStart=${process.execPath} ${path.resolve(import.meta.filename)} run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n`,
++    `[Unit]\nDescription=Zenith link\nAfter=graphical-session.target network-online.target\n\n[Service]\nExecStart=${process.execPath} ${script} run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n`,
 +  );
 +  spawn("systemctl", ["--user", "daemon-reload"], { stdio: "inherit" }).on("close", () =>
-+    spawn("systemctl", ["--user", "enable", "--now", "z3-pi"], { stdio: "inherit" }),
++    spawn("systemctl", ["--user", "enable", "--now", "z3-link"], { stdio: "inherit" }),
 +  );
 +  console.log(`Wrote ${unit}. It starts when you sign in to the desktop.`);
 +}
 +
 +function leave() {
 +  fs.rmSync(KEY_FILE, { force: true });
-+  console.log("This Pi forgot its link. Unlink it in Zenith too.");
++  console.log("This device forgot its link. Unlink it in Zenith too.");
 +}
 +
 +async function main() {
@@ -28700,9 +28807,9 @@ index 0000000000..f2f5d81e91
 +  process.on("SIGTERM", () => process.exit(0));
 +  process.on("SIGINT", () => process.exit(0));
 +  if (command === "join") {
-+    if (!link) throw new Error("Paste the link from Zenith: node z3-pi.mjs join <link>");
++    if (!link) throw new Error("Paste the link from Zenith: node z3-link.mjs join <link>");
 +    const id = await join(link, { shell: !rest.includes("--no-shell") });
-+    console.log(`Linked as ${id}. Run "node z3-pi.mjs service" to stay linked after a restart.`);
++    console.log(`Linked as ${id}. Run "node z3-link.mjs service" to stay linked after a restart.`);
 +    await stay();
 +  } else if (command === "run") {
 +    await stay();
@@ -28711,7 +28818,7 @@ index 0000000000..f2f5d81e91
 +  } else if (command === "leave") {
 +    leave();
 +  } else {
-+    console.log("node z3-pi.mjs join <link> [--no-shell] | run | service | leave");
++    console.log("node z3-link.mjs join <link> [--no-shell] | run | service | leave");
 +  }
 +}
 +
@@ -28723,7 +28830,7 @@ index 0000000000..f2f5d81e91
 +}
 diff --git a/apps/web/src/mods/builtin/devices/inEnvironments.tsx b/apps/web/src/mods/builtin/devices/inEnvironments.tsx
 new file mode 100644
-index 0000000000..8bfbcfcabd
+index 0000000000..c5f895b84b
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/inEnvironments.tsx
 @@ -0,0 +1,283 @@
@@ -28897,7 +29004,7 @@ index 0000000000..8bfbcfcabd
 +      <MenuSeparator />
 +      <MenuGroup>
 +        <MenuGroupLabel>
-+          <T>Raspberry Pi</T>
++          <T>One-way link</T>
 +        </MenuGroupLabel>
 +        {free.map((device) => (
 +          <MenuItem
@@ -28910,7 +29017,7 @@ index 0000000000..8bfbcfcabd
 +        ))}
 +        <MenuItem onClick={onLinkPi}>
 +          <PlusIcon aria-hidden />
-+          <T>Link a Raspberry Pi…</T>
++          <T>Link a device…</T>
 +        </MenuItem>
 +      </MenuGroup>
 +      <MenuSeparator />
@@ -29873,11 +29980,11 @@ index 0000000000..9ced90809f
 +}
 diff --git a/apps/web/src/mods/builtin/devices/pi.ts b/apps/web/src/mods/builtin/devices/pi.ts
 new file mode 100644
-index 0000000000..1c6fbbaec2
+index 0000000000..c7812c4119
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/pi.ts
-@@ -0,0 +1,305 @@
-+/** Raspberry Pis linked one way: the Pi dials this computer with a key from a ten-minute link. */
+@@ -0,0 +1,306 @@
++/** Devices linked one way: the device dials this computer with a key from a ten-minute link; also SSH hosts. */
 +import { McpServerName } from "@t3tools/contracts/agentTools";
 +import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 +import { useEffect, useState } from "react";
@@ -29898,6 +30005,7 @@ index 0000000000..1c6fbbaec2
 +  readonly id: string;
 +  readonly name: string;
 +  readonly shell: boolean;
++  readonly platform: string;
 +  readonly online: boolean;
 +  readonly lastSeen: number | null;
 +  readonly view: string | null;
@@ -29910,21 +30018,21 @@ index 0000000000..1c6fbbaec2
 +  readonly invite: {
 +    readonly id: string;
 +    readonly link: string;
-+    readonly command: string;
++    readonly commands: { readonly linux: string; readonly mac: string; readonly windows: string };
 +    readonly expires: number;
 +  } | null;
 +  readonly devices: readonly PiDevice[];
 +}
 +
 +const NONE: PiState = { readAt: 0, beat: 0, invite: null, devices: [] };
-+const SERVER = McpServerName.make("raspberry-pi");
++const SERVER = McpServerName.make("linked-devices");
 +const SSH_SERVER = McpServerName.make("ssh");
-+export const piViewId = (id: string) => `pi:${id}`;
-+export const piOf = (viewId: string) => (viewId.startsWith("pi:") ? viewId.slice(3) : null);
++export const piViewId = (id: string) => `link:${id}`;
++export const piOf = (viewId: string) => (viewId.startsWith("link:") ? viewId.slice(5) : null);
 +
 +const FILES = {
-+  "pi-hub.mjs": () => import("./files/pi-hub.mjs?raw"),
-+  "z3-pi.mjs": () => import("./files/z3-pi.mjs?raw"),
++  "link-hub.mjs": () => import("./files/link-hub.mjs?raw"),
++  "z3-link.mjs": () => import("./files/z3-link.mjs?raw"),
 +  "ssh-link.mjs": () => import("./files/ssh-link.mjs?raw"),
 +};
 +
@@ -29938,7 +30046,7 @@ index 0000000000..1c6fbbaec2
 +}
 +
 +export async function readPi(target: FolderTarget): Promise<PiState> {
-+  const text = await readText(target, "devices/pi/state.json").catch(() => null);
++  const text = await readText(target, "devices/links/state.json").catch(() => null);
 +  if (text === null) return { ...NONE, readAt: Date.now() };
 +  try {
 +    const value = JSON.parse(text) as Partial<PiState>;
@@ -29962,7 +30070,7 @@ index 0000000000..1c6fbbaec2
 +/** `invite [name]`, `revoke <id>` or `state`, which starts the hub when a Pi is linked. */
 +export async function runPi(target: FolderTarget, words: string): Promise<PiState> {
 +  await writeFiles(target);
-+  await runHidden(target, `devices/pi-hub.mjs ${words}`);
++  await runHidden(target, `devices/link-hub.mjs ${words}`);
 +  const next = await readPi(target);
 +  piFile.refresh(next);
 +  return next;
@@ -30055,7 +30163,7 @@ index 0000000000..1c6fbbaec2
 +
 +type Link = "pi" | "ssh";
 +const LINKS = {
-+  pi: { server: SERVER, script: "pi-hub.mjs" },
++  pi: { server: SERVER, script: "link-hub.mjs" },
 +  ssh: { server: SSH_SERVER, script: "ssh-link.mjs" },
 +} as const;
 +
@@ -30184,11 +30292,11 @@ index 0000000000..1c6fbbaec2
 +export const useSsh = (target: FolderTarget | null): SshState => sshFile.use(target);
 diff --git a/apps/web/src/mods/builtin/devices/piViews.tsx b/apps/web/src/mods/builtin/devices/piViews.tsx
 new file mode 100644
-index 0000000000..55921afb56
+index 0000000000..60223136ab
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/piViews.tsx
-@@ -0,0 +1,366 @@
-+/** A linked Raspberry Pi as a view beside the sandboxes, and the dialog that links one. */
+@@ -0,0 +1,396 @@
++/** A device linked one way as a view beside the sandboxes, and the dialog that links one. */
 +import { T, useGT, Var } from "gt-react";
 +import { CheckIcon, CopyIcon, EllipsisIcon } from "lucide-react";
 +import { useEffect, useRef, useState } from "react";
@@ -30217,6 +30325,7 @@ index 0000000000..55921afb56
 +import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
 +import { Spinner } from "../../../components/ui/spinner";
 +import { Switch } from "../../../components/ui/switch";
++import { Toggle, ToggleGroup } from "../../../components/ui/toggle-group";
 +import { toastManager } from "../../../components/ui/toast";
 +import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 +import { cn } from "../../../lib/utils";
@@ -30225,9 +30334,16 @@ index 0000000000..55921afb56
 +import type { FolderTarget } from "../wallpaper/folderWallpapers";
 +import { piOf, piViewId, runPi, setPiAgents, usePi, usePiAgents } from "./pi";
 +
-+const SETUP = "sudo apt install -y nodejs novnc websockify x11vnc";
-+const SERVICE = "node z3-pi.mjs service";
-+const RUN = "node z3-pi.mjs run";
++type System = "linux" | "mac" | "windows";
++// [cheesecake] Node runs the link; Linux also gets the desktop view
++const SETUP: Record<System, string> = {
++  linux:
++    "sudo apt install -y nodejs novnc websockify x11vnc  # Fedora: sudo dnf install -y nodejs novnc python3-websockify x11vnc",
++  mac: "brew install node",
++  windows: "winget install OpenJS.NodeJS.LTS",
++};
++const SERVICE = "node z3-link.mjs service";
++const RUN = "node z3-link.mjs run";
 +const CODE = "block w-full overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs";
 +
 +function Copyable({ text, label }: { readonly text: string; readonly label: string }) {
@@ -30249,7 +30365,7 @@ index 0000000000..55921afb56
 +  );
 +}
 +
-+/** Makes a ten-minute link; the Pi uses it once to get its own key. */
++/** Makes a ten-minute link; the device uses it once to get its own key. */
 +export function PiLinkDialog({
 +  target,
 +  onLinked,
@@ -30262,6 +30378,7 @@ index 0000000000..55921afb56
 +  const gt = useGT();
 +  const pi = usePi(target);
 +  const [name, setName] = useState("");
++  const [system, setSystem] = useState<System>("linux");
 +  const [busy, setBusy] = useState(false);
 +  const [error, setError] = useState<string | null>(null);
 +  const [known, setKnown] = useState<readonly string[] | null>(null);
@@ -30269,7 +30386,7 @@ index 0000000000..55921afb56
 +  const invite = pi.invite && pi.invite.expires > pi.readAt ? pi.invite : null;
 +  const fresh =
 +    known === null ? undefined : pi.devices.find((device) => !known.includes(device.id));
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Pi joins in another process; its arrival shows in the hub's file
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the device joins in another process; its arrival shows in the hub's file
 +  useEffect(() => {
 +    if (fresh === undefined || handled.current) return;
 +    handled.current = true;
@@ -30294,8 +30411,8 @@ index 0000000000..55921afb56
 +    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
 +      <DialogPopup className="sm:max-w-lg">
 +        <DialogHeader>
-+          <DialogTitle>{gt`Link a Raspberry Pi`}</DialogTitle>
-+          <DialogDescription>{gt`The Pi connects to this computer with a link that works once and for ten minutes. Nothing on the Pi listens on the network. Both must be on the same network or Tailscale.`}</DialogDescription>
++          <DialogTitle>{gt`Link a device`}</DialogTitle>
++          <DialogDescription>{gt`Any computer, such as a Raspberry Pi, a laptop or a server, connects to this one with a link that works once and for ten minutes. Nothing on it listens on the network. Both must be on the same network or Tailscale. Linux devices also share their desktop; macOS and Windows give agents their shell.`}</DialogDescription>
 +        </DialogHeader>
 +        <DialogPanel>
 +          <div className="flex flex-col gap-4 text-sm">
@@ -30304,19 +30421,34 @@ index 0000000000..55921afb56
 +                <span className="font-medium">{gt`Name`}</span>
 +                <Input
 +                  value={name}
-+                  placeholder={gt`Raspberry Pi`}
++                  placeholder={gt`Workshop PC`}
 +                  onChange={(event) => setName(event.target.value)}
 +                />
 +              </label>
 +            ) : (
 +              <>
++                <ToggleGroup
++                  aria-label={gt`The device's system`}
++                  value={[system]}
++                  onValueChange={([next]: string[]) => {
++                    if (next === "linux" || next === "mac" || next === "windows") setSystem(next);
++                  }}
++                >
++                  <Toggle value="linux">{gt`Linux`}</Toggle>
++                  <Toggle value="mac">{gt`macOS`}</Toggle>
++                  <Toggle value="windows">{gt`Windows`}</Toggle>
++                </ToggleGroup>
 +                <div className="flex flex-col gap-1.5">
-+                  <span className="font-medium">{gt`1. On the Pi, once`}</span>
-+                  <Copyable text={SETUP} label={gt`Copy setup command`} />
++                  <span className="font-medium">{gt`1. On the device, once`}</span>
++                  <Copyable text={SETUP[system]} label={gt`Copy setup command`} />
 +                </div>
 +                <div className="flex flex-col gap-1.5">
-+                  <span className="font-medium">{gt`2. On the Pi, within ${{ minutes }} min`}</span>
-+                  <Copyable text={invite.command} label={gt`Copy link command`} />
++                  <span className="font-medium">
++                    {system === "windows"
++                      ? gt`2. In PowerShell on the device, within ${{ minutes }} min`
++                      : gt`2. In a terminal on the device, within ${{ minutes }} min`}
++                  </span>
++                  <Copyable text={invite.commands[system]} label={gt`Copy link command`} />
 +                </div>
 +                <div className="flex flex-col gap-1.5">
 +                  <span className="font-medium">{gt`3. To stay linked after a restart`}</span>
@@ -30324,14 +30456,14 @@ index 0000000000..55921afb56
 +                </div>
 +                <p role="status" className="flex items-center gap-2 text-muted-foreground">
 +                  <Spinner aria-hidden />
-+                  <T>Waiting for the Pi…</T>
++                  <T>Waiting for the device…</T>
 +                </p>
 +              </>
 +            )}
 +            <p className="text-muted-foreground text-xs">
 +              <T>
 +                Windows may ask whether Node can use the network: allow it on private networks.
-+                Agents can use the Pi only once you switch them on in its view.
++                Agents can use the device only once you switch them on in its view.
 +              </T>
 +            </p>
 +            {error ? <p className="text-destructive-foreground">{error}</p> : null}
@@ -30353,7 +30485,7 @@ index 0000000000..55921afb56
 +  );
 +}
 +
-+/** One Pi: its desktop while it is online, and whether agents may use it. */
++/** One linked device: its desktop while it is online, and whether agents may use it. */
 +export function PiPane({
 +  target,
 +  view,
@@ -30396,7 +30528,7 @@ index 0000000000..55921afb56
 +  const unlink = async () => {
 +    setConfirm(false);
 +    setBusy(true);
-+    // [cheesecake] agents first: a revoked Pi must not stay in their tools
++    // [cheesecake] agents first: a revoked device must not stay in their tools
 +    if (allowed)
 +      await setPiAgents(
 +        target,
@@ -30405,7 +30537,7 @@ index 0000000000..55921afb56
 +    await runPi(target, `revoke ${id}`).then(onRemove, (error: unknown) => {
 +      toastManager.add({
 +        type: "error",
-+        title: gt`The Pi could not be unlinked`,
++        title: gt`The device could not be unlinked`,
 +        description: error instanceof Error ? error.message : String(error),
 +      });
 +    });
@@ -30472,7 +30604,7 @@ index 0000000000..55921afb56
 +          </MenuItem>
 +          {device ? (
 +            <MenuItem variant="destructive" disabled={busy} onClick={() => setConfirm(true)}>
-+              <T>Unlink this Pi</T>
++              <T>Unlink this device</T>
 +            </MenuItem>
 +          ) : null}
 +        </MenuPopup>
@@ -30496,10 +30628,16 @@ index 0000000000..55921afb56
 +      ) : desk === null ? null : (
 +        createPortal(controls, desk)
 +      )}
-+      {device?.view && !visible ? (
++      {device?.view && device.platform !== "linux" ? (
++        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground text-sm">
++          <p>
++            <T>This device shares no desktop. Agents use its shell once you switch them on.</T>
++          </p>
++        </div>
++      ) : device?.view && !visible ? (
 +        <div className="min-h-0 flex-1 bg-black" />
 +      ) : device?.view ? (
-+        // oxlint-disable-next-line react/iframe-missing-sandbox -- the Pi's own viewer through this computer's hub, on another origin than T3 Code; it needs scripts, sockets and the clipboard
++        // oxlint-disable-next-line react/iframe-missing-sandbox -- the device's own viewer through this computer's hub, on another origin than T3 Code; it needs scripts, sockets and the clipboard
 +        <iframe
 +          title={name}
 +          src={device.view}
@@ -30513,7 +30651,7 @@ index 0000000000..55921afb56
 +          ) : device === undefined ? (
 +            <>
 +              <p>
-+                <T>This Pi is no longer linked.</T>
++                <T>This device is no longer linked.</T>
 +              </p>
 +              <Button size="sm" variant="outline" onClick={onRemove}>
 +                <T>Remove from Environments</T>
@@ -30522,7 +30660,7 @@ index 0000000000..55921afb56
 +          ) : (
 +            <>
 +              <p>
-+                <T>The Pi is offline. On the Pi, run:</T>
++                <T>The device is offline. On the device, run:</T>
 +              </p>
 +              <code className={cn(CODE, "w-auto")}>{RUN}</code>
 +            </>
@@ -30680,10 +30818,10 @@ index 0000000000..fac76a713e
 +}
 diff --git a/apps/web/src/mods/builtin/devices/sshViews.tsx b/apps/web/src/mods/builtin/devices/sshViews.tsx
 new file mode 100644
-index 0000000000..567e9bf55a
+index 0000000000..c636ce57ba
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/sshViews.tsx
-@@ -0,0 +1,430 @@
+@@ -0,0 +1,458 @@
 +/** An SSH host as a view beside the sandboxes, and the dialog that adds one. */
 +import { T, useGT, Var } from "gt-react";
 +import { CheckIcon, CopyIcon, EllipsisIcon } from "lucide-react";
@@ -30713,6 +30851,7 @@ index 0000000000..567e9bf55a
 +import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
 +import { Spinner } from "../../../components/ui/spinner";
 +import { Switch } from "../../../components/ui/switch";
++import { Toggle, ToggleGroup } from "../../../components/ui/toggle-group";
 +import { toastManager } from "../../../components/ui/toast";
 +import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 +import { cn } from "../../../lib/utils";
@@ -30732,10 +30871,16 @@ index 0000000000..567e9bf55a
 +} from "./pi";
 +
 +const CODE = "block w-full overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs";
-+const authorize = (pub: string) =>
-+  `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${pub}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`;
++type System = "unix" | "windows" | "windowsAdmin";
++// [cheesecake] the line that allows Zenith's key, in the host's own shell
++const authorize = (pub: string, system: System) =>
++  system === "unix"
++    ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${pub}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`
++    : system === "windows"
++      ? `$f="$env:USERPROFILE\\.ssh\\authorized_keys"; New-Item -Force -ItemType Directory (Split-Path $f) | Out-Null; Add-Content -Encoding ascii $f '${pub}'`
++      : `$f="$env:ProgramData\\ssh\\administrators_authorized_keys"; Add-Content -Encoding ascii $f '${pub}'; icacls $f /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"`;
 +const sshLine = (key: string, host: SshHost) =>
-+  `ssh -i "${key}" -p ${host.port} ${host.user}@${host.host}`;
++  `ssh -i "${key}" -p ${host.port} -l "${host.user}" ${host.host}`;
 +const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 +
 +function Copyable({ text, label }: { readonly text: string; readonly label: string }) {
@@ -30769,10 +30914,12 @@ index 0000000000..567e9bf55a
 +}) {
 +  const gt = useGT();
 +  const ssh = useSsh(target);
-+  const [form, setForm] = useState({ name: "", user: "pi", host: "raspberrypi.local", port: "22" });
++  const [form, setForm] = useState({ name: "", user: "", host: "", port: "22" });
++  const [system, setSystem] = useState<System>("unix");
 +  const [busy, setBusy] = useState(false);
 +  const [error, setError] = useState<string | null>(null);
 +  const [made, setMade] = useState(false);
++  const ready = form.user.trim() !== "" && form.host.trim() !== "";
 +
 +  const makeKey = async () => {
 +    setBusy(true);
@@ -30815,7 +30962,7 @@ index 0000000000..567e9bf55a
 +      <DialogPopup className="sm:max-w-lg">
 +        <DialogHeader>
 +          <DialogTitle>{gt`Add an SSH host`}</DialogTitle>
-+          <DialogDescription>{gt`Zenith signs in with a key of its own, made on this computer. No password is asked for or kept. Agents can use the host once you switch them on in its view.`}</DialogDescription>
++          <DialogDescription>{gt`Any computer with an SSH server: Linux, macOS or Windows. Zenith signs in with a key of its own, made on this computer; no password is asked for or kept. Agents can use the host once you switch them on in its view.`}</DialogDescription>
 +        </DialogHeader>
 +        <DialogPanel>
 +          <div className="flex flex-col gap-4 text-sm">
@@ -30827,17 +30974,36 @@ index 0000000000..567e9bf55a
 +            ) : (
 +              <div className="flex flex-col gap-1.5">
 +                <span className="font-medium">{gt`1. On the host, allow Zenith's key once`}</span>
-+                <Copyable text={authorize(ssh.pub)} label={gt`Copy command`} />
++                <ToggleGroup
++                  aria-label={gt`The host's system`}
++                  value={[system]}
++                  onValueChange={([next]: string[]) => {
++                    if (next === "unix" || next === "windows" || next === "windowsAdmin")
++                      setSystem(next);
++                  }}
++                >
++                  <Toggle value="unix">{gt`Linux or macOS`}</Toggle>
++                  <Toggle value="windows">{gt`Windows`}</Toggle>
++                  <Toggle value="windowsAdmin">{gt`Windows administrator`}</Toggle>
++                </ToggleGroup>
++                <Copyable text={authorize(ssh.pub, system)} label={gt`Copy command`} />
++                <span className="text-muted-foreground text-xs">
++                  {system === "unix"
++                    ? gt`The host needs an SSH server: on macOS, turn on Remote Login under System Settings, General, Sharing; on Linux, install openssh-server.`
++                    : system === "windows"
++                      ? gt`Run it in PowerShell on the host. The host needs OpenSSH Server, under Settings, System, Optional features.`
++                      : gt`For an account in the Administrators group, Windows reads this file instead. Run it in PowerShell as administrator.`}
++                </span>
 +              </div>
 +            )}
 +            {ssh.pub !== null || made ? (
 +              <>
 +                <span className="font-medium">{gt`2. Where to reach it`}</span>
 +                <div className="grid grid-cols-2 gap-3">
-+                  {field("user", gt`User`)}
-+                  {field("host", gt`Host or address`)}
++                  {field("user", gt`User`, gt`pi, jane or DOMAIN\\jane`)}
++                  {field("host", gt`Host or address`, gt`raspberrypi.local or 192.168.1.20`)}
 +                  {field("port", gt`Port`)}
-+                  {field("name", gt`Name`, gt`Raspberry Pi`)}
++                  {field("name", gt`Name`, gt`Workshop PC`)}
 +                </div>
 +              </>
 +            ) : null}
@@ -30854,7 +31020,7 @@ index 0000000000..567e9bf55a
 +          <Button variant="ghost" onClick={onClose}>
 +            {gt`Close`}
 +          </Button>
-+          <Button disabled={busy || ssh.pub === null} onClick={() => void add()}>
++          <Button disabled={busy || ssh.pub === null || !ready} onClick={() => void add()}>
 +            {busy ? <Spinner aria-hidden /> : null}
 +            {gt`Add and test`}
 +          </Button>
@@ -30892,7 +31058,7 @@ index 0000000000..567e9bf55a
 +        <Input
 +          value={command}
 +          aria-label={gt`Command for ${{ name: host.name }}`}
-+          placeholder={gt`A command, such as uname -a`}
++          placeholder={gt`A command, such as hostname`}
 +          onChange={(event) => setCommand(event.target.value)}
 +        />
 +        <Button type="submit" variant="outline" disabled={running || !command.trim()}>
@@ -31070,7 +31236,7 @@ index 0000000000..567e9bf55a
 +          <div className="flex flex-col gap-1.5 border-b p-3">
 +            <span className="text-muted-foreground text-xs">
 +              {host.user}@{host.host}:{host.port}
-+              {host.test && !host.test.ok ? ` · ${host.test.text}` : null}
++              {host.test ? ` · ${host.test.text}` : null}
 +            </span>
 +            <Copyable text={sshLine(key, host)} label={gt`Copy ssh command`} />
 +          </div>
@@ -32546,11 +32712,11 @@ index 0000000000..d977719819
 +  openFolder(target, FOLDER, { "README.md": GUIDE });
 diff --git a/apps/web/src/mods/builtin/environment/AddButton.tsx b/apps/web/src/mods/builtin/environment/AddButton.tsx
 new file mode 100644
-index 0000000000..97c3b01a7d
+index 0000000000..ca96feb820
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/AddButton.tsx
 @@ -0,0 +1,72 @@
-+/** The plus beside the environments: adds a view of another computer or a Raspberry Pi. */
++/** The plus beside the environments: adds a view of another computer, a device linked one way, or an SSH host. */
 +import { useGT } from "gt-react";
 +import { PlusIcon } from "lucide-react";
 +import { lazy, Suspense, useState } from "react";
@@ -33564,7 +33730,7 @@ index 0000000000..d33a2db226
 +}
 diff --git a/apps/web/src/mods/builtin/environment/Views.tsx b/apps/web/src/mods/builtin/environment/Views.tsx
 new file mode 100644
-index 0000000000..c3e46f34a9
+index 0000000000..d97fa00143
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/environment/Views.tsx
 @@ -0,0 +1,418 @@
@@ -33625,7 +33791,7 @@ index 0000000000..c3e46f34a9
 +const DevicesHost = lazy(() => loadDevices().then((m) => ({ default: m.DevicesHost })));
 +const PiPane = lazy(() => loadDevices().then((m) => ({ default: m.PiPane })));
 +const SshPane = lazy(() => loadDevices().then((m) => ({ default: m.SshPane })));
-+const isPi = (device: DeviceView) => device.id.startsWith("pi:");
++const isPi = (device: DeviceView) => device.id.startsWith("link:");
 +const isSsh = (device: DeviceView) => device.id.startsWith("ssh:");
 +
 +const extraKey = (id: string) => `extra:${id}`;

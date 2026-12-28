@@ -2,6 +2,11 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.1.1, 2026-12-28 (T3 Code 0.1.18)
+
+- **Any device:** the one-way link is no longer only for a Raspberry Pi. **Link a device** gives setup lines for Linux, macOS and Windows; Linux devices share their desktop, and every device gives agents its shell (PowerShell on Windows). Agents' tools are now `device_list`, `device_screenshot`, `device_act` and `device_run`, and the script on the device is `z3-link.mjs`.
+- **SSH to any system:** SSH hosts can be Linux, macOS or Windows. Zenith finds the host's shell (sh, cmd or PowerShell) when it tests the connection, and reads and writes files the way that shell needs. The key setup line comes for Linux and macOS, Windows, and Windows administrators. User names with spaces, `DOMAIN\name` or `name@domain` work.
+
 ## v1.1.0, 2026-12-28 (T3 Code 0.1.18)
 
 - **Other devices in Environments:** a plus beside the environments adds a linked computer as a view next to the sandboxes, with its state, the agents switch, its chats and its screen. The Devices page stays as the overview.
