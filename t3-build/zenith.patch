@@ -12459,7 +12459,7 @@ index a27a0ea46d..f576589715 100644
      case "preview":
        return surface.resourceId === null || typeof surface.resourceId === "string";
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index 2ba9a7b424..fd787ac101 100644
+index 2ba9a7b424..9ee4ab38ca 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -12,6 +12,9 @@ import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/re
@@ -12472,7 +12472,7 @@ index 2ba9a7b424..fd787ac101 100644
  import { isElectron } from "../env";
  import {
    releaseThreadUndoShortcut,
-@@ -40,6 +43,10 @@ import {
+@@ -40,6 +43,11 @@ import {
    usePanelAnimationSettings,
    usePanelNavigationSuppression,
  } from "../panelAnimations";
@@ -12480,10 +12480,11 @@ index 2ba9a7b424..fd787ac101 100644
 +import { PlanSwitcher } from "../mods/builtin/accounts/PlanSwitcher";
 +import { ModCornersHost } from "../mods/ModCornersHost";
 +import { GameHost } from "../mods/builtin/taiko/GameHost";
++import { ZenithKeysHost } from "../zenithKeys/ZenithKeysHost";
  import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
-@@ -439,6 +446,16 @@ export function AppSidebarLayout({
+@@ -439,6 +447,16 @@ export function AppSidebarLayout({
      observedKey: null,
      pendingKey: null,
    }));
@@ -12500,7 +12501,7 @@ index 2ba9a7b424..fd787ac101 100644
    const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
      usePanelAnimationSettings();
    // The rendered route, not the location: a navigation moves the location one commit before
-@@ -446,7 +463,7 @@ export function AppSidebarLayout({
+@@ -446,7 +464,7 @@ export function AppSidebarLayout({
    const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
    const panelAnimationsSuppressed = usePanelNavigationSuppression(
      renderedPathname,
@@ -12509,7 +12510,7 @@ index 2ba9a7b424..fd787ac101 100644
    );
    const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
    const isMacosDesktop = macosDesktopBridge() !== null;
-@@ -481,10 +498,12 @@ export function AppSidebarLayout({
+@@ -481,10 +499,12 @@ export function AppSidebarLayout({
    } as CSSProperties;
  
    return (
@@ -12523,7 +12524,7 @@ index 2ba9a7b424..fd787ac101 100644
          data-window-fullscreen={isWindowFullscreen ? "" : undefined}
          storageKey="chat_thread_sidebar_open"
          style={sidebarProviderStyle}
-@@ -518,6 +537,10 @@ export function AppSidebarLayout({
+@@ -518,6 +538,11 @@ export function AppSidebarLayout({
          ) : null}
          {children}
          <BackgroundThreadAnnouncer />
@@ -12531,6 +12532,7 @@ index 2ba9a7b424..fd787ac101 100644
 +        <ModCornersHost />
 +        <MusicHost />
 +        <PlanSwitcher />
++        <ZenithKeysHost />
          <RecentThreadSwitcher />
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
@@ -12934,8 +12936,21 @@ index c2dc3f3c38..e02ca0eed8 100644
          onConfirm={onConfirmRevertStable}
        />
        {embedded ? null : <LinkPullRequestDialogHost />}
+diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
+index f9132e4cb8..1249f37fdf 100644
+--- a/apps/web/src/components/CommandPalette.logic.ts
++++ b/apps/web/src/components/CommandPalette.logic.ts
+@@ -245,6 +245,8 @@ export interface CommandPaletteItem {
+   readonly titleLeadingContent?: ReactNode;
+   readonly titleTrailingContent?: ReactNode;
+   readonly shortcutCommand?: KeybindingCommand;
++  /** A shown shortcut that isn't a T3 command, such as a Zenith page's. */
++  readonly shortcutText?: string;
+   /** For a command bound only inside a focused panel, the context its shortcut applies in. */
+   readonly shortcutContext?: Partial<ShortcutMatchContext>;
+   readonly secondary?: boolean;
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 176267c239..f6d2c40c39 100644
+index 176267c239..594ec7d680 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -63,6 +63,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -12946,7 +12961,7 @@ index 176267c239..f6d2c40c39 100644
    BotIcon,
    BugIcon,
    ChartNoAxesColumnIcon,
-@@ -303,9 +304,14 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
+@@ -303,9 +304,15 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
  import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
  import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
  import type { ChatComposerHandle } from "./chat/ChatComposer";
@@ -12959,10 +12974,11 @@ index 176267c239..f6d2c40c39 100644
  import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
  import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 +import { selectActiveSpace, useSpacesStore } from "../spaces/spacesStore";
++import { zenithPaletteItems } from "../zenithKeys/paletteItems";
  import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
  import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
  import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
-@@ -705,6 +711,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -705,6 +712,7 @@ function OpenCommandPaletteDialog(props: {
      const draftId = addProjectDraftId;
      const request = Symbol();
      latestProjectOpen.set(draftId, request);
@@ -12970,7 +12986,7 @@ index 176267c239..f6d2c40c39 100644
      let draftProjectChanged = false;
      const assignment =
        draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
-@@ -720,6 +727,11 @@ function OpenCommandPaletteDialog(props: {
+@@ -720,6 +728,11 @@ function OpenCommandPaletteDialog(props: {
            });
      return {
        pathname: router.latestLocation.pathname,
@@ -12982,7 +12998,7 @@ index 176267c239..f6d2c40c39 100644
        claim: () => {
          latestProjectOpen.set(draftId, request);
        },
-@@ -767,6 +779,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -767,6 +780,10 @@ function OpenCommandPaletteDialog(props: {
      created: Project,
      projectOpen: ReturnType<typeof captureProjectOpen>,
    ): Promise<void> => {
@@ -12993,7 +13009,7 @@ index 176267c239..f6d2c40c39 100644
      // Project defaults read the synced record, but a lagging shell must not strand the draft.
      const project =
        addProjectDraftId === null
-@@ -1880,6 +1896,26 @@ function OpenCommandPaletteDialog(props: {
+@@ -1880,6 +1897,26 @@ function OpenCommandPaletteDialog(props: {
          useRightPanelStore.getState().open(threadRef, "subagents");
        },
      });
@@ -13020,7 +13036,21 @@ index 176267c239..f6d2c40c39 100644
    }
  
    if (activeThread !== null && canShareActiveThreadWithGuest) {
-@@ -2474,6 +2510,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -2129,6 +2166,13 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
++  actionItems.push(
++    ...zenithPaletteItems({
++      open: (name) => gt`Open ${{ name }}`,
++      shortcuts: gt`Show keyboard shortcuts`,
++    }),
++  );
++
+   actionItems.push({
+     kind: "action",
+     value: "action:usage",
+@@ -2474,6 +2518,10 @@ function OpenCommandPaletteDialog(props: {
            reportProjectFailure(gt`Failed to unarchive project`, result, messages),
          );
        }
@@ -13031,7 +13061,7 @@ index 176267c239..f6d2c40c39 100644
        if (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) {
          closeProjectView();
          return;
-@@ -2670,7 +2710,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -2670,7 +2718,10 @@ function OpenCommandPaletteDialog(props: {
            name: newProjectName,
            publishTo: newProjectPublishes ? newProjectPublishTarget : null,
          },
@@ -13043,7 +13073,7 @@ index 176267c239..f6d2c40c39 100644
        ),
      );
      newProjectSubmittingRef.current = false;
-@@ -2898,6 +2941,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -2898,6 +2949,7 @@ function OpenCommandPaletteDialog(props: {
        projectRef,
        addProjectDraftId === null ? 3_000 : 6_000,
      ).catch(() => null);
@@ -13051,6 +13081,19 @@ index 176267c239..f6d2c40c39 100644
      const paletteAfterSync = useCommandPaletteStore.getState();
      if (paletteAfterSync.open || paletteAfterSync.session !== paletteAtStart.session) return;
      const navigationResult = await settlePromise(() =>
+diff --git a/apps/web/src/components/CommandPaletteResults.tsx b/apps/web/src/components/CommandPaletteResults.tsx
+index f4262d2ca0..a2d8abc6c7 100644
+--- a/apps/web/src/components/CommandPaletteResults.tsx
++++ b/apps/web/src/components/CommandPaletteResults.tsx
+@@ -341,7 +341,7 @@ const CommandPaletteResultRow = memo(function CommandPaletteResultRow(props: {
+         props.item.shortcutCommand,
+         props.item.shortcutContext && { context: props.item.shortcutContext },
+       )
+-    : null;
++    : (props.item.shortcutText ?? null);
+ 
+   return (
+     <CommandItem
 diff --git a/apps/web/src/components/PersistentThreadTerminals.tsx b/apps/web/src/components/PersistentThreadTerminals.tsx
 index dfe686e0ad..fdee983aa5 100644
 --- a/apps/web/src/components/PersistentThreadTerminals.tsx
@@ -13265,10 +13308,10 @@ index 0933370c41..51f5e9dfad 100644
              browserAvailable={props.browserAvailable}
              terminalAvailable={props.terminalAvailable}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f..b95f43a340 100644
+index 51e109708f..12411c822b 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -134,6 +134,32 @@ import {
+@@ -134,6 +134,33 @@ import {
    type SidebarProjectSnapshot,
  } from "../sidebarProjectGrouping";
  import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
@@ -13284,6 +13327,7 @@ index 51e109708f..b95f43a340 100644
 +import { CalendarButton } from "../mods/builtin/calendar/CalendarButton";
 +import { DevicesButton } from "../mods/builtin/devices/DevicesButton";
 +import { GitHubButton } from "../mods/builtin/github/GitHubButton";
++import { PagesMenuButton } from "./sidebar/PagesMenuButton";
 +import { StudioButton } from "../mods/builtin/studio/StudioButton";
 +import { EnvironmentsButton } from "../mods/builtin/environment/EnvironmentsButton";
 +import { MusicSlot } from "../mods/builtin/music/MusicSlot";
@@ -13301,7 +13345,7 @@ index 51e109708f..b95f43a340 100644
  import {
    getThreadKeysToDeselectAfterDelete,
    useThreadSelectionStore,
-@@ -248,6 +274,7 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sid
+@@ -248,6 +275,7 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sid
  import { deriveProviderEntriesByEnvironment } from "../providerInstances";
  import { useStableCallback } from "../hooks/useStableCallback";
  import {
@@ -13309,7 +13353,7 @@ index 51e109708f..b95f43a340 100644
    resolveSidebarRouteReveal,
    type SidebarRouteReveal,
    useActiveRowReveal,
-@@ -416,6 +443,8 @@ function SidebarSortableContext({
+@@ -416,6 +444,8 @@ function SidebarSortableContext({
  const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
  const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
  const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
@@ -13318,7 +13362,7 @@ index 51e109708f..b95f43a340 100644
  
  const REVEAL_ROW_CLASS_NAME =
    "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
-@@ -534,6 +563,8 @@ function routeThreadOnly(
+@@ -534,6 +564,8 @@ function routeThreadOnly(
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
  function useSidebarThreads(input: {
    readonly projectScopeKey: string | null;
@@ -13327,7 +13371,7 @@ index 51e109708f..b95f43a340 100644
    readonly scopedProjectKeys: ReadonlySet<string> | null;
    readonly serverConfigs: ReadonlySet<EnvironmentId>;
    readonly connectedEnvironmentIds: readonly EnvironmentId[];
-@@ -549,6 +580,7 @@ function useSidebarThreads(input: {
+@@ -549,6 +581,7 @@ function useSidebarThreads(input: {
  }) {
    const {
      projectScopeKey,
@@ -13335,7 +13379,7 @@ index 51e109708f..b95f43a340 100644
      scopedProjectKeys,
      serverConfigs,
      connectedEnvironmentIds,
-@@ -563,7 +595,7 @@ function useSidebarThreads(input: {
+@@ -563,7 +596,7 @@ function useSidebarThreads(input: {
    const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
    // Folders already separate the work, so boring mode has no Working shelf.
    const workingShelfEnabled =
@@ -13344,7 +13388,7 @@ index 51e109708f..b95f43a340 100644
    const inboxReturnsVersion = useSyncExternalStore(
      inboxReturns.subscribe,
      inboxReturns.getSnapshot,
-@@ -609,7 +641,7 @@ function useSidebarThreads(input: {
+@@ -609,7 +642,7 @@ function useSidebarThreads(input: {
      connectedEnvironmentIds,
      optimisticDrop,
      workingShelfEnabled,
@@ -13353,7 +13397,7 @@ index 51e109708f..b95f43a340 100644
      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
    });
  
-@@ -618,7 +650,7 @@ function useSidebarThreads(input: {
+@@ -618,7 +651,7 @@ function useSidebarThreads(input: {
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
@@ -13362,7 +13406,7 @@ index 51e109708f..b95f43a340 100644
        scopedProjectKeys,
      }),
      expanded: settledShelfExpanded,
-@@ -1131,6 +1163,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1131,6 +1164,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    );
    const environmentMachineById = useEnvironmentMachines();
    const projectGroupsRef = useRef(projectGroups);
@@ -13371,7 +13415,7 @@ index 51e109708f..b95f43a340 100644
    const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
    const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
    const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
-@@ -1218,21 +1252,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1218,21 +1253,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // The viewport outlives the scope and does not anchor, so a new list starts at the top.
    const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
      clearSelection();
@@ -13406,7 +13450,7 @@ index 51e109708f..b95f43a340 100644
    const isSearchingThreads = threadSearchQuery.trim().length > 0;
    const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
    const showThreadList = !isSearchingThreads && !showRecentSearches;
-@@ -1242,7 +1285,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1242,7 +1286,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        ? allThreads
        : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
    const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -13415,7 +13459,7 @@ index 51e109708f..b95f43a340 100644
      promotingDraftThreadKeys.length === 0
        ? threads
        : threads.map((thread) =>
-@@ -1254,6 +1297,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1254,6 +1298,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      routeThreadRef === null
        ? null
        : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
@@ -13433,7 +13477,7 @@ index 51e109708f..b95f43a340 100644
    // The open draft's first send names its thread in place; a finalized draft reached by
    // navigation resolves through its redirect instead, and still reveals.
    const routeKeyInPlace = routeDraftThread?.promotedTo != null;
-@@ -1277,7 +1331,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1277,7 +1332,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      routeKey: routeRevealKey,
      routeKeyInPlace,
      isSearching: !showThreadList,
@@ -13448,7 +13492,7 @@ index 51e109708f..b95f43a340 100644
      delegatedUnderParent,
      // An unsent draft's key names no thread, so it never scans the list.
      findThread: (key) =>
-@@ -1285,6 +1345,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1285,6 +1346,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          ? threads.find((candidate) => threadShellKey(candidate) === key)
          : undefined,
    });
@@ -13468,7 +13512,7 @@ index 51e109708f..b95f43a340 100644
    const revealProjectGroup =
      revealHiddenThread === null
        ? undefined
-@@ -1296,20 +1369,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1296,20 +1370,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            ),
          );
    // A thread of an archived or missing project has no scope to add, so all projects show.
@@ -13514,7 +13558,7 @@ index 51e109708f..b95f43a340 100644
    const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
      const keys = filterSidebarProjectScopeKeysByEnvironment({
        groups: projectGroups,
-@@ -1349,7 +1443,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1349,7 +1444,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      if (widenedProjectScopeKeys === null) return;
      clearSelection();
      setPersistedProjectScopeKeys(widenedProjectScopeKeys);
@@ -13524,7 +13568,7 @@ index 51e109708f..b95f43a340 100644
    const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
    const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
    if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
-@@ -1360,7 +1455,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1360,7 +1456,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      setDepartingThreadKey((current) => (current === threadKey ? null : current));
    const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
    const rowLayout = resolveSidebarRowLayout(storedRowLayout);
@@ -13535,7 +13579,7 @@ index 51e109708f..b95f43a340 100644
    const searchEnvironmentLabels =
      environmentLabelById.size > 1
        ? Object.fromEntries(
-@@ -1371,7 +1468,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1371,7 +1469,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          )
        : undefined;
    const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
@@ -13544,7 +13588,7 @@ index 51e109708f..b95f43a340 100644
        ? {}
        : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
      ...(searchEnvironmentLabels === undefined
-@@ -1416,8 +1513,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1416,8 +1514,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        );
      setDraggedProjectKey(null);
    });
@@ -13554,7 +13598,7 @@ index 51e109708f..b95f43a340 100644
      const [entry] = buildSidebarProjectPickerEntries({
        groups: [group],
        preferredProjectRef: resolveThreadActionProjectRef({
-@@ -1425,9 +1521,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1425,9 +1522,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          activeThread: newThreadContext.activeThread ?? undefined,
        }),
      });
@@ -13579,7 +13623,7 @@ index 51e109708f..b95f43a340 100644
    const handleProjectFolderContextMenu = useStableCallback(
      (
        group: SidebarProjectSnapshot,
-@@ -1436,6 +1546,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1436,6 +1547,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      ) => {
        const api = readLocalApi();
        if (!api) return;
@@ -13587,7 +13631,7 @@ index 51e109708f..b95f43a340 100644
        void (async () => {
          const clicked = await settlePromise(() =>
            api.contextMenu.show(
-@@ -1449,6 +1560,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1449,6 +1561,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        : { id: "pin", label: gt`Pin project`, icon: "pin" },
                    ]
                  : []),
@@ -13618,7 +13662,7 @@ index 51e109708f..b95f43a340 100644
                { id: "project-settings", label: gt`Project settings`, icon: "settings" },
              ],
              position,
-@@ -1470,7 +1605,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1470,7 +1606,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "project-settings":
              openProjectSettings(group);
              return;
@@ -13642,7 +13686,7 @@ index 51e109708f..b95f43a340 100644
        })();
      },
    );
-@@ -1514,6 +1665,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1514,6 +1666,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      activeKeys,
    } = useSidebarThreads({
      projectScopeKey,
@@ -13650,7 +13694,7 @@ index 51e109708f..b95f43a340 100644
      scopedProjectKeys,
      serverConfigs,
      connectedEnvironmentIds,
-@@ -1522,14 +1674,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1522,14 +1675,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      delegatedUnderParent,
      routeRowThreadKey,
      departingThreadKey,
@@ -13673,7 +13717,7 @@ index 51e109708f..b95f43a340 100644
    });
  
    const setThreadGroups = useSetThreadGroups();
-@@ -1683,7 +1836,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1683,7 +1837,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
  
    const { draftIds, routeDraftComposer } = useSidebarDrafts(
@@ -13682,7 +13726,7 @@ index 51e109708f..b95f43a340 100644
      routeDraftIdForRows,
      draftTerminalLabels,
      excludedEnvironmentIds,
-@@ -2083,6 +2236,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2083,6 +2237,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    };
  
@@ -13696,7 +13740,7 @@ index 51e109708f..b95f43a340 100644
    const attachTreeRef = (node: HTMLUListElement) => {
      const detachMotion = attachListMotionRef(node);
      const detachTree = attachSidebarTree(node);
-@@ -2207,17 +2367,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2207,17 +2368,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          scroll.outside = false;
          scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
        }
@@ -13717,7 +13761,7 @@ index 51e109708f..b95f43a340 100644
      const threads = contextDragThreads();
      const dragKey = contextDragKeyRef.current ?? "";
      const threadRef = parseScopedThreadKey(dragKey);
-@@ -2506,15 +2661,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2506,15 +2662,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const showEmptyState = useComposerDraftStore(
      (store) =>
        canShowEmptyState &&
@@ -13743,7 +13787,7 @@ index 51e109708f..b95f43a340 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
      const rowsOf = (
-@@ -2575,6 +2731,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2575,6 +2732,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        items.push({ kind: "marker", marker: "snoozed-header" });
        items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
      }
@@ -13751,7 +13795,7 @@ index 51e109708f..b95f43a340 100644
      items.push({ kind: "marker", marker: "settled-header" });
      const settledRows = rowsOf(renderedSettledThreads, "settled");
      items.push({ kind: "marker", marker: "settled-placeholder" });
-@@ -3738,9 +3895,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3738,9 +3896,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      : null;
  
    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
@@ -13764,7 +13808,7 @@ index 51e109708f..b95f43a340 100644
      scopeGroups.length,
      projectGroups.length,
    );
-@@ -3748,7 +3906,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3748,7 +3907,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      const scopedProjectRef = resolveScopedNewThreadProjectRef({
        shiftKey: event?.shiftKey ?? false,
        scopedProjectGroups:
@@ -13773,7 +13817,7 @@ index 51e109708f..b95f43a340 100644
            ? scopeGroups
            : boringSidebarEnabled
              ? []
-@@ -3875,6 +4033,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3875,6 +4034,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  </SharedTooltipTrigger>
                </div>
              ) : null}
@@ -13792,6 +13836,7 @@ index 51e109708f..b95f43a340 100644
 +              <DevicesButton />
 +              <StudioButton />
 +              <GitHubButton />
++              <PagesMenuButton />
 +              <FirstCaptainButton groups={scopeGroups} />
 +            </div>
 +            <MusicSlot zone="left" className="my-2 h-35 shrink-0" />
@@ -13805,7 +13850,7 @@ index 51e109708f..b95f43a340 100644
            </SidebarGroup>
          }
        >
-@@ -3973,6 +4156,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3973,6 +4158,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      <T>Add project</T>
                    </button>
                  </>
@@ -13835,7 +13880,7 @@ index 51e109708f..b95f43a340 100644
                ) : scopedProjectGroups.length > 0 ? (
                  <>
                    <span>
-@@ -3992,7 +4198,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3992,7 +4200,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      <T>Show all projects</T>
                    </button>
                  </>
@@ -13844,7 +13889,7 @@ index 51e109708f..b95f43a340 100644
                  <>
                    <span>
                      <T>No threads in the selected environments</T>
-@@ -4032,11 +4238,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4032,11 +4240,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                >
                  <ul
                    ref={attachTreeRef}
@@ -13858,7 +13903,7 @@ index 51e109708f..b95f43a340 100644
                      sidebarListItems.length > 0 && "flex-1",
                      actionSweep !== null && "**:pointer-events-none",
                      // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
-@@ -4087,6 +4294,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4087,6 +4296,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            sortableDisabled={
                              renamingThreadKey === threadKey ||
                              !draggableThreadKeys.has(threadKey) ||
@@ -13867,7 +13912,7 @@ index 51e109708f..b95f43a340 100644
                              optimisticDrop !== null
                            }
                            thread={thread}
-@@ -4312,6 +4521,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4312,6 +4523,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                onDropProject={dropProject}
                                onToggle={toggleProjectFolder}
                                onNewThread={startThreadInProjectFolder}
@@ -13876,7 +13921,7 @@ index 51e109708f..b95f43a340 100644
                                onContextMenu={handleProjectFolderContextMenu}
                              />,
                            );
-@@ -4507,6 +4718,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4507,6 +4720,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            ) : null}
          </SidebarGroup>
        </SidebarContent>
@@ -16142,6 +16187,26 @@ index 0000000000..f91e8f0c76
 +    </>
 +  );
 +}
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.tsx b/apps/web/src/components/settings/KeybindingsSettings.tsx
+index a23471053e..5372ccdf7a 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.tsx
++++ b/apps/web/src/components/settings/KeybindingsSettings.tsx
+@@ -107,6 +107,7 @@ import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { useAtomCommand } from "../../state/use-atom-command";
++import { ZenithShortcutsSection } from "../../zenithKeys/ZenithShortcutsSection";
+ 
+ function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
+   const parts = formatShortcutKeyParts(shortcut);
+@@ -1757,6 +1758,7 @@ export function KeybindingsSettingsPanel() {
+                 : gt`This connection can view keybindings but cannot change them.`}
+         </p>
+       ) : null}
++      <ZenithShortcutsSection query={query} />
+       <div inert={!canWriteSettings} className="flex flex-col gap-8">
+         {isAddingBinding ? (
+           <SettingsGroup>
 diff --git a/apps/web/src/components/settings/LoadBalancingSettings.tsx b/apps/web/src/components/settings/LoadBalancingSettings.tsx
 index f3f4da0b19..c927714082 100644
 --- a/apps/web/src/components/settings/LoadBalancingSettings.tsx
@@ -16501,6 +16566,182 @@ index a00f440cc9..6e7e2f10f9 100644
        (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
        (!item.macOnly || isMacPlatform(platform)) &&
        (!item.nonMacOnly || !isMacPlatform(platform)) &&
+diff --git a/apps/web/src/components/sidebar/PagesMenuButton.tsx b/apps/web/src/components/sidebar/PagesMenuButton.tsx
+new file mode 100644
+index 0000000000..262eac2517
+--- /dev/null
++++ b/apps/web/src/components/sidebar/PagesMenuButton.tsx
+@@ -0,0 +1,170 @@
++import { useLocation, useNavigate } from "@tanstack/react-router";
++import { useGT } from "gt-react";
++import { KeyboardIcon, LayoutGridIcon, PinIcon, PuzzleIcon } from "lucide-react";
++
++import { useStableCallback } from "../../hooks/useStableCallback";
++import { labelOf, withShortcut } from "../../zenithKeys/labels";
++import {
++  groupOf,
++  readPage,
++  usePagesStore,
++  type PageGroup,
++  type PagePath,
++} from "../../zenithKeys/pages";
++import {
++  useShortcutsStore,
++  useShortcutText,
++  useZenithAction,
++  shortcutOf,
++} from "../../zenithKeys/registry";
++import {
++  Menu,
++  MenuCheckboxItem,
++  MenuGroup,
++  MenuGroupLabel,
++  MenuItem,
++  MenuItemLabel,
++  MenuPopup,
++  MenuSeparator,
++  MenuShortcut,
++  MenuSub,
++  MenuSubPopup,
++  MenuSubTrigger,
++  MenuTrigger,
++} from "../ui/menu";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
++
++const GROUPS: readonly PageGroup[] = ["plan", "work", "make"];
++
++/** Every page in one grouped menu; the row above keeps only the pinned ones. */
++export function PagesMenuButton() {
++  const gt = useGT();
++  const navigate = useNavigate();
++  const { isMobile, setOpenMobile } = useSidebarMobile();
++  const available = usePagesStore((state) => state.available);
++  const pinned = usePagesStore((state) => state.pinned);
++  const open = usePagesStore((state) => state.menuOpen);
++  const setOpen = usePagesStore((state) => state.setMenuOpen);
++  const togglePinned = usePagesStore((state) => state.togglePinned);
++  const overrides = useShortcutsStore((state) => state.overrides);
++  const actions = useShortcutsStore((state) => state.actions);
++  const path = useLocation({ select: (location) => location.pathname.replace(/\/$/, "") });
++  const toggle = useStableCallback(() => setOpen(!usePagesStore.getState().menuOpen));
++  useZenithAction(
++    { id: "zenith.pages", title: gt`Pages menu`, section: "zenith", defaultShortcut: "alt+m" },
++    toggle,
++  );
++  const shortcut = useShortcutText("zenith.pages", "alt+m");
++  const listShortcut = useShortcutText("zenith.shortcuts", "mod+/");
++  if (available.length === 0) return null;
++
++  const groupTitle: Record<PageGroup, string> = {
++    plan: gt`Plan`,
++    work: gt`Work`,
++    make: gt`Make`,
++  };
++  const tucked = available.filter((to) => !pinned.includes(to));
++  const current = tucked.includes(path as PagePath) ? readPage(path as PagePath) : undefined;
++  const goTo = (to: PagePath) => {
++    readPage(to)?.open();
++  };
++  const leaveMobile = () => {
++    if (isMobile) setOpenMobile(false);
++  };
++
++  return (
++    <Menu open={open} onOpenChange={setOpen}>
++      <SharedTooltipTrigger
++        render={
++          <MenuTrigger
++            render={
++              <SidebarMenuButton type="button" size="page" isActive={current !== undefined} />
++            }
++            aria-label={gt`Pages`}
++          />
++        }
++        label={withShortcut(
++          current ? gt`${{ name: current.name }}, and the other pages` : gt`All pages`,
++          shortcut,
++        )}
++      >
++        {current?.icon ?? <LayoutGridIcon aria-hidden />}
++        {tucked.length > 0 && current === undefined ? (
++          <span className="text-xs tabular-nums">{tucked.length}</span>
++        ) : null}
++      </SharedTooltipTrigger>
++      <MenuPopup align="start" className="min-w-56">
++        {GROUPS.map((group, index) => {
++          const pages = available.filter((to) => groupOf(to) === group);
++          if (pages.length === 0) return null;
++          return (
++            <MenuGroup key={group}>
++              {index > 0 ? <MenuSeparator /> : null}
++              <MenuGroupLabel>{groupTitle[group]}</MenuGroupLabel>
++              {pages.map((to) => {
++                const page = readPage(to);
++                if (page === undefined) return null;
++                const action = actions.find((candidate) => candidate.id === `page:${to}`);
++                const pageShortcut = action === undefined ? null : shortcutOf(action, overrides);
++                return (
++                  <MenuItem
++                    key={to}
++                    onClick={() => goTo(to)}
++                    aria-current={path === to ? "page" : undefined}
++                  >
++                    {page.icon}
++                    <MenuItemLabel>{page.name}</MenuItemLabel>
++                    {page.count > 0 ? (
++                      <span className="text-xs text-muted-foreground tabular-nums">
++                        {page.count}
++                      </span>
++                    ) : null}
++                    {pageShortcut ? <MenuShortcut>{labelOf(pageShortcut)}</MenuShortcut> : null}
++                  </MenuItem>
++                );
++              })}
++            </MenuGroup>
++          );
++        })}
++        <MenuSeparator />
++        <MenuSub>
++          <MenuSubTrigger>
++            <PinIcon aria-hidden />
++            <MenuItemLabel>{gt`Pin to sidebar`}</MenuItemLabel>
++          </MenuSubTrigger>
++          <MenuSubPopup>
++            {available.map((to) => (
++              <MenuCheckboxItem
++                key={to}
++                checked={pinned.includes(to)}
++                onCheckedChange={() => togglePinned(to)}
++              >
++                {readPage(to)?.name ?? to}
++              </MenuCheckboxItem>
++            ))}
++          </MenuSubPopup>
++        </MenuSub>
++        <MenuItem
++          onClick={() => {
++            leaveMobile();
++            useShortcutsStore.getState().setOverlayOpen(true);
++          }}
++        >
++          <KeyboardIcon aria-hidden />
++          <MenuItemLabel>{gt`Keyboard shortcuts`}</MenuItemLabel>
++          {listShortcut ? <MenuShortcut>{labelOf(listShortcut)}</MenuShortcut> : null}
++        </MenuItem>
++        <MenuItem
++          onClick={() => {
++            leaveMobile();
++            void navigate({ to: "/settings/mods" });
++          }}
++        >
++          <PuzzleIcon aria-hidden />
++          <MenuItemLabel>{gt`Switch pages on or off`}</MenuItemLabel>
++        </MenuItem>
++      </MenuPopup>
++    </Menu>
++  );
++}
 diff --git a/apps/web/src/components/sidebar/PlanUsageRow.tsx b/apps/web/src/components/sidebar/PlanUsageRow.tsx
 new file mode 100644
 index 0000000000..46b7fc2941
@@ -16814,7 +17055,7 @@ index 8999090de9..43d5d9e389 100644
        </div>
 diff --git a/apps/web/src/components/sidebar/SidebarPageButton.tsx b/apps/web/src/components/sidebar/SidebarPageButton.tsx
 new file mode 100644
-index 0000000000..5bb8e9d8ec
+index 0000000000..b6a4d07bc4
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarPageButton.tsx
 @@ -0,0 +1,84 @@
@@ -16822,12 +17063,17 @@ index 0000000000..5bb8e9d8ec
 +import { useEffect, type ReactNode } from "react";
 +
 +import { useStableCallback } from "../../hooks/useStableCallback";
-+import { isTerminalFocused } from "../../lib/terminalFocus";
++import { defaultPageShortcut, withShortcut } from "../../zenithKeys/labels";
++import { dropPage, putPage, usePagesStore, type PagePath } from "../../zenithKeys/pages";
++import { useShortcutText, useZenithAction } from "../../zenithKeys/registry";
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 +import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 +import { useNavigateToMainApp } from "./mainAppLocation";
 +
-+/** Opens a page from the sidebar, or with Alt and a key; again returns to the chat. */
++/**
++ * Opens a page from the sidebar, or with its shortcut; again returns to the chat.
++ * A page that isn't pinned draws nothing here and is listed in the Pages menu instead.
++ */
 +export function SidebarPageButton({
 +  to,
 +  keyCode,
@@ -16838,15 +17084,7 @@ index 0000000000..5bb8e9d8ec
 +  count = 0,
 +  badge = null,
 +}: {
-+  to:
-+    | "/tasks"
-+    | "/notes"
-+    | "/calendar"
-+    | "/environments"
-+    | "/accounts"
-+    | "/devices"
-+    | "/studio"
-+    | "/github";
++  to: PagePath;
 +  keyCode: string;
 +  icon: ReactNode;
 +  name: string;
@@ -16862,25 +17100,28 @@ index 0000000000..5bb8e9d8ec
 +  const active = useLocation({
 +    select: (location) => location.pathname.replace(/\/$/, "") === to,
 +  });
++  const pinned = usePagesStore((state) => state.pinned.includes(to));
 +  const toggle = useStableCallback(() => {
 +    if (isMobile) setOpenMobile(false);
 +    if (active) void navigateToMainApp();
 +    else void navigate({ to });
 +  });
++  const open = useStableCallback(() => {
++    if (isMobile) setOpenMobile(false);
++    if (!active) void navigate({ to });
++  });
++  const defaultShortcut = defaultPageShortcut(keyCode);
++  useZenithAction({ id: `page:${to}`, title: name, section: "pages", defaultShortcut }, toggle);
++  const shortcut = useShortcutText(`page:${to}`, defaultShortcut);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the Pages menu's copy of this page current
++  useEffect(() => {
++    putPage({ to, name, icon, count, badge, open });
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes the page out of the Pages menu when it is switched off
++  useEffect(() => () => dropPage(to), [to]);
 +  /** The page is there by the time of the click. */
 +  const prepare = () => void router.preloadRoute({ to }).catch(() => {});
-+  const toggleByKey = useStableCallback((event: KeyboardEvent) => {
-+    if (event.code !== keyCode || !event.altKey) return;
-+    if (event.ctrlKey || event.metaKey || event.shiftKey || isTerminalFocused()) return;
-+    event.preventDefault();
-+    event.stopPropagation();
-+    if (!event.repeat) toggle();
-+  });
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the window's keydown for the page's shortcut
-+  useEffect(() => {
-+    window.addEventListener("keydown", toggleByKey, true);
-+    return () => window.removeEventListener("keydown", toggleByKey, true);
-+  }, [toggleByKey]);
++  if (!pinned) return null;
 +  return (
 +    <SharedTooltipTrigger
 +      render={
@@ -16893,7 +17134,7 @@ index 0000000000..5bb8e9d8ec
 +          size="page"
 +        />
 +      }
-+      label={active ? closeLabel : openLabel}
++      label={withShortcut(active ? closeLabel : openLabel, shortcut)}
 +    >
 +      {icon}
 +      <span className="sr-only">{name}</span>
@@ -98982,18 +99223,17 @@ index 0000000000..3f840dce14
 +}
 diff --git a/apps/web/src/spaces/InboxButton.tsx b/apps/web/src/spaces/InboxButton.tsx
 new file mode 100644
-index 0000000000..4ee6465779
+index 0000000000..f2a4bb960a
 --- /dev/null
 +++ b/apps/web/src/spaces/InboxButton.tsx
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,43 @@
 +import { useGT } from "gt-react";
 +import { InboxIcon } from "lucide-react";
-+import { useEffect } from "react";
 +
 +import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 +import { SidebarMenuButton } from "../components/ui/sidebar";
-+import { useStableCallback } from "../hooks/useStableCallback";
-+import { isTerminalFocused } from "../lib/terminalFocus";
++import { withShortcut } from "../zenithKeys/labels";
++import { useShortcutText, useZenithAction } from "../zenithKeys/registry";
 +
 +/** Switches the list to the threads that need the user, from every project. */
 +export function InboxButton({
@@ -99006,18 +99246,11 @@ index 0000000000..4ee6465779
 +  onToggle: () => void;
 +}) {
 +  const gt = useGT();
-+  const toggleByKey = useStableCallback((event: KeyboardEvent) => {
-+    if (event.code !== "KeyI" || !event.altKey) return;
-+    if (event.ctrlKey || event.metaKey || event.shiftKey || isTerminalFocused()) return;
-+    event.preventDefault();
-+    event.stopPropagation();
-+    if (!event.repeat) onToggle();
-+  });
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the window's keydown for the Inbox shortcut
-+  useEffect(() => {
-+    window.addEventListener("keydown", toggleByKey, true);
-+    return () => window.removeEventListener("keydown", toggleByKey, true);
-+  }, [toggleByKey]);
++  useZenithAction(
++    { id: "zenith.inbox", title: gt`Inbox`, section: "pages", defaultShortcut: "alt+i" },
++    onToggle,
++  );
++  const shortcut = useShortcutText("zenith.inbox", "alt+i");
 +  return (
 +    <SharedTooltipTrigger
 +      render={
@@ -99029,7 +99262,7 @@ index 0000000000..4ee6465779
 +          size="page"
 +        />
 +      }
-+      label={active ? gt`Close Inbox (Alt+I)` : gt`Show only threads that need you (Alt+I)`}
++      label={withShortcut(active ? gt`Close Inbox` : gt`Show only threads that need you`, shortcut)}
 +    >
 +      <InboxIcon aria-hidden />
 +      <span className="sr-only">{gt`Inbox`}</span>
@@ -103799,6 +104032,1384 @@ index 0000000000..d47fbf1db3
 +  });
 +  return applied;
 +}
+diff --git a/apps/web/src/zenithKeys/ShortcutEditor.tsx b/apps/web/src/zenithKeys/ShortcutEditor.tsx
+new file mode 100644
+index 0000000000..b70a2f5915
+--- /dev/null
++++ b/apps/web/src/zenithKeys/ShortcutEditor.tsx
+@@ -0,0 +1,139 @@
++/** A shortcut you can click and change, with what else wants the same keys. */
++import { useAtomValue } from "@effect/atom-react";
++import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
++import { useGT } from "gt-react";
++import { RotateCcwIcon } from "lucide-react";
++import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
++
++import { commandLabel } from "../components/settings/KeybindingsSettings.logic";
++import { Button } from "../components/ui/button";
++import { Kbd, KbdGroup } from "../components/ui/kbd";
++import { primaryServerKeybindingsAtom } from "../state/server";
++import { clashesFor, type ShortcutClash } from "./clashes";
++import { shortcutFromEvent } from "./keys";
++import { labelPartsOf, onMac } from "./labels";
++import { useShortcutsStore, useShortcutText, type ZenithActionSpec } from "./registry";
++
++export function ShortcutKeys({ shortcut, className }: { shortcut: string; className?: string }) {
++  return (
++    <KbdGroup className={className}>
++      {labelPartsOf(shortcut).map((part) => (
++        <Kbd key={part}>{part}</Kbd>
++      ))}
++    </KbdGroup>
++  );
++}
++
++export function ShortcutRecorder({ spec }: { spec: ZenithActionSpec }) {
++  const gt = useGT();
++  const [recording, setRecording] = useState(false);
++  const shortcut = useShortcutText(spec.id, spec.defaultShortcut);
++  const setShortcut = useShortcutsStore((state) => state.setShortcut);
++  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
++    if (!recording) return;
++    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
++    // [cheesecake] plain Tab still moves on
++    if (plain && event.key === "Tab") return;
++    event.preventDefault();
++    event.stopPropagation();
++    if (plain && event.key === "Escape") {
++      setRecording(false);
++      return;
++    }
++    if (plain && (event.key === "Backspace" || event.key === "Delete")) {
++      setShortcut(spec.id, null);
++      setRecording(false);
++      return;
++    }
++    const next = shortcutFromEvent(event.nativeEvent, onMac());
++    if (next === null) return;
++    setShortcut(spec.id, next);
++    setRecording(false);
++  };
++  return (
++    <Button
++      type="button"
++      variant={recording ? "secondary" : "outline"}
++      size="sm"
++      data-keybinding-capture=""
++      aria-label={
++        recording
++          ? gt`Press the new shortcut for ${{ name: spec.title }}. Escape cancels, Backspace clears.`
++          : gt`Change the shortcut for ${{ name: spec.title }}`
++      }
++      aria-pressed={recording}
++      className="min-w-20 justify-center"
++      onClick={() => setRecording((was) => !was)}
++      onBlur={() => setRecording(false)}
++      onKeyDown={onKeyDown}
++    >
++      {recording ? (
++        <span className="text-xs text-muted-foreground">{gt`Press keys…`}</span>
++      ) : shortcut === null ? (
++        <span className="text-xs text-muted-foreground">{gt`Not set`}</span>
++      ) : (
++        <ShortcutKeys shortcut={shortcut} />
++      )}
++    </Button>
++  );
++}
++
++export function ResetShortcutButton({ spec }: { spec: ZenithActionSpec }) {
++  const gt = useGT();
++  const changed = useShortcutsStore((state) => spec.id in state.overrides);
++  const reset = useShortcutsStore((state) => state.resetShortcut);
++  if (!changed) return null;
++  return (
++    <Button
++      type="button"
++      variant="ghost-muted"
++      size="icon-xs"
++      aria-label={gt`Reset ${{ name: spec.title }} to its default`}
++      onClick={() => reset(spec.id)}
++    >
++      <RotateCcwIcon aria-hidden />
++    </Button>
++  );
++}
++
++export function useClashes(spec: ZenithActionSpec): ShortcutClash[] {
++  const shortcut = useShortcutText(spec.id, spec.defaultShortcut);
++  const actions = useShortcutsStore((state) => state.actions);
++  const overrides = useShortcutsStore((state) => state.overrides);
++  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
++  if (shortcut === null) return [];
++  return clashesFor({
++    id: spec.id,
++    shortcut,
++    actions,
++    overrides,
++    keybindings,
++    isMac: onMac(),
++    commandLabel: (command: KeybindingCommand) => commandLabel(command),
++  });
++}
++
++export function ClashNotes({ spec }: { spec: ZenithActionSpec }) {
++  const gt = useGT();
++  const clashes = useClashes(spec);
++  if (clashes.length === 0) return null;
++  const line = (clash: ShortcutClash) => {
++    switch (clash.kind) {
++      case "zenith":
++        return gt`Also set for ${{ name: clash.what }}.`;
++      case "spaces":
++        return gt`Also picks a space; this one comes first.`;
++      case "t3":
++        return gt`T3 uses it for ${{ name: clash.what }}; this one comes first.`;
++      case "system":
++        return gt`May be taken first by ${{ name: clash.what }}.`;
++      case "typing":
++        return gt`Works only when you aren't typing in a text box.`;
++    }
++  };
++  return (
++    <span className="block text-xs text-warning-foreground">
++      {clashes.map((clash) => line(clash)).join(" ")}
++    </span>
++  );
++}
+diff --git a/apps/web/src/zenithKeys/ShortcutsOverlay.tsx b/apps/web/src/zenithKeys/ShortcutsOverlay.tsx
+new file mode 100644
+index 0000000000..d8dcd39bdf
+--- /dev/null
++++ b/apps/web/src/zenithKeys/ShortcutsOverlay.tsx
+@@ -0,0 +1,188 @@
++/** Every shortcut on one sheet: Zenith's can change here, T3's are listed with a way to change them. */
++import { useAtomValue } from "@effect/atom-react";
++import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
++import { useNavigate } from "@tanstack/react-router";
++import { useGT } from "gt-react";
++import { useState } from "react";
++
++import { commandLabel } from "../components/settings/KeybindingsSettings.logic";
++import { Button } from "../components/ui/button";
++import {
++  Dialog,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../components/ui/dialog";
++import { Input } from "../components/ui/input";
++import { Kbd } from "../components/ui/kbd";
++import { shortcutLabelForCommand } from "../keybindings";
++import { primaryServerKeybindingsAtom } from "../state/server";
++import { sortedActions } from "./order";
++import { useShortcutsStore, type ZenithActionSpec } from "./registry";
++import { ClashNotes, ResetShortcutButton, ShortcutRecorder } from "./ShortcutEditor";
++
++// [cheesecake] the T3 shortcuts worth knowing by heart
++const T3_COMMANDS: readonly KeybindingCommand[] = [
++  "commandPalette.toggle",
++  "chat.new",
++  "sidebar.toggle",
++  "rightPanel.toggle",
++  "terminal.toggle",
++  "diff.toggle",
++  "filePicker.toggle",
++  "projectSearch.toggle",
++  "chat.find",
++  "modelPicker.toggle",
++  "thread.previous",
++  "thread.next",
++  "navigation.back",
++  "navigation.forward",
++  "view.reopenClosed",
++  "usage.open",
++];
++
++function Row({ spec }: { spec: ZenithActionSpec }) {
++  return (
++    <li className="flex items-center justify-between gap-3 py-1.5">
++      <span className="min-w-0">
++        <span className="block truncate text-sm">{spec.title}</span>
++        <ClashNotes spec={spec} />
++      </span>
++      <span className="flex shrink-0 items-center gap-1">
++        <ResetShortcutButton spec={spec} />
++        <ShortcutRecorder spec={spec} />
++      </span>
++    </li>
++  );
++}
++
++function Heading({ children }: { children: string }) {
++  return (
++    <h3 className="pt-4 pb-1 text-xs font-medium text-muted-foreground first:pt-0">{children}</h3>
++  );
++}
++
++export default function ShortcutsOverlay() {
++  const gt = useGT();
++  const navigate = useNavigate();
++  const open = useShortcutsStore((state) => state.overlayOpen);
++  const setOpen = useShortcutsStore((state) => state.setOverlayOpen);
++  const actions = useShortcutsStore((state) => state.actions);
++  const changed = useShortcutsStore((state) => Object.keys(state.overrides).length > 0);
++  const resetAll = useShortcutsStore((state) => state.resetAll);
++  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
++  const [query, setQuery] = useState("");
++  const needle = query.trim().toLowerCase();
++  const fits = (title: string) => needle === "" || title.toLowerCase().includes(needle);
++
++  const pages = sortedActions(actions, "pages").filter((spec) => fits(spec.title));
++  const zenith = sortedActions(actions, "zenith").filter((spec) => fits(spec.title));
++  const t3 = T3_COMMANDS.map((command) => ({
++    command,
++    title: commandLabel(command),
++    label: shortcutLabelForCommand(keybindings, command),
++  })).filter((row) => row.label !== null && fits(row.title));
++  const spacesTitle = gt`Pick a space (0 shows every project)`;
++  const showSpaces = fits(spacesTitle) || fits("spaces");
++
++  return (
++    <Dialog open={open} onOpenChange={setOpen}>
++      <DialogPopup className="sm:max-w-xl">
++        <DialogHeader>
++          <DialogTitle>{gt`Keyboard shortcuts`}</DialogTitle>
++          <DialogDescription>
++            {gt`Click a Zenith shortcut and press the new keys. Escape cancels, Backspace clears it.`}
++          </DialogDescription>
++        </DialogHeader>
++        <DialogPanel>
++          <Input
++            type="search"
++            autoFocus
++            value={query}
++            placeholder={gt`Search shortcuts`}
++            aria-label={gt`Search shortcuts`}
++            onChange={(event) => setQuery(event.target.value)}
++          />
++          <div>
++            {pages.length > 0 ? (
++              <>
++                <Heading>{gt`Pages`}</Heading>
++                <ul className="divide-y divide-border">
++                  {pages.map((spec) => (
++                    <Row key={spec.id} spec={spec} />
++                  ))}
++                </ul>
++              </>
++            ) : null}
++            {zenith.length > 0 ? (
++              <>
++                <Heading>{gt`Zenith`}</Heading>
++                <ul className="divide-y divide-border">
++                  {zenith.map((spec) => (
++                    <Row key={spec.id} spec={spec} />
++                  ))}
++                </ul>
++                <p className="pt-1 text-xs text-muted-foreground">
++                  {gt`? also opens this list when you aren't typing.`}
++                </p>
++              </>
++            ) : null}
++            {showSpaces ? (
++              <>
++                <Heading>{gt`Spaces`}</Heading>
++                <ul>
++                  <li className="flex items-center justify-between gap-3 py-1.5 text-sm">
++                    <span>{spacesTitle}</span>
++                    <Kbd>{gt`Alt+0 to 9`}</Kbd>
++                  </li>
++                </ul>
++              </>
++            ) : null}
++            {t3.length > 0 ? (
++              <>
++                <Heading>{gt`T3 Code`}</Heading>
++                <ul className="divide-y divide-border">
++                  {t3.map((row) => (
++                    <li
++                      key={row.command}
++                      className="flex items-center justify-between gap-3 py-1.5 text-sm"
++                    >
++                      <span className="min-w-0 truncate">{row.title}</span>
++                      <Kbd>{row.label}</Kbd>
++                    </li>
++                  ))}
++                </ul>
++              </>
++            ) : null}
++            {pages.length + zenith.length + t3.length === 0 && !showSpaces ? (
++              <p className="py-8 text-center text-sm text-muted-foreground">{gt`No shortcut matches.`}</p>
++            ) : null}
++          </div>
++        </DialogPanel>
++        <DialogFooter>
++          <Button
++            type="button"
++            variant="ghost"
++            onClick={() => {
++              setOpen(false);
++              void navigate({ to: "/settings/keybindings" });
++            }}
++          >
++            {gt`All T3 shortcuts`}
++          </Button>
++          {changed ? (
++            <Button type="button" variant="outline" onClick={resetAll}>
++              {gt`Reset Zenith shortcuts`}
++            </Button>
++          ) : null}
++          <Button type="button" onClick={() => setOpen(false)}>
++            {gt`Done`}
++          </Button>
++        </DialogFooter>
++      </DialogPopup>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/zenithKeys/ZenithKeysHost.tsx b/apps/web/src/zenithKeys/ZenithKeysHost.tsx
+new file mode 100644
+index 0000000000..f91962ca34
+--- /dev/null
++++ b/apps/web/src/zenithKeys/ZenithKeysHost.tsx
+@@ -0,0 +1,65 @@
++/** One listener for every Zenith shortcut, and the shortcut list. */
++import { useGT } from "gt-react";
++import { lazy, Suspense, useEffect, useState } from "react";
++
++import { isInsideKeybindingCapture } from "../shortcuts/dispatcher";
++import { isEditableFocused } from "../lib/editableFocus";
++import { isTerminalFocused } from "../lib/terminalFocus";
++import { shortcutFromEvent, typesText } from "./keys";
++import { onMac } from "./labels";
++import { actionForShortcut, useShortcutsStore, useZenithAction } from "./registry";
++
++const ShortcutsOverlay = lazy(() => import("./ShortcutsOverlay"));
++
++// [cheesecake] fixed extra key for the list, outside text boxes
++const LIST_ALIAS = "shift+/";
++
++export function handleZenithKey(event: KeyboardEvent): void {
++  if (event.isComposing || event.defaultPrevented) return;
++  if (isInsideKeybindingCapture(event.target) || isTerminalFocused()) return;
++  const shortcut = shortcutFromEvent(event, onMac());
++  if (shortcut === null) return;
++  const action = actionForShortcut(shortcut);
++  const typing = isEditableFocused(event.target);
++  if (action === undefined) {
++    if (shortcut !== LIST_ALIAS || typing) return;
++    event.preventDefault();
++    if (!event.repeat) useShortcutsStore.getState().setOverlayOpen(true);
++    return;
++  }
++  if (typing && typesText(shortcut)) return;
++  event.preventDefault();
++  event.stopPropagation();
++  if (!event.repeat) action.run();
++}
++
++export function ZenithKeysHost() {
++  const gt = useGT();
++  const open = useShortcutsStore((state) => state.overlayOpen);
++  // [cheesecake] load the list's code the first time it opens, keep it after
++  const [loaded, setLoaded] = useState(false);
++  if (open && !loaded) setLoaded(true);
++  useZenithAction(
++    {
++      id: "zenith.shortcuts",
++      title: gt`Keyboard shortcuts`,
++      section: "zenith",
++      defaultShortcut: "mod+/",
++    },
++    () => {
++      const store = useShortcutsStore.getState();
++      store.setOverlayOpen(!store.overlayOpen);
++    },
++  );
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one window keydown listener for every Zenith shortcut
++  useEffect(() => {
++    window.addEventListener("keydown", handleZenithKey, true);
++    return () => window.removeEventListener("keydown", handleZenithKey, true);
++  }, []);
++  if (!loaded) return null;
++  return (
++    <Suspense fallback={null}>
++      <ShortcutsOverlay />
++    </Suspense>
++  );
++}
+diff --git a/apps/web/src/zenithKeys/ZenithShortcutsSection.tsx b/apps/web/src/zenithKeys/ZenithShortcutsSection.tsx
+new file mode 100644
+index 0000000000..a6ae7dc9c3
+--- /dev/null
++++ b/apps/web/src/zenithKeys/ZenithShortcutsSection.tsx
+@@ -0,0 +1,50 @@
++/** Zenith's shortcuts on the Keybindings page; saved on this computer, not in keybindings.json. */
++import { useGT } from "gt-react";
++
++import { SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
++import { Button } from "../components/ui/button";
++import { useShortcutsStore } from "./registry";
++import { ClashNotes, ResetShortcutButton, ShortcutRecorder } from "./ShortcutEditor";
++import { sortedActions } from "./order";
++
++export function ZenithShortcutsSection({ query }: { query: string }) {
++  const gt = useGT();
++  const actions = useShortcutsStore((state) => state.actions);
++  const changed = useShortcutsStore((state) => Object.keys(state.overrides).length > 0);
++  const resetAll = useShortcutsStore((state) => state.resetAll);
++  const needle = query.trim().toLowerCase();
++  const rows = [...sortedActions(actions, "pages"), ...sortedActions(actions, "zenith")].filter(
++    (spec) =>
++      needle === "" || spec.title.toLowerCase().includes(needle) || "zenith".includes(needle),
++  );
++  if (rows.length === 0) return null;
++  return (
++    <SettingsSection
++      id="keybindings-zenith"
++      title={gt`Zenith`}
++      description={gt`Pages and Zenith's own actions. Saved on this computer. A page that is switched off shows here once it is on.`}
++      headerAction={
++        changed ? (
++          <Button type="button" variant="ghost-muted" size="sm" onClick={resetAll}>
++            {gt`Reset all`}
++          </Button>
++        ) : null
++      }
++    >
++      {rows.map((spec) => (
++        <SettingsRow
++          key={spec.id}
++          className="rounded-none"
++          title={spec.title}
++          description={<ClashNotes spec={spec} />}
++          control={
++            <div className="flex items-center justify-end gap-1.5">
++              <ResetShortcutButton spec={spec} />
++              <ShortcutRecorder spec={spec} />
++            </div>
++          }
++        />
++      ))}
++    </SettingsSection>
++  );
++}
+diff --git a/apps/web/src/zenithKeys/clashes.ts b/apps/web/src/zenithKeys/clashes.ts
+new file mode 100644
+index 0000000000..380ce7e7d6
+--- /dev/null
++++ b/apps/web/src/zenithKeys/clashes.ts
+@@ -0,0 +1,62 @@
++/** What else wants a shortcut: another Zenith action, T3, the system or the browser. */
++import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
++
++import { fromT3Shortcut, normalizeShortcut, reservedOwner, typesText } from "./keys";
++import { shortcutOf, type ShortcutOverrides, type ZenithActionSpec } from "./registry";
++
++export type ClashKind = "zenith" | "t3" | "system" | "spaces" | "typing";
++
++export interface ShortcutClash {
++  readonly kind: ClashKind;
++  /** An action's title, a T3 command, or who owns the key. */
++  readonly what: string;
++}
++
++/** Alt+0 to Alt+9 pick a space; they aren't editable yet. */
++export const SPACE_SHORTCUTS: readonly string[] = Array.from(
++  { length: 10 },
++  (_, digit) => `alt+${digit}`,
++);
++
++export function t3CommandsFor(
++  shortcut: string,
++  keybindings: ResolvedKeybindingsConfig,
++  isMac: boolean,
++): KeybindingCommand[] {
++  const wanted = normalizeShortcut(shortcut);
++  if (wanted === null) return [];
++  const out: KeybindingCommand[] = [];
++  for (const rule of keybindings) {
++    if (fromT3Shortcut(rule.shortcut, isMac) === wanted && !out.includes(rule.command)) {
++      out.push(rule.command);
++    }
++  }
++  return out;
++}
++
++export function clashesFor(input: {
++  readonly id: string;
++  readonly shortcut: string;
++  readonly actions: readonly ZenithActionSpec[];
++  readonly overrides: ShortcutOverrides;
++  readonly keybindings: ResolvedKeybindingsConfig;
++  readonly isMac: boolean;
++  readonly commandLabel: (command: KeybindingCommand) => string;
++}): ShortcutClash[] {
++  const wanted = normalizeShortcut(input.shortcut);
++  if (wanted === null) return [];
++  const clashes: ShortcutClash[] = [];
++  for (const action of input.actions) {
++    if (action.id !== input.id && shortcutOf(action, input.overrides) === wanted) {
++      clashes.push({ kind: "zenith", what: action.title });
++    }
++  }
++  if (SPACE_SHORTCUTS.includes(wanted)) clashes.push({ kind: "spaces", what: "Spaces" });
++  for (const command of t3CommandsFor(wanted, input.keybindings, input.isMac)) {
++    clashes.push({ kind: "t3", what: input.commandLabel(command) });
++  }
++  const owner = reservedOwner(wanted, input.isMac);
++  if (owner !== null) clashes.push({ kind: "system", what: owner });
++  if (typesText(wanted)) clashes.push({ kind: "typing", what: "" });
++  return clashes;
++}
+diff --git a/apps/web/src/zenithKeys/keys.ts b/apps/web/src/zenithKeys/keys.ts
+new file mode 100644
+index 0000000000..1e3452ad05
+--- /dev/null
++++ b/apps/web/src/zenithKeys/keys.ts
+@@ -0,0 +1,284 @@
++/** Zenith shortcuts: written like T3's ("alt+s", "mod+/"), matched by the key's place on the keyboard. */
++import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
++
++export interface ZenithShortcut {
++  readonly mod: boolean;
++  readonly ctrl: boolean;
++  readonly alt: boolean;
++  readonly shift: boolean;
++  /** Lowercase token: a-z, 0-9, punctuation, f1-f12 or a named key. */
++  readonly key: string;
++}
++
++export interface KeyEventLike {
++  readonly code: string;
++  readonly key?: string;
++  readonly ctrlKey: boolean;
++  readonly metaKey: boolean;
++  readonly altKey: boolean;
++  readonly shiftKey: boolean;
++}
++
++// [cheesecake] token -> KeyboardEvent.code
++const PUNCTUATION: Readonly<Record<string, string>> = {
++  "/": "Slash",
++  ",": "Comma",
++  ".": "Period",
++  "[": "BracketLeft",
++  "]": "BracketRight",
++  ";": "Semicolon",
++  "'": "Quote",
++  "`": "Backquote",
++  "-": "Minus",
++  "=": "Equal",
++  "\\": "Backslash",
++};
++
++const NAMED: Readonly<Record<string, string>> = {
++  escape: "Escape",
++  enter: "Enter",
++  space: "Space",
++  tab: "Tab",
++  backspace: "Backspace",
++  delete: "Delete",
++  home: "Home",
++  end: "End",
++  pageup: "PageUp",
++  pagedown: "PageDown",
++  arrowup: "ArrowUp",
++  arrowdown: "ArrowDown",
++  arrowleft: "ArrowLeft",
++  arrowright: "ArrowRight",
++};
++
++export function codeOfKey(key: string): string | null {
++  // oxlint-disable-next-line t3code/no-untranslated-copy -- a KeyboardEvent.code, not copy
++  if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`;
++  // oxlint-disable-next-line t3code/no-untranslated-copy -- a KeyboardEvent.code, not copy
++  if (/^[0-9]$/.test(key)) return `Digit${key}`;
++  if (/^f([1-9]|1[0-2])$/.test(key)) return key.toUpperCase();
++  return PUNCTUATION[key] ?? NAMED[key] ?? null;
++}
++
++export function keyOfCode(code: string): string | null {
++  const letter = /^Key([A-Z])$/.exec(code)?.[1];
++  if (letter) return letter.toLowerCase();
++  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(code)?.[1];
++  if (digit) return digit;
++  if (/^F([1-9]|1[0-2])$/.test(code)) return code.toLowerCase();
++  if (code === "NumpadEnter") return "enter";
++  for (const [token, value] of Object.entries(PUNCTUATION)) if (value === code) return token;
++  for (const [token, value] of Object.entries(NAMED)) if (value === code) return token;
++  return null;
++}
++
++export function parseShortcut(text: string): ZenithShortcut | null {
++  const trimmed = text.trim().toLowerCase();
++  if (trimmed === "") return null;
++  const parts = trimmed.split("+");
++  const key = parts.pop();
++  // [cheesecake] "mod++" has no key we can place, so it is refused
++  if (key === undefined || codeOfKey(key) === null) return null;
++  const mods = new Set(parts);
++  for (const mod of mods)
++    if (!["mod", "ctrl", "alt", "shift", "cmd", "meta"].includes(mod)) return null;
++  return {
++    mod: mods.has("mod") || mods.has("cmd"),
++    ctrl: mods.has("ctrl"),
++    alt: mods.has("alt"),
++    shift: mods.has("shift"),
++    key,
++  };
++}
++
++export function shortcutText(shortcut: ZenithShortcut): string {
++  const parts: string[] = [];
++  if (shortcut.mod) parts.push("mod");
++  if (shortcut.ctrl) parts.push("ctrl");
++  if (shortcut.alt) parts.push("alt");
++  if (shortcut.shift) parts.push("shift");
++  parts.push(shortcut.key);
++  return parts.join("+");
++}
++
++/** One spelling per shortcut, so two can be compared as text. */
++export function normalizeShortcut(text: string): string | null {
++  const parsed = parseShortcut(text);
++  return parsed === null ? null : shortcutText(parsed);
++}
++
++/** The shortcut a key press makes, or null for a lone modifier or an unknown key. */
++export function shortcutFromEvent(event: KeyEventLike, isMac: boolean): string | null {
++  const key = keyOfCode(event.code);
++  if (key === null) return null;
++  // [cheesecake] the Windows key belongs to the OS
++  if (!isMac && event.metaKey) return null;
++  return shortcutText({
++    mod: isMac ? event.metaKey : event.ctrlKey,
++    ctrl: isMac && event.ctrlKey,
++    alt: event.altKey,
++    shift: event.shiftKey,
++    key,
++  });
++}
++
++export function matchesShortcut(text: string, event: KeyEventLike, isMac: boolean): boolean {
++  const wanted = normalizeShortcut(text);
++  return wanted !== null && wanted === shortcutFromEvent(event, isMac);
++}
++
++/** For T3's label helpers. */
++export function toT3Shortcut(shortcut: ZenithShortcut): KeybindingShortcut {
++  return {
++    key: shortcut.key,
++    modKey: shortcut.mod,
++    ctrlKey: shortcut.ctrl,
++    metaKey: false,
++    altKey: shortcut.alt,
++    shiftKey: shortcut.shift,
++  };
++}
++
++/** T3's shortcut in the same spelling, or null when it can't clash (a typed character, a mouse key). */
++export function fromT3Shortcut(shortcut: KeybindingShortcut, isMac: boolean): string | null {
++  const key = shortcut.key === " " ? "space" : shortcut.key === "esc" ? "escape" : shortcut.key;
++  if (codeOfKey(key) === null) return null;
++  if (shortcut.metaKey && !isMac) return null;
++  return shortcutText({
++    mod: shortcut.modKey || (isMac ? shortcut.metaKey : shortcut.ctrlKey),
++    ctrl: isMac && shortcut.ctrlKey,
++    alt: shortcut.altKey,
++    shift: shortcut.shiftKey,
++    key,
++  });
++}
++
++const KEY_LABELS: Readonly<Record<string, string>> = {
++  escape: "Esc",
++  enter: "Enter",
++  space: "Space",
++  tab: "Tab",
++  backspace: "Backspace",
++  delete: "Delete",
++  home: "Home",
++  end: "End",
++  pageup: "PageUp",
++  pagedown: "PageDown",
++  arrowup: "↑",
++  arrowdown: "↓",
++  arrowleft: "←",
++  arrowright: "→",
++};
++
++/** The keys to show, one per box: ["Alt", "S"] or ["⌥", "S"]. */
++export function shortcutLabelParts(text: string, isMac: boolean): string[] {
++  const shortcut = parseShortcut(text);
++  if (shortcut === null) return [];
++  if (shortcut.shift && shortcut.key === "/" && !shortcut.mod && !shortcut.ctrl && !shortcut.alt) {
++    return ["?"];
++  }
++  const parts: string[] = [];
++  if (isMac) {
++    if (shortcut.ctrl) parts.push("⌃");
++    if (shortcut.alt) parts.push("⌥");
++    if (shortcut.shift) parts.push("⇧");
++    if (shortcut.mod) parts.push("⌘");
++  } else {
++    if (shortcut.mod) parts.push("Ctrl");
++    if (shortcut.alt) parts.push("Alt");
++    if (shortcut.shift) parts.push("Shift");
++  }
++  const key = shortcut.key;
++  parts.push(
++    KEY_LABELS[key] ??
++      (key.length === 1 || /^f\d+$/.test(key)
++        ? key.toUpperCase()
++        : key[0]!.toUpperCase() + key.slice(1)),
++  );
++  return parts;
++}
++
++export function shortcutLabel(text: string, isMac: boolean): string {
++  return shortcutLabelParts(text, isMac).join(isMac ? "" : "+");
++}
++
++export interface ReservedShortcut {
++  readonly shortcut: string;
++  /** Who takes it first. */
++  readonly owner: string;
++}
++
++const RESERVED_EVERYWHERE: readonly ReservedShortcut[] = [
++  { shortcut: "mod+w", owner: "the window (close)" },
++  { shortcut: "mod+q", owner: "the app (quit)" },
++  { shortcut: "mod+r", owner: "the window (reload)" },
++  { shortcut: "mod+shift+r", owner: "the window (reload)" },
++  { shortcut: "f5", owner: "the window (reload)" },
++  { shortcut: "f11", owner: "the window (full screen)" },
++  { shortcut: "f12", owner: "developer tools" },
++  { shortcut: "mod+shift+i", owner: "developer tools" },
++  { shortcut: "mod+t", owner: "the browser (new tab)" },
++  { shortcut: "mod+shift+t", owner: "the browser (reopen tab)" },
++  { shortcut: "mod+l", owner: "the browser (address bar)" },
++  { shortcut: "mod+tab", owner: "the browser (next tab)" },
++  { shortcut: "mod+0", owner: "the window (zoom)" },
++  { shortcut: "mod+=", owner: "the window (zoom)" },
++  { shortcut: "mod+-", owner: "the window (zoom)" },
++];
++
++const RESERVED_WINDOWS_LINUX: readonly ReservedShortcut[] = [
++  { shortcut: "alt+f4", owner: "the system (close window)" },
++  { shortcut: "alt+tab", owner: "the system (switch windows)" },
++  { shortcut: "alt+space", owner: "the system (window menu)" },
++  { shortcut: "alt+escape", owner: "the system" },
++  { shortcut: "alt+arrowleft", owner: "the browser (back)" },
++  { shortcut: "alt+arrowright", owner: "the browser (forward)" },
++  { shortcut: "alt+home", owner: "the browser (home page)" },
++  { shortcut: "alt+f", owner: "the browser menu, and T3's File menu" },
++  { shortcut: "alt+d", owner: "the browser address bar (web only)" },
++  { shortcut: "alt+v", owner: "T3's View menu" },
++  { shortcut: "alt+w", owner: "T3's Window menu" },
++  { shortcut: "alt+h", owner: "T3's Help menu" },
++  { shortcut: "mod+n", owner: "the browser (new window)" },
++  { shortcut: "mod+shift+n", owner: "the browser (private window)" },
++  { shortcut: "mod+shift+w", owner: "the browser (close window)" },
++  { shortcut: "mod+shift+escape", owner: "the system (task manager)" },
++  { shortcut: "mod+alt+delete", owner: "the system" },
++];
++
++const RESERVED_MAC: readonly ReservedShortcut[] = [
++  { shortcut: "mod+h", owner: "macOS (hide app)" },
++  { shortcut: "mod+m", owner: "macOS (minimize)" },
++  { shortcut: "mod+space", owner: "macOS (Spotlight)" },
++  { shortcut: "mod+`", owner: "macOS (next window)" },
++  { shortcut: "mod+,", owner: "the app (settings)" },
++  { shortcut: "mod+alt+escape", owner: "macOS (force quit)" },
++  { shortcut: "ctrl+arrowleft", owner: "macOS (spaces)" },
++  { shortcut: "ctrl+arrowright", owner: "macOS (spaces)" },
++  { shortcut: "ctrl+arrowup", owner: "macOS (Mission Control)" },
++  { shortcut: "ctrl+arrowdown", owner: "macOS (App Exposé)" },
++];
++
++export function reservedShortcuts(isMac: boolean): readonly ReservedShortcut[] {
++  return [...RESERVED_EVERYWHERE, ...(isMac ? RESERVED_MAC : RESERVED_WINDOWS_LINUX)];
++}
++
++/** Who else may take this shortcut first, or null. */
++export function reservedOwner(text: string, isMac: boolean): string | null {
++  const wanted = normalizeShortcut(text);
++  if (wanted === null) return null;
++  return (
++    reservedShortcuts(isMac).find((entry) => normalizeShortcut(entry.shortcut) === wanted)?.owner ??
++    null
++  );
++}
++
++/** A shortcut with no modifier, or only Shift, types text, so it only works outside text boxes. */
++export function typesText(text: string): boolean {
++  const shortcut = parseShortcut(text);
++  if (shortcut === null) return false;
++  if (shortcut.mod || shortcut.ctrl || shortcut.alt) return false;
++  return (
++    codeOfKey(shortcut.key) !== null && !(shortcut.key in NAMED) && !/^f\d+$/.test(shortcut.key)
++  );
++}
+diff --git a/apps/web/src/zenithKeys/labels.ts b/apps/web/src/zenithKeys/labels.ts
+new file mode 100644
+index 0000000000..71b50c25e5
+--- /dev/null
++++ b/apps/web/src/zenithKeys/labels.ts
+@@ -0,0 +1,26 @@
++import { isMacPlatform } from "../lib/utils";
++import { shortcutLabel, shortcutLabelParts } from "./keys";
++
++// [cheesecake] old labels end in "(Alt+X)"; the live shortcut replaces it
++const OLD_HINT = /\s*\((?:Alt|Ctrl|⌥|⌘)[^)]*\)$/;
++
++export const onMac = () => isMacPlatform(navigator.platform);
++
++export function labelOf(shortcut: string): string {
++  return shortcutLabel(shortcut, onMac());
++}
++
++export function labelPartsOf(shortcut: string): string[] {
++  return shortcutLabelParts(shortcut, onMac());
++}
++
++export function withShortcut(label: string, shortcut: string | null): string {
++  const bare = label.replace(OLD_HINT, "");
++  return shortcut === null ? bare : `${bare} (${labelOf(shortcut)})`;
++}
++
++/** "KeyS" -> "alt+s", the shortcut a page had before shortcuts could change. */
++export function defaultPageShortcut(keyCode: string): string | null {
++  const letter = /^Key([A-Z])$/.exec(keyCode)?.[1];
++  return letter === undefined ? null : `alt+${letter.toLowerCase()}`;
++}
+diff --git a/apps/web/src/zenithKeys/order.ts b/apps/web/src/zenithKeys/order.ts
+new file mode 100644
+index 0000000000..b93d778ad0
+--- /dev/null
++++ b/apps/web/src/zenithKeys/order.ts
+@@ -0,0 +1,17 @@
++import { PAGE_ORDER } from "./pages";
++import type { ZenithActionSpec } from "./registry";
++
++const pageRank = (id: string) => {
++  if (id === "zenith.inbox") return -1;
++  const index = PAGE_ORDER.findIndex((page) => `page:${page.to}` === id);
++  return index === -1 ? PAGE_ORDER.length : index;
++};
++
++export function sortedActions(
++  actions: readonly ZenithActionSpec[],
++  section: ZenithActionSpec["section"],
++) {
++  return actions
++    .filter((action) => action.section === section)
++    .toSorted((a, b) => pageRank(a.id) - pageRank(b.id) || a.title.localeCompare(b.title));
++}
+diff --git a/apps/web/src/zenithKeys/pages.ts b/apps/web/src/zenithKeys/pages.ts
+new file mode 100644
+index 0000000000..28bc4119b2
+--- /dev/null
++++ b/apps/web/src/zenithKeys/pages.ts
+@@ -0,0 +1,120 @@
++/** Which pages sit in the sidebar row, and which wait in the Pages menu. */
++import type { ReactNode } from "react";
++import { create } from "zustand";
++
++export const PAGES_STORAGE_KEY = "t3code:zenith-pages:v1";
++
++export type PagePath =
++  | "/tasks"
++  | "/notes"
++  | "/calendar"
++  | "/environments"
++  | "/accounts"
++  | "/devices"
++  | "/studio"
++  | "/github";
++
++export type PageGroup = "plan" | "work" | "make";
++
++/** Order and group in the Pages menu. */
++export const PAGE_ORDER: readonly { readonly to: PagePath; readonly group: PageGroup }[] = [
++  { to: "/calendar", group: "plan" },
++  { to: "/tasks", group: "plan" },
++  { to: "/notes", group: "plan" },
++  { to: "/environments", group: "work" },
++  { to: "/devices", group: "work" },
++  { to: "/accounts", group: "work" },
++  { to: "/studio", group: "make" },
++  { to: "/github", group: "make" },
++];
++
++export const DEFAULT_PINNED: readonly PagePath[] = ["/calendar", "/tasks", "/notes"];
++
++export interface PageEntry {
++  readonly to: PagePath;
++  readonly name: string;
++  readonly icon: ReactNode;
++  readonly count: number;
++  readonly badge: ReactNode;
++  readonly open: () => void;
++}
++
++interface PagesStore {
++  readonly pinned: readonly PagePath[];
++  /** Paths of the pages that are switched on now, in menu order. */
++  readonly available: readonly PagePath[];
++  readonly menuOpen: boolean;
++  togglePinned: (to: PagePath) => void;
++  setMenuOpen: (open: boolean) => void;
++}
++
++const KNOWN = new Set<string>(PAGE_ORDER.map((page) => page.to));
++
++export function parsePinned(raw: string | null): readonly PagePath[] {
++  if (raw === null) return DEFAULT_PINNED;
++  try {
++    const value: unknown = JSON.parse(raw);
++    const pinned = (value as { pinned?: unknown } | null)?.pinned;
++    if (!Array.isArray(pinned)) return DEFAULT_PINNED;
++    return pinned.filter((to): to is PagePath => typeof to === "string" && KNOWN.has(to));
++  } catch {
++    return DEFAULT_PINNED;
++  }
++}
++
++function readPinned(): readonly PagePath[] {
++  try {
++    return parsePinned(window.localStorage.getItem(PAGES_STORAGE_KEY));
++  } catch {
++    return DEFAULT_PINNED;
++  }
++}
++
++// [cheesecake] icons and handlers stay out of React state
++const entries = new Map<PagePath, PageEntry>();
++
++const orderedAvailable = () => PAGE_ORDER.map((page) => page.to).filter((to) => entries.has(to));
++
++export const usePagesStore = create<PagesStore>((set) => ({
++  pinned: readPinned(),
++  available: [],
++  menuOpen: false,
++  togglePinned: (to) =>
++    set((state) => ({
++      pinned: state.pinned.includes(to)
++        ? state.pinned.filter((path) => path !== to)
++        : PAGE_ORDER.map((page) => page.to).filter(
++            (path) => path === to || state.pinned.includes(path),
++          ),
++    })),
++  setMenuOpen: (menuOpen) => set({ menuOpen }),
++}));
++
++usePagesStore.subscribe((state, previous) => {
++  if (state.pinned === previous.pinned) return;
++  try {
++    window.localStorage.setItem(PAGES_STORAGE_KEY, JSON.stringify({ pinned: state.pinned }));
++  } catch {
++    // [cheesecake] storage blocked: the choice lasts until the window closes
++  }
++});
++
++/** Called on every render of a page button: keeps its icon and count fresh for the menu. */
++export function putPage(entry: PageEntry): void {
++  const had = entries.has(entry.to);
++  entries.set(entry.to, entry);
++  if (!had) usePagesStore.setState({ available: orderedAvailable() });
++}
++
++export function dropPage(to: PagePath): void {
++  if (!entries.delete(to)) return;
++  usePagesStore.setState({ available: orderedAvailable() });
++}
++
++export function readPage(to: PagePath): PageEntry | undefined {
++  return entries.get(to);
++}
++
++export function groupOf(to: PagePath): PageGroup {
++  return PAGE_ORDER.find((page) => page.to === to)?.group ?? "work";
++}
+diff --git a/apps/web/src/zenithKeys/paletteItems.tsx b/apps/web/src/zenithKeys/paletteItems.tsx
+new file mode 100644
+index 0000000000..bac88c57d9
+--- /dev/null
++++ b/apps/web/src/zenithKeys/paletteItems.tsx
+@@ -0,0 +1,45 @@
++/** Zenith's pages and shortcut list as Ctrl+K rows. */
++import { KeyboardIcon } from "lucide-react";
++
++import type { CommandPaletteActionItem } from "../components/CommandPalette.logic";
++import { labelOf } from "./labels";
++import { readPage, usePagesStore } from "./pages";
++import { shortcutOf, useShortcutsStore } from "./registry";
++
++const ICON_CLASS = "inline-flex size-4 shrink-0 text-icon-muted [&>svg]:size-4";
++
++export function zenithPaletteItems(titles: {
++  readonly open: (name: string) => string;
++  readonly shortcuts: string;
++}): CommandPaletteActionItem[] {
++  const { overrides, actions } = useShortcutsStore.getState();
++  const textOf = (id: string) => {
++    const action = actions.find((candidate) => candidate.id === id);
++    const shortcut = action === undefined ? null : shortcutOf(action, overrides);
++    return shortcut === null ? {} : { shortcutText: labelOf(shortcut) };
++  };
++  const items: CommandPaletteActionItem[] = [];
++  for (const to of usePagesStore.getState().available) {
++    const page = readPage(to);
++    if (page === undefined) continue;
++    items.push({
++      kind: "action",
++      value: `action:zenith-page:${to}`,
++      searchTerms: ["page", "open", "go", page.name.toLowerCase(), to.slice(1)],
++      title: titles.open(page.name),
++      icon: <span className={ICON_CLASS}>{page.icon}</span>,
++      ...textOf(`page:${to}`),
++      run: async () => page.open(),
++    });
++  }
++  items.push({
++    kind: "action",
++    value: "action:zenith-shortcuts",
++    searchTerms: ["keyboard", "shortcuts", "keys", "keybindings", "hotkeys", "help"],
++    title: titles.shortcuts,
++    icon: <KeyboardIcon className="size-4 text-icon-muted" />,
++    ...textOf("zenith.shortcuts"),
++    run: async () => useShortcutsStore.getState().setOverlayOpen(true),
++  });
++  return items;
++}
+diff --git a/apps/web/src/zenithKeys/registry.ts b/apps/web/src/zenithKeys/registry.ts
+new file mode 100644
+index 0000000000..81785ccc61
+--- /dev/null
++++ b/apps/web/src/zenithKeys/registry.ts
+@@ -0,0 +1,166 @@
++/** Every Zenith shortcut in one list: defaults, the user's changes, and what each one runs. */
++import { useEffect, useRef } from "react";
++import { create } from "zustand";
++
++import { normalizeShortcut } from "./keys";
++
++export const SHORTCUTS_STORAGE_KEY = "t3code:zenith-shortcuts:v1";
++
++export type ZenithSection = "pages" | "zenith";
++
++export interface ZenithActionSpec {
++  readonly id: string;
++  readonly title: string;
++  readonly section: ZenithSection;
++  readonly defaultShortcut: string | null;
++}
++
++interface ZenithAction extends ZenithActionSpec {
++  readonly run: () => void;
++}
++
++/** null = the user cleared it; missing = the default. */
++export type ShortcutOverrides = Readonly<Record<string, string | null>>;
++
++interface ShortcutsStore {
++  readonly overrides: ShortcutOverrides;
++  /** The registered actions, without their handlers. */
++  readonly actions: readonly ZenithActionSpec[];
++  readonly overlayOpen: boolean;
++  setShortcut: (id: string, shortcut: string | null) => void;
++  resetShortcut: (id: string) => void;
++  resetAll: () => void;
++  setOverlayOpen: (open: boolean) => void;
++}
++
++export function parseOverrides(raw: string | null): ShortcutOverrides {
++  if (raw === null) return {};
++  try {
++    const value: unknown = JSON.parse(raw);
++    const overrides = (value as { overrides?: unknown } | null)?.overrides;
++    if (typeof overrides !== "object" || overrides === null) return {};
++    const out: Record<string, string | null> = {};
++    for (const [id, shortcut] of Object.entries(overrides)) {
++      if (shortcut === null) out[id] = null;
++      else if (typeof shortcut === "string") {
++        const normal = normalizeShortcut(shortcut);
++        if (normal !== null) out[id] = normal;
++      }
++    }
++    return out;
++  } catch {
++    return {};
++  }
++}
++
++function readOverrides(): ShortcutOverrides {
++  try {
++    return parseOverrides(window.localStorage.getItem(SHORTCUTS_STORAGE_KEY));
++  } catch {
++    return {};
++  }
++}
++
++// [cheesecake] handlers live outside React state, so a new closure never re-renders anything
++const handlers = new Map<string, ZenithAction>();
++
++const specsOf = () =>
++  [...handlers.values()].map(({ id, title, section, defaultShortcut }) => ({
++    id,
++    title,
++    section,
++    defaultShortcut,
++  }));
++
++export const useShortcutsStore = create<ShortcutsStore>((set) => ({
++  overrides: readOverrides(),
++  actions: [],
++  overlayOpen: false,
++  setShortcut: (id, shortcut) =>
++    set((state) => {
++      const next: Record<string, string | null> = { ...state.overrides };
++      const normal = shortcut === null ? null : normalizeShortcut(shortcut);
++      // [cheesecake] a shortcut belongs to one action: the old owner loses it
++      if (normal !== null) {
++        for (const action of state.actions) {
++          if (action.id !== id && shortcutOf(action, state.overrides) === normal)
++            next[action.id] = null;
++        }
++      }
++      next[id] = normal;
++      return { overrides: next };
++    }),
++  resetShortcut: (id) =>
++    set((state) => {
++      const next: Record<string, string | null> = { ...state.overrides };
++      delete next[id];
++      return { overrides: next };
++    }),
++  resetAll: () => set({ overrides: {} }),
++  setOverlayOpen: (overlayOpen) => set({ overlayOpen }),
++}));
++
++useShortcutsStore.subscribe((state, previous) => {
++  if (state.overrides === previous.overrides) return;
++  try {
++    window.localStorage.setItem(
++      SHORTCUTS_STORAGE_KEY,
++      JSON.stringify({ overrides: state.overrides }),
++    );
++  } catch {
++    // [cheesecake] storage full or blocked: changes last until the window closes
++  }
++});
++
++export function shortcutOf(
++  action: Pick<ZenithActionSpec, "id" | "defaultShortcut">,
++  overrides: ShortcutOverrides,
++): string | null {
++  return action.id in overrides ? (overrides[action.id] ?? null) : action.defaultShortcut;
++}
++
++/** The action a shortcut runs now, if any. */
++export function actionForShortcut(shortcut: string): ZenithAction | undefined {
++  const { overrides } = useShortcutsStore.getState();
++  for (const action of handlers.values()) {
++    if (shortcutOf(action, overrides) === shortcut) return action;
++  }
++  return undefined;
++}
++
++export function registerAction(action: ZenithAction): () => void {
++  handlers.set(action.id, action);
++  useShortcutsStore.setState({ actions: specsOf() });
++  return () => {
++    if (handlers.get(action.id) !== action) return;
++    handlers.delete(action.id);
++    useShortcutsStore.setState({ actions: specsOf() });
++  };
++}
++
++export function runAction(id: string): boolean {
++  const action = handlers.get(id);
++  if (action === undefined) return false;
++  action.run();
++  return true;
++}
++
++/** Registers a shortcut while the component is mounted. */
++export function useZenithAction(spec: ZenithActionSpec, run: () => void) {
++  const runRef = useRef(run);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the latest handler without re-registering
++  useEffect(() => {
++    runRef.current = run;
++  });
++  const { id, title, section, defaultShortcut } = spec;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- adds the action to the shared shortcut list while mounted
++  useEffect(
++    () => registerAction({ id, title, section, defaultShortcut, run: () => runRef.current() }),
++    [id, title, section, defaultShortcut],
++  );
++}
++
++/** The shortcut an action has now, as stored text, or null. */
++export function useShortcutText(id: string, defaultShortcut: string | null): string | null {
++  return useShortcutsStore((state) => shortcutOf({ id, defaultShortcut }, state.overrides));
++}
+diff --git a/apps/web/src/zenithKeys/zenithKeys.test.ts b/apps/web/src/zenithKeys/zenithKeys.test.ts
+new file mode 100644
+index 0000000000..1c4122db6c
+--- /dev/null
++++ b/apps/web/src/zenithKeys/zenithKeys.test.ts
+@@ -0,0 +1,144 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { clashesFor, t3CommandsFor } from "./clashes";
++import {
++  fromT3Shortcut,
++  matchesShortcut,
++  normalizeShortcut,
++  reservedOwner,
++  shortcutFromEvent,
++  shortcutLabel,
++  typesText,
++} from "./keys";
++import { DEFAULT_PINNED, parsePinned } from "./pages";
++import { parseOverrides, shortcutOf } from "./registry";
++
++const press = (
++  code: string,
++  mods: Partial<Record<"ctrl" | "meta" | "alt" | "shift", boolean>> = {},
++) => ({
++  code,
++  ctrlKey: mods.ctrl ?? false,
++  metaKey: mods.meta ?? false,
++  altKey: mods.alt ?? false,
++  shiftKey: mods.shift ?? false,
++});
++
++describe("shortcut text", () => {
++  it("keeps one spelling", () => {
++    expect(normalizeShortcut("Shift+Alt+S")).toBe("alt+shift+s");
++    expect(normalizeShortcut("cmd+/")).toBe("mod+/");
++    expect(normalizeShortcut("mod++")).toBe(null);
++    expect(normalizeShortcut("alt+nope")).toBe(null);
++    expect(normalizeShortcut("hyper+a")).toBe(null);
++  });
++
++  it("reads a press by the key's place, so Option letters on a Mac still match", () => {
++    expect(shortcutFromEvent(press("KeyS", { alt: true }), false)).toBe("alt+s");
++    expect(shortcutFromEvent(press("KeyS", { alt: true }), true)).toBe("alt+s");
++    expect(shortcutFromEvent(press("Slash", { ctrl: true }), false)).toBe("mod+/");
++    expect(shortcutFromEvent(press("Slash", { meta: true }), true)).toBe("mod+/");
++    expect(shortcutFromEvent(press("Slash", { ctrl: true }), true)).toBe("ctrl+/");
++    expect(shortcutFromEvent(press("Digit3", { alt: true }), false)).toBe("alt+3");
++    expect(shortcutFromEvent(press("ShiftLeft", { shift: true }), false)).toBe(null);
++    // [cheesecake] the Windows key is the OS's
++    expect(shortcutFromEvent(press("KeyE", { meta: true }), false)).toBe(null);
++    expect(matchesShortcut("Alt+G", press("KeyG", { alt: true }), false)).toBe(true);
++    expect(matchesShortcut("alt+g", press("KeyG", { alt: true, shift: true }), false)).toBe(false);
++  });
++
++  it("labels for each system", () => {
++    expect(shortcutLabel("alt+s", false)).toBe("Alt+S");
++    expect(shortcutLabel("mod+/", false)).toBe("Ctrl+/");
++    expect(shortcutLabel("mod+/", true)).toBe("⌘/");
++    expect(shortcutLabel("alt+shift+arrowup", true)).toBe("⌥⇧↑");
++    expect(shortcutLabel("shift+/", false)).toBe("?");
++  });
++
++  it("knows what the system takes first and what types text", () => {
++    expect(reservedOwner("alt+f4", false)).not.toBe(null);
++    expect(reservedOwner("alt+f4", true)).toBe(null);
++    expect(reservedOwner("mod+h", true)).not.toBe(null);
++    expect(reservedOwner("alt+s", false)).toBe(null);
++    expect(typesText("g")).toBe(true);
++    expect(typesText("shift+/")).toBe(true);
++    expect(typesText("f2")).toBe(false);
++    expect(typesText("alt+g")).toBe(false);
++  });
++
++  it("reads T3's shortcuts in the same spelling", () => {
++    const t3 = {
++      key: "k",
++      modKey: true,
++      ctrlKey: false,
++      metaKey: false,
++      altKey: false,
++      shiftKey: false,
++    };
++    expect(fromT3Shortcut(t3, false)).toBe("mod+k");
++    expect(fromT3Shortcut({ ...t3, key: "esc", modKey: false }, false)).toBe("escape");
++  });
++});
++
++describe("stored choices", () => {
++  it("drops broken overrides and keeps cleared ones", () => {
++    expect(parseOverrides(null)).toEqual({});
++    expect(parseOverrides("not json")).toEqual({});
++    expect(
++      parseOverrides(JSON.stringify({ overrides: { a: "Alt+X", b: null, c: "nonsense+q", d: 4 } })),
++    ).toEqual({ a: "alt+x", b: null });
++  });
++
++  it("uses the default until the user changes it", () => {
++    const spec = { id: "page:/studio", defaultShortcut: "alt+s" };
++    expect(shortcutOf(spec, {})).toBe("alt+s");
++    expect(shortcutOf(spec, { "page:/studio": null })).toBe(null);
++    expect(shortcutOf(spec, { "page:/studio": "alt+v" })).toBe("alt+v");
++  });
++
++  it("keeps only known pinned pages", () => {
++    expect(parsePinned(null)).toEqual(DEFAULT_PINNED);
++    expect(parsePinned(JSON.stringify({ pinned: ["/studio", "/nope", 3] }))).toEqual(["/studio"]);
++    expect(parsePinned(JSON.stringify({ pinned: [] }))).toEqual([]);
++  });
++});
++
++describe("clashes", () => {
++  const actions = [
++    { id: "page:/studio", title: "Studio", section: "pages" as const, defaultShortcut: "alt+s" },
++    { id: "page:/github", title: "GitHub", section: "pages" as const, defaultShortcut: "alt+g" },
++  ];
++  const keybindings = [
++    {
++      command: "commandPalette.toggle" as const,
++      shortcut: {
++        key: "k",
++        modKey: true,
++        ctrlKey: false,
++        metaKey: false,
++        altKey: false,
++        shiftKey: false,
++      },
++    },
++  ];
++
++  it("names T3 commands, spaces, the system and other Zenith actions", () => {
++    expect(t3CommandsFor("mod+k", keybindings, false)).toEqual(["commandPalette.toggle"]);
++    const base = { actions, keybindings, isMac: false, commandLabel: (command: string) => command };
++    expect(clashesFor({ ...base, id: "page:/github", shortcut: "mod+k", overrides: {} })).toEqual([
++      { kind: "t3", what: "commandPalette.toggle" },
++    ]);
++    expect(clashesFor({ ...base, id: "page:/github", shortcut: "alt+s", overrides: {} })).toEqual([
++      { kind: "zenith", what: "Studio" },
++    ]);
++    expect(clashesFor({ ...base, id: "page:/github", shortcut: "alt+2", overrides: {} })).toEqual([
++      { kind: "spaces", what: "Spaces" },
++    ]);
++    expect(
++      clashesFor({ ...base, id: "page:/github", shortcut: "alt+f4", overrides: {} })[0]?.kind,
++    ).toBe("system");
++    expect(clashesFor({ ...base, id: "page:/github", shortcut: "alt+g", overrides: {} })).toEqual(
++      [],
++    );
++  });
++});
 diff --git a/apps/web/src/zenithVersion.test.ts b/apps/web/src/zenithVersion.test.ts
 new file mode 100644
 index 0000000000..dc4552611c

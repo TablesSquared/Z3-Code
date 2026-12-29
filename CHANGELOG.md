@@ -2,6 +2,14 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.4.0, 2026-12-29 (T3 Code 0.1.18)
+
+- **A calmer sidebar:** the row of page buttons keeps Inbox, Calendar, Tasks and Notes. Environments, Devices, Accounts, Studio and GitHub move into one **Pages** menu at the end of the row (`Alt+M`), grouped as Plan, Work and Make. **Pin to sidebar** puts any page back in the row. While a page from the menu is open, the menu button shows its icon.
+- **Shortcuts you can change:** every page shortcut, the Pages menu and the shortcut list now go through one list. Change them under Settings, Keybindings, in the new Zenith group, or straight from the shortcut list. Each row says when T3, a space, the browser or the system also uses the keys. They are saved on this computer.
+- **Shortcut list:** `Ctrl+/` (`⌘/` on a Mac), or `?` when you aren't typing, shows Zenith's shortcuts, the space keys and T3's main ones.
+- **Command palette:** `Ctrl+K` now opens every Zenith page and the shortcut list too.
+- The old shortcuts stay the same: `Alt+I`, `Alt+C`, `Alt+T`, `Alt+N`, `Alt+E`, `Alt+D`, `Alt+A`, `Alt+S`, `Alt+G`, and `Alt+0` to `Alt+9` for spaces.
+
 ## v1.3.0, 2026-12-28 (T3 Code 0.1.18)
 
 - **GitHub page:** a new page in the sidebar (`Alt+G`), off until switched on under Settings, Mods. It lists every repository you own and reads a token from `GITHUB_TOKEN` or the GitHub CLI; the token is never saved.

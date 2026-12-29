@@ -15,6 +15,24 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [One-way link](#one-way-link) | | |
 | [SSH hosts](#ssh-hosts) | | |
 | [Studio](#studio) | | |
+| [Pages and shortcuts](#pages-and-shortcuts) | | |
+
+## Pages and shortcuts
+
+The sidebar row keeps the pages you use most: Inbox, Calendar, Tasks and Notes. Every other page waits in the **Pages** menu at the end of the row (`Alt+M`), grouped as Plan, Work and Make. While one of them is open, the menu button shows its icon. **Pin to sidebar** in that menu puts any page back in the row, or takes one out. Pages that are switched off under Settings, Mods are in neither place.
+
+| Shortcut | Does |
+|---|---|
+| `Ctrl+/` (`⌘/` on a Mac), or `?` when you aren't typing | The list of shortcuts. Click one of Zenith's and press new keys: Escape cancels, Backspace clears it |
+| `Ctrl+K` | T3's command palette, which now also opens every Zenith page and the shortcut list |
+| `Alt+M` | The Pages menu |
+| `Alt+I` | Inbox |
+| `Alt+C`, `Alt+T`, `Alt+N` | Calendar, Tasks, Notes |
+| `Alt+E`, `Alt+D`, `Alt+A` | Environments, Devices, Accounts |
+| `Alt+S`, `Alt+G` | Studio, GitHub (once switched on) |
+| `Alt+1` to `Alt+9`, `Alt+0` | Pick a space, or show every project |
+
+A page's shortcut opens it, and pressing it again goes back to the chat. Zenith's shortcuts can also change under Settings, Keybindings, in the Zenith group at the top. They are saved on this computer, not in T3's `keybindings.json`, so T3 itself is never asked about them. When a new shortcut is also used by T3, by a space, by the browser or by the system, the row says so. Zenith's shortcut still comes first in the app, but the system or the browser can take some keys before the app sees them. A shortcut without Ctrl, Alt or ⌘ only works when you aren't typing in a text box.
 
 ## Environment
 
@@ -22,7 +40,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 
 Desktops of their own for your agents, on this computer. Agents open and test apps there, so your own screen, mouse and keyboard stay yours, and you can watch them build. You can click and type in it like on a normal desktop. All threads share it, and every provider can use it through an MCP server.
 
-Open **Environments** in the sidebar (`Alt+E`), or the tab in the right panel. It shows one full desktop at a time, and you switch at the top. To see several views side by side instead, switch off "Show one full desktop on the Environments page" under Settings, Mods.
+Open **Environments** from the Pages menu in the sidebar (`Alt+E`), or the tab in the right panel. It shows one full desktop at a time, and you switch at the top. To see several views side by side instead, switch off "Show one full desktop on the Environments page" under Settings, Mods.
 
 The Windows side is the real Windows desktop: your wallpaper, icons, taskbar and Start menu, on a second desktop that only this page shows. If Windows' own desktop does not start there, a simple one with a dock takes its place.
 
@@ -128,7 +146,7 @@ For any computer with an SSH server: Linux, macOS or Windows.
 
 ## Studio
 
-Off by default. Switch it on under Settings, Mods, and a Studio page appears in the sidebar (`Alt+S`). It is a place to plan, make and post short videos with your agents: many cheap drafts, few good posts, one change at a time.
+Off by default. Switch it on under Settings, Mods, and a Studio page appears in the sidebar's Pages menu (`Alt+S`). It is a place to plan, make and post short videos with your agents: many cheap drafts, few good posts, one change at a time.
 
 | Tab | What it holds |
 |---|---|
@@ -168,7 +186,7 @@ The doctor (`node studio.mjs doctor`) shows whether each is found.
 
 ## GitHub
 
-Off by default. Switch it on under Settings, Mods, and a GitHub page appears in the sidebar (`Alt+G`). It reads a token from `GITHUB_TOKEN` (or `ZENITH_GITHUB_TOKEN`, `GH_TOKEN`) or from the GitHub CLI after `gh auth login`, and never saves it. A fine-grained token needs Metadata (read) and Administration (read) on your repositories; Administration is what the traffic numbers need.
+Off by default. Switch it on under Settings, Mods, and a GitHub page appears in the sidebar's Pages menu (`Alt+G`). It reads a token from `GITHUB_TOKEN` (or `ZENITH_GITHUB_TOKEN`, `GH_TOKEN`) or from the GitHub CLI after `gh auth login`, and never saves it. A fine-grained token needs Metadata (read) and Administration (read) on your repositories; Administration is what the traffic numbers need.
 
 | Tab | What it holds |
 |---|---|

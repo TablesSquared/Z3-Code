@@ -31,6 +31,7 @@ A second desktop for agents, so their tests stay off your screen:
 | [Undo](docs/Features.md#undo-undo-and-redo) | `/undo` takes back the last message and the agent's file edits, not yours; `/redo` brings the files back |
 | [Account switcher](docs/Features.md#account-switcher-account) | A page to sign in several ChatGPT and Antigravity accounts; what is left of each account, and a switch in one click |
 | [Claude plugin bars](docs/Features.md#claude-plugin-bars) | The bars that Claude Code plugins draw, above the message box |
+| [Pages and shortcuts](docs/Features.md#pages-and-shortcuts) | A calm sidebar with the rest of the pages in one menu (`Alt+M`), shortcuts you can change, and the list of them on `Ctrl+/` |
 | [Mods](docs/Features.md#mods) | Your own commands, popups and corner companions in a sealed frame, from a folder, a zip or GitHub; one page switches every mod and addition on or off |
 
 ### Look
