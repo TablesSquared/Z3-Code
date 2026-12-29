@@ -2,6 +2,13 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.3.0, 2026-12-28 (T3 Code 0.1.18)
+
+- **GitHub page:** a new page in the sidebar (`Alt+G`), off until switched on under Settings, Mods. It lists every repository you own and reads a token from `GITHUB_TOKEN` or the GitHub CLI; the token is never saved.
+- **Traffic kept past 14 days:** each sync keeps GitHub's daily views, viewers and clones, its top sites and pages, so the history grows. Note the days you sent a CV or portfolio, and the chart marks them and compares the week after with the week before. GitHub gives counts only, never who looked, and the page says so.
+- **Repository map:** a local repository as folders and files, with what each file exports and imports and which files import it. **Open in VS Code** opens one file. Agents at work in that repository show on the file they read or edit.
+- **A map for agents:** three read-only tools, `repo_map`, `repo_find` and `repo_file`, so an agent reads a few thousand tokens of map before it opens files. **Save map in the repo** writes `.zenith/repo-map.md`.
+
 ## v1.2.0, 2026-12-28 (T3 Code 0.1.18)
 
 - **One-prompt reels:** a new Reels tab in Studio. Type one line, like "Make a reel about what an ADE is", and copy the request to any chat with Studio's tools. The agent researches it, saves its notes and sources, and writes the whole script. **Preview the opening** draws the first 6 seconds with no voice; **Make it** adds the voice, captions and picture. Write "what should change here?" on any scene, and the agent redoes just those scenes.

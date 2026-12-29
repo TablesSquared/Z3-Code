@@ -24,6 +24,7 @@ A second desktop for agents, so their tests stay off your screen:
 | [One-way link](docs/Features.md#one-way-link) | Link any computer, such as a Raspberry Pi, with a ten-minute link it opens itself; see a Linux desktop in Zenith and let agents work there |
 | [SSH hosts](docs/Features.md#ssh-hosts) | Add any SSH host, Linux, macOS or Windows, with a key Zenith makes; run commands there and let agents build and edit files on it |
 | [Studio](docs/Features.md#studio) | Plan, make and post short videos with your agents: one-prompt reels, remixes of winning posts, ideas, mockups, a week plan, results, a local voice with captions, graded Shorts from long footage and a weekly batch; off until switched on |
+| [GitHub](docs/Features.md#github) | Your repositories, their traffic kept past 14 days beside the days you sent your CV, and a map of any local repository with its imports, the files agents work on, and Open in VS Code; off until switched on |
 | [Captains](docs/Features.md#captains) | Long-lived threads with a face, a memory file and a crew |
 | [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
 | [Usage](docs/Features.md#usage) | What is left of each plan, and what each skill, MCP server and subagent spends |
@@ -55,7 +56,7 @@ A music player for Spotify, drawn in characters, and games to play while agents 
 | [Sidekick](docs/Features.md#sidekick) | `/sidekick`: a character who explains each reply out loud, with a local model |
 | [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
 
-Games, the player, the environment, Studio and Devices load only when you open them.
+Games, the player, the environment, Studio, GitHub and Devices load only when you open them.
 
 Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch of teixeirabrunovmt-a11y/t3code](https://github.com/teixeirabrunovmt-a11y/t3code/tree/spaces), moved onto T3 Code 0.1.18. The calendar, plan icons, wallpapers, captain pictures and moods are ours.
 

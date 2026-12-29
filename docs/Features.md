@@ -166,6 +166,20 @@ The doctor (`node studio.mjs doctor`) shows whether each is found.
 - Studio connects to nothing by itself; you can enter numbers by hand.
 - While the page is closed, it only checks every 15 minutes for approved posts to send and numbers that are due.
 
+## GitHub
+
+Off by default. Switch it on under Settings, Mods, and a GitHub page appears in the sidebar (`Alt+G`). It reads a token from `GITHUB_TOKEN` (or `ZENITH_GITHUB_TOKEN`, `GH_TOKEN`) or from the GitHub CLI after `gh auth login`, and never saves it. A fine-grained token needs Metadata (read) and Administration (read) on your repositories; Administration is what the traffic numbers need.
+
+| Tab | What it holds |
+|---|---|
+| Repositories | Every repository you own: public or private, language, stars, forks, open issues, last push. **Map** opens the map of one that is also a project on this computer |
+| Traffic | Views, viewers and clones per day for all your repositories, kept past GitHub's 14 days, with each CV or portfolio you sent marked on the chart and the week after it compared with the week before |
+| Map | A local repository as folders and files: what each file exports and imports, which files import it, **Open in VS Code** for one file, and the agents working there on the file they read or edit |
+
+**What the traffic can and cannot show.** GitHub gives repository owners counts only: views and unique visitors per day, clones, the top 10 referring sites and the top 10 pages, for the last 14 days. It never says who looked, and it says nothing about your profile page. Zenith keeps every sync, so open the page or press **Sync** at least once every two weeks to keep the history whole. A rise after a send fits someone looking; it does not prove who.
+
+**A map for agents.** Switch on **Agents read the map first** and agents get three tools that only read: `repo_map` (the whole repository in a few thousand tokens: each file with its line count, exports and in-repo imports; a large repository comes as a folder outline, and `folder` opens one), `repo_find` and `repo_file`. On Zenith's own Studio folder the map is about 2,500 tokens against about 112,000 to read every file. **Save map in the repo** writes it to `.zenith/repo-map.md`, for agents in other tools. Imports are found by pattern for TypeScript, JavaScript, Python, Rust and C, not by a compiler, so an unusual import can be missed.
+
 ## Captains
 
 ![Creating a captain and its reactions](images/captain-reactions.jpg)

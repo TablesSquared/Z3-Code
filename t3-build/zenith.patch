@@ -13265,10 +13265,10 @@ index 0933370c41..51f5e9dfad 100644
              browserAvailable={props.browserAvailable}
              terminalAvailable={props.terminalAvailable}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f..4f00d0f6f4 100644
+index 51e109708f..b95f43a340 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -134,6 +134,31 @@ import {
+@@ -134,6 +134,32 @@ import {
    type SidebarProjectSnapshot,
  } from "../sidebarProjectGrouping";
  import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
@@ -13283,6 +13283,7 @@ index 51e109708f..4f00d0f6f4 100644
 +import { AccountsButton } from "../mods/builtin/accounts/AccountsButton";
 +import { CalendarButton } from "../mods/builtin/calendar/CalendarButton";
 +import { DevicesButton } from "../mods/builtin/devices/DevicesButton";
++import { GitHubButton } from "../mods/builtin/github/GitHubButton";
 +import { StudioButton } from "../mods/builtin/studio/StudioButton";
 +import { EnvironmentsButton } from "../mods/builtin/environment/EnvironmentsButton";
 +import { MusicSlot } from "../mods/builtin/music/MusicSlot";
@@ -13300,7 +13301,7 @@ index 51e109708f..4f00d0f6f4 100644
  import {
    getThreadKeysToDeselectAfterDelete,
    useThreadSelectionStore,
-@@ -248,6 +273,7 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sid
+@@ -248,6 +274,7 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sid
  import { deriveProviderEntriesByEnvironment } from "../providerInstances";
  import { useStableCallback } from "../hooks/useStableCallback";
  import {
@@ -13308,7 +13309,7 @@ index 51e109708f..4f00d0f6f4 100644
    resolveSidebarRouteReveal,
    type SidebarRouteReveal,
    useActiveRowReveal,
-@@ -416,6 +442,8 @@ function SidebarSortableContext({
+@@ -416,6 +443,8 @@ function SidebarSortableContext({
  const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
  const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
  const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
@@ -13317,7 +13318,7 @@ index 51e109708f..4f00d0f6f4 100644
  
  const REVEAL_ROW_CLASS_NAME =
    "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
-@@ -534,6 +562,8 @@ function routeThreadOnly(
+@@ -534,6 +563,8 @@ function routeThreadOnly(
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
  function useSidebarThreads(input: {
    readonly projectScopeKey: string | null;
@@ -13326,7 +13327,7 @@ index 51e109708f..4f00d0f6f4 100644
    readonly scopedProjectKeys: ReadonlySet<string> | null;
    readonly serverConfigs: ReadonlySet<EnvironmentId>;
    readonly connectedEnvironmentIds: readonly EnvironmentId[];
-@@ -549,6 +579,7 @@ function useSidebarThreads(input: {
+@@ -549,6 +580,7 @@ function useSidebarThreads(input: {
  }) {
    const {
      projectScopeKey,
@@ -13334,7 +13335,7 @@ index 51e109708f..4f00d0f6f4 100644
      scopedProjectKeys,
      serverConfigs,
      connectedEnvironmentIds,
-@@ -563,7 +594,7 @@ function useSidebarThreads(input: {
+@@ -563,7 +595,7 @@ function useSidebarThreads(input: {
    const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
    // Folders already separate the work, so boring mode has no Working shelf.
    const workingShelfEnabled =
@@ -13343,7 +13344,7 @@ index 51e109708f..4f00d0f6f4 100644
    const inboxReturnsVersion = useSyncExternalStore(
      inboxReturns.subscribe,
      inboxReturns.getSnapshot,
-@@ -609,7 +640,7 @@ function useSidebarThreads(input: {
+@@ -609,7 +641,7 @@ function useSidebarThreads(input: {
      connectedEnvironmentIds,
      optimisticDrop,
      workingShelfEnabled,
@@ -13352,7 +13353,7 @@ index 51e109708f..4f00d0f6f4 100644
      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
    });
  
-@@ -618,7 +649,7 @@ function useSidebarThreads(input: {
+@@ -618,7 +650,7 @@ function useSidebarThreads(input: {
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
@@ -13361,7 +13362,7 @@ index 51e109708f..4f00d0f6f4 100644
        scopedProjectKeys,
      }),
      expanded: settledShelfExpanded,
-@@ -1131,6 +1162,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1131,6 +1163,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    );
    const environmentMachineById = useEnvironmentMachines();
    const projectGroupsRef = useRef(projectGroups);
@@ -13370,7 +13371,7 @@ index 51e109708f..4f00d0f6f4 100644
    const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
    const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
    const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
-@@ -1218,21 +1251,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1218,21 +1252,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // The viewport outlives the scope and does not anchor, so a new list starts at the top.
    const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
      clearSelection();
@@ -13405,7 +13406,7 @@ index 51e109708f..4f00d0f6f4 100644
    const isSearchingThreads = threadSearchQuery.trim().length > 0;
    const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
    const showThreadList = !isSearchingThreads && !showRecentSearches;
-@@ -1242,7 +1284,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1242,7 +1285,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        ? allThreads
        : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
    const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -13414,7 +13415,7 @@ index 51e109708f..4f00d0f6f4 100644
      promotingDraftThreadKeys.length === 0
        ? threads
        : threads.map((thread) =>
-@@ -1254,6 +1296,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1254,6 +1297,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      routeThreadRef === null
        ? null
        : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
@@ -13432,7 +13433,7 @@ index 51e109708f..4f00d0f6f4 100644
    // The open draft's first send names its thread in place; a finalized draft reached by
    // navigation resolves through its redirect instead, and still reveals.
    const routeKeyInPlace = routeDraftThread?.promotedTo != null;
-@@ -1277,7 +1330,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1277,7 +1331,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      routeKey: routeRevealKey,
      routeKeyInPlace,
      isSearching: !showThreadList,
@@ -13447,7 +13448,7 @@ index 51e109708f..4f00d0f6f4 100644
      delegatedUnderParent,
      // An unsent draft's key names no thread, so it never scans the list.
      findThread: (key) =>
-@@ -1285,6 +1344,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1285,6 +1345,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          ? threads.find((candidate) => threadShellKey(candidate) === key)
          : undefined,
    });
@@ -13467,7 +13468,7 @@ index 51e109708f..4f00d0f6f4 100644
    const revealProjectGroup =
      revealHiddenThread === null
        ? undefined
-@@ -1296,20 +1368,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1296,20 +1369,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            ),
          );
    // A thread of an archived or missing project has no scope to add, so all projects show.
@@ -13513,7 +13514,7 @@ index 51e109708f..4f00d0f6f4 100644
    const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
      const keys = filterSidebarProjectScopeKeysByEnvironment({
        groups: projectGroups,
-@@ -1349,7 +1442,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1349,7 +1443,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      if (widenedProjectScopeKeys === null) return;
      clearSelection();
      setPersistedProjectScopeKeys(widenedProjectScopeKeys);
@@ -13523,7 +13524,7 @@ index 51e109708f..4f00d0f6f4 100644
    const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
    const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
    if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
-@@ -1360,7 +1454,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1360,7 +1455,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      setDepartingThreadKey((current) => (current === threadKey ? null : current));
    const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
    const rowLayout = resolveSidebarRowLayout(storedRowLayout);
@@ -13534,7 +13535,7 @@ index 51e109708f..4f00d0f6f4 100644
    const searchEnvironmentLabels =
      environmentLabelById.size > 1
        ? Object.fromEntries(
-@@ -1371,7 +1467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1371,7 +1468,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          )
        : undefined;
    const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
@@ -13543,7 +13544,7 @@ index 51e109708f..4f00d0f6f4 100644
        ? {}
        : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
      ...(searchEnvironmentLabels === undefined
-@@ -1416,8 +1512,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1416,8 +1513,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        );
      setDraggedProjectKey(null);
    });
@@ -13553,7 +13554,7 @@ index 51e109708f..4f00d0f6f4 100644
      const [entry] = buildSidebarProjectPickerEntries({
        groups: [group],
        preferredProjectRef: resolveThreadActionProjectRef({
-@@ -1425,9 +1520,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1425,9 +1521,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          activeThread: newThreadContext.activeThread ?? undefined,
        }),
      });
@@ -13578,7 +13579,7 @@ index 51e109708f..4f00d0f6f4 100644
    const handleProjectFolderContextMenu = useStableCallback(
      (
        group: SidebarProjectSnapshot,
-@@ -1436,6 +1545,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1436,6 +1546,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      ) => {
        const api = readLocalApi();
        if (!api) return;
@@ -13586,7 +13587,7 @@ index 51e109708f..4f00d0f6f4 100644
        void (async () => {
          const clicked = await settlePromise(() =>
            api.contextMenu.show(
-@@ -1449,6 +1559,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1449,6 +1560,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        : { id: "pin", label: gt`Pin project`, icon: "pin" },
                    ]
                  : []),
@@ -13617,7 +13618,7 @@ index 51e109708f..4f00d0f6f4 100644
                { id: "project-settings", label: gt`Project settings`, icon: "settings" },
              ],
              position,
-@@ -1470,7 +1604,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1470,7 +1605,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "project-settings":
              openProjectSettings(group);
              return;
@@ -13641,7 +13642,7 @@ index 51e109708f..4f00d0f6f4 100644
        })();
      },
    );
-@@ -1514,6 +1664,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1514,6 +1665,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      activeKeys,
    } = useSidebarThreads({
      projectScopeKey,
@@ -13649,7 +13650,7 @@ index 51e109708f..4f00d0f6f4 100644
      scopedProjectKeys,
      serverConfigs,
      connectedEnvironmentIds,
-@@ -1522,14 +1673,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1522,14 +1674,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      delegatedUnderParent,
      routeRowThreadKey,
      departingThreadKey,
@@ -13672,7 +13673,7 @@ index 51e109708f..4f00d0f6f4 100644
    });
  
    const setThreadGroups = useSetThreadGroups();
-@@ -1683,7 +1835,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1683,7 +1836,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
  
    const { draftIds, routeDraftComposer } = useSidebarDrafts(
@@ -13681,7 +13682,7 @@ index 51e109708f..4f00d0f6f4 100644
      routeDraftIdForRows,
      draftTerminalLabels,
      excludedEnvironmentIds,
-@@ -2083,6 +2235,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2083,6 +2236,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    };
  
@@ -13695,7 +13696,7 @@ index 51e109708f..4f00d0f6f4 100644
    const attachTreeRef = (node: HTMLUListElement) => {
      const detachMotion = attachListMotionRef(node);
      const detachTree = attachSidebarTree(node);
-@@ -2207,17 +2366,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2207,17 +2367,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          scroll.outside = false;
          scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
        }
@@ -13716,7 +13717,7 @@ index 51e109708f..4f00d0f6f4 100644
      const threads = contextDragThreads();
      const dragKey = contextDragKeyRef.current ?? "";
      const threadRef = parseScopedThreadKey(dragKey);
-@@ -2506,15 +2660,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2506,15 +2661,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const showEmptyState = useComposerDraftStore(
      (store) =>
        canShowEmptyState &&
@@ -13742,7 +13743,7 @@ index 51e109708f..4f00d0f6f4 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
      const rowsOf = (
-@@ -2575,6 +2730,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2575,6 +2731,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        items.push({ kind: "marker", marker: "snoozed-header" });
        items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
      }
@@ -13750,7 +13751,7 @@ index 51e109708f..4f00d0f6f4 100644
      items.push({ kind: "marker", marker: "settled-header" });
      const settledRows = rowsOf(renderedSettledThreads, "settled");
      items.push({ kind: "marker", marker: "settled-placeholder" });
-@@ -3738,9 +3894,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3738,9 +3895,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      : null;
  
    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
@@ -13763,7 +13764,7 @@ index 51e109708f..4f00d0f6f4 100644
      scopeGroups.length,
      projectGroups.length,
    );
-@@ -3748,7 +3905,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3748,7 +3906,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      const scopedProjectRef = resolveScopedNewThreadProjectRef({
        shiftKey: event?.shiftKey ?? false,
        scopedProjectGroups:
@@ -13772,7 +13773,7 @@ index 51e109708f..4f00d0f6f4 100644
            ? scopeGroups
            : boringSidebarEnabled
              ? []
-@@ -3875,6 +4032,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3875,6 +4033,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  </SharedTooltipTrigger>
                </div>
              ) : null}
@@ -13790,6 +13791,7 @@ index 51e109708f..4f00d0f6f4 100644
 +              <AccountsButton />
 +              <DevicesButton />
 +              <StudioButton />
++              <GitHubButton />
 +              <FirstCaptainButton groups={scopeGroups} />
 +            </div>
 +            <MusicSlot zone="left" className="my-2 h-35 shrink-0" />
@@ -13803,7 +13805,7 @@ index 51e109708f..4f00d0f6f4 100644
            </SidebarGroup>
          }
        >
-@@ -3973,6 +4154,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3973,6 +4156,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      <T>Add project</T>
                    </button>
                  </>
@@ -13833,7 +13835,7 @@ index 51e109708f..4f00d0f6f4 100644
                ) : scopedProjectGroups.length > 0 ? (
                  <>
                    <span>
-@@ -3992,7 +4196,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3992,7 +4198,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      <T>Show all projects</T>
                    </button>
                  </>
@@ -13842,7 +13844,7 @@ index 51e109708f..4f00d0f6f4 100644
                  <>
                    <span>
                      <T>No threads in the selected environments</T>
-@@ -4032,11 +4236,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4032,11 +4238,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                >
                  <ul
                    ref={attachTreeRef}
@@ -13856,7 +13858,7 @@ index 51e109708f..4f00d0f6f4 100644
                      sidebarListItems.length > 0 && "flex-1",
                      actionSweep !== null && "**:pointer-events-none",
                      // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
-@@ -4087,6 +4292,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4087,6 +4294,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            sortableDisabled={
                              renamingThreadKey === threadKey ||
                              !draggableThreadKeys.has(threadKey) ||
@@ -13865,7 +13867,7 @@ index 51e109708f..4f00d0f6f4 100644
                              optimisticDrop !== null
                            }
                            thread={thread}
-@@ -4312,6 +4519,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4312,6 +4521,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                onDropProject={dropProject}
                                onToggle={toggleProjectFolder}
                                onNewThread={startThreadInProjectFolder}
@@ -13874,7 +13876,7 @@ index 51e109708f..4f00d0f6f4 100644
                                onContextMenu={handleProjectFolderContextMenu}
                              />,
                            );
-@@ -4507,6 +4716,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4507,6 +4718,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            ) : null}
          </SidebarGroup>
        </SidebarContent>
@@ -16812,10 +16814,10 @@ index 8999090de9..43d5d9e389 100644
        </div>
 diff --git a/apps/web/src/components/sidebar/SidebarPageButton.tsx b/apps/web/src/components/sidebar/SidebarPageButton.tsx
 new file mode 100644
-index 0000000000..15e04e8c50
+index 0000000000..5bb8e9d8ec
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarPageButton.tsx
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,84 @@
 +import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 +import { useEffect, type ReactNode } from "react";
 +
@@ -16836,7 +16838,15 @@ index 0000000000..15e04e8c50
 +  count = 0,
 +  badge = null,
 +}: {
-+  to: "/tasks" | "/notes" | "/calendar" | "/environments" | "/accounts" | "/devices" | "/studio";
++  to:
++    | "/tasks"
++    | "/notes"
++    | "/calendar"
++    | "/environments"
++    | "/accounts"
++    | "/devices"
++    | "/studio"
++    | "/github";
 +  keyCode: string;
 +  icon: ReactNode;
 +  name: string;
@@ -20769,10 +20779,10 @@ index 0000000000..b640edb012
 +}
 diff --git a/apps/web/src/mods/builtIns.test.ts b/apps/web/src/mods/builtIns.test.ts
 new file mode 100644
-index 0000000000..77215c1706
+index 0000000000..fd02c84fc0
 --- /dev/null
 +++ b/apps/web/src/mods/builtIns.test.ts
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,35 @@
 +// oxlint-disable effecttsgo/node-builtin-import -- a plain test that lists one folder.
 +import * as NodeFS from "node:fs";
 +import { describe, expect, it } from "vite-plus/test";
@@ -20801,18 +20811,19 @@ index 0000000000..77215c1706
 +    expect(readOff(storage({ "t3code:additions-off:v1": "{" }))).toEqual([]);
 +  });
 +  it("leaves the simulation off until it is switched on", () => {
-+    expect(readWaiting(storage({}))).toEqual(["simulation", "studio"]);
++    expect(readWaiting(storage({}))).toEqual(["github", "simulation", "studio"]);
 +    expect(readWaiting(storage({ "t3code:additions-on:v1": '["simulation"]' }))).toEqual([
++      "github",
 +      "studio",
 +    ]);
 +  });
 +});
 diff --git a/apps/web/src/mods/builtIns.ts b/apps/web/src/mods/builtIns.ts
 new file mode 100644
-index 0000000000..8b8695937d
+index 0000000000..18f7a384ae
 --- /dev/null
 +++ b/apps/web/src/mods/builtIns.ts
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,90 @@
 +/** The additions that are part of the app. Each is a folder in `builtin/` with a `plugin.json`. */
 +import { create } from "zustand";
 +
@@ -20824,6 +20835,7 @@ index 0000000000..8b8695937d
 +  | "devices"
 +  | "doom"
 +  | "environment"
++  | "github"
 +  | "music"
 +  | "sidekick"
 +  | "simulation"
@@ -38965,6 +38977,3027 @@ index 0000000000..e655abc60b
 +  const page = new URL(url);
 +  page.pathname = "/watch.html";
 +  return page.href;
++}
+diff --git a/apps/web/src/mods/builtin/github/GitHubButton.tsx b/apps/web/src/mods/builtin/github/GitHubButton.tsx
+new file mode 100644
+index 0000000000..76f9a30462
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/GitHubButton.tsx
+@@ -0,0 +1,20 @@
++import { useGT } from "gt-react";
++import { FolderGit2Icon } from "lucide-react";
++
++import { SidebarPageButton } from "../../../components/sidebar/SidebarPageButton";
++import { useBuiltIn } from "../../builtIns";
++
++export function GitHubButton() {
++  const gt = useGT();
++  if (!useBuiltIn("github")) return null;
++  return (
++    <SidebarPageButton
++      to="/github"
++      keyCode="KeyG"
++      icon={<FolderGit2Icon aria-hidden />}
++      name={gt`GitHub`}
++      openLabel={gt`Open GitHub (Alt+G)`}
++      closeLabel={gt`Close GitHub (Alt+G)`}
++    />
++  );
++}
+diff --git a/apps/web/src/mods/builtin/github/GitHubPage.tsx b/apps/web/src/mods/builtin/github/GitHubPage.tsx
+new file mode 100644
+index 0000000000..45d62a6fae
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/GitHubPage.tsx
+@@ -0,0 +1,165 @@
++// [cheesecake] the GitHub page: your repos, their traffic beside your sends, and a map of a local repo
++import { useGT } from "gt-react";
++import { ChartLineIcon, ListIcon, MapIcon, XIcon, type LucideIcon } from "lucide-react";
++import { useEffect, useState } from "react";
++
++import { Button } from "../../../components/ui/button";
++import { SidebarInset } from "../../../components/ui/sidebar";
++import { Spinner } from "../../../components/ui/spinner";
++import { Toggle, ToggleGroup } from "../../../components/ui/toggle-group";
++import {
++  WorkspaceBreadcrumb,
++  WorkspaceBreadcrumbItem,
++} from "../../../components/WorkspaceBreadcrumb";
++import { WorkspacePageHeader } from "../../../components/WorkspacePageHeader";
++import { isElectron } from "../../../env";
++import { workspaceAreaProps } from "../../../lib/workspaceFocus";
++import { useProjects } from "../../../state/entities";
++import { useFolders } from "../wallpaper/folderWallpapers";
++import { useGitHub, type Tab } from "./store";
++import { ask, askState, dismissProblem } from "./use";
++import { RepoMap } from "./views/RepoMap";
++import { Repos } from "./views/Repos";
++import { Traffic } from "./views/Traffic";
++
++function Status() {
++  const gt = useGT();
++  const busy = useGitHub((state) => state.busy);
++  const problem = useGitHub((state) => state.problem);
++  if (busy === null && problem === null) return null;
++  return (
++    <div
++      className="flex items-start gap-2 border-b px-5 py-2 text-xs sm:px-6"
++      role={problem ? "alert" : "status"}
++    >
++      {busy !== null ? (
++        <>
++          <Spinner className="size-3.5" />
++          <p className="truncate text-muted-foreground">{busy.step ?? gt`Working…`}</p>
++        </>
++      ) : problem !== null ? (
++        <>
++          <div className="min-w-0 flex-1 text-destructive-foreground">
++            <p>{problem.error}</p>
++            {problem.lines.map((line) => (
++              <p key={line}>{line}</p>
++            ))}
++          </div>
++          <Button
++            size="icon-micro"
++            variant="ghost"
++            aria-label={gt`Dismiss`}
++            onClick={dismissProblem}
++          >
++            <XIcon aria-hidden />
++          </Button>
++        </>
++      ) : null}
++    </div>
++  );
++}
++
++// [cheesecake] local projects by their GitHub name, so a repo row can open its map
++function useLocalRepos(): ReadonlyMap<string, string> {
++  const target = useFolders((folders) => folders.target);
++  const projects = useProjects();
++  const roots = [
++    ...new Set(
++      projects
++        .filter((project) => !project.isScratch && project.environmentId === target?.environmentId)
++        .map((project) => project.workspaceRoot),
++    ),
++  ];
++  const key = roots.toSorted().join("\n");
++  const [found, setFound] = useState<ReadonlyMap<string, string>>(new Map());
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each folder's git remote is on disk; one quiet read per change of the project list
++  useEffect(() => {
++    if (target === null || key === "") return;
++    void ask<{ root: string; full_name: string | null }[]>(
++      "remotes",
++      { roots: key.split("\n") },
++      { quiet: true },
++    ).then((answer) => {
++      if (answer.ok)
++        setFound(
++          new Map(
++            answer.result.flatMap(({ root, full_name }) =>
++              full_name ? [[full_name.toLowerCase(), root] as const] : [],
++            ),
++          ),
++        );
++    });
++  }, [target, key]);
++  return found;
++}
++
++export function GitHubPage() {
++  const gt = useGT();
++  const [tab, setTab] = useState<Tab>("repos");
++  const [root, setRoot] = useState<string | null>(null);
++  const target = useFolders((folders) => folders.target);
++  const loaded = useGitHub((state) => state.state !== null);
++  const local = useLocalRepos();
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the kept state lives in files on disk; read once when the page opens
++  useEffect(() => {
++    if (target !== null && !loaded) void askState("state", {}, { quiet: true });
++  }, [target, loaded]);
++  const tabs: readonly { id: Tab; icon: LucideIcon; name: string }[] = [
++    { id: "repos", icon: ListIcon, name: gt`Repositories` },
++    { id: "traffic", icon: ChartLineIcon, name: gt`Traffic` },
++    { id: "map", icon: MapIcon, name: gt`Map` },
++  ];
++  return (
++    <SidebarInset
++      {...workspaceAreaProps("github", 1)}
++      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
++    >
++      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
++        <WorkspacePageHeader electron={isElectron} className="border-b">
++          <WorkspaceBreadcrumb ariaLabel={gt`GitHub breadcrumb`} className="max-sm:hidden">
++            <WorkspaceBreadcrumbItem current>
++              <h1 className="truncate">{gt`GitHub`}</h1>
++            </WorkspaceBreadcrumbItem>
++          </WorkspaceBreadcrumb>
++          <ToggleGroup
++            aria-label={gt`GitHub`}
++            variant="segmented"
++            className="min-w-0 [-webkit-app-region:no-drag]"
++            value={[tab]}
++            onValueChange={(value) => {
++              const next = tabs.find(({ id }) => id === value[0]);
++              if (next) setTab(next.id);
++            }}
++          >
++            {tabs.map(({ id, icon: Icon, name }) => (
++              <Toggle key={id} value={id} aria-label={name}>
++                <Icon aria-hidden />
++                <span className="max-lg:sr-only">{name}</span>
++              </Toggle>
++            ))}
++          </ToggleGroup>
++        </WorkspacePageHeader>
++        <Status />
++        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
++          <div className="mx-auto w-full max-w-6xl px-5 pt-6 pb-12 sm:px-6">
++            {target === null ? (
++              <p className="text-sm text-muted-foreground">{gt`Connect a machine to use GitHub.`}</p>
++            ) : tab === "repos" ? (
++              <Repos
++                local={local}
++                onMap={(next) => {
++                  setRoot(next);
++                  setTab("map");
++                }}
++              />
++            ) : tab === "traffic" ? (
++              <Traffic />
++            ) : (
++              <RepoMap target={target} root={root} onRoot={setRoot} />
++            )}
++          </div>
++        </div>
++      </div>
++    </SidebarInset>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/github/activity.ts b/apps/web/src/mods/builtin/github/activity.ts
+new file mode 100644
+index 0000000000..fb1f273404
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/activity.ts
+@@ -0,0 +1,101 @@
++// [cheesecake] which repo files the running agents are reading or editing, from their tool calls
++export type Touch = "read" | "edit";
++
++export interface TouchedFile {
++  readonly path: string;
++  readonly touch: Touch;
++  /** The tool call has not finished yet. */
++  readonly now: boolean;
++}
++
++interface ItemLike {
++  readonly type: string;
++  readonly completedAt?: unknown;
++  readonly fileName?: string;
++  readonly changes?: readonly { readonly path: string }[] | undefined;
++  readonly toolName?: string | null;
++  readonly input?: unknown;
++}
++
++const slashed = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
++const isAbsolute = (path: string) => path.startsWith("/") || /^[A-Za-z]:\//.test(path);
++
++// [cheesecake] a path relative to base, or null; Windows drives compare without case
++export function relativeTo(path: string, base: string): string | null {
++  const file = slashed(path);
++  const root = slashed(base);
++  const windows = /^[A-Za-z]:\//.test(root);
++  const same = windows
++    ? file.toLowerCase().startsWith(`${root.toLowerCase()}/`)
++    : file.startsWith(`${root}/`);
++  return same ? file.slice(root.length + 1) : null;
++}
++
++const PATH_KEYS = [
++  "file_path",
++  "filePath",
++  "path",
++  "notebook_path",
++  "target_file",
++  "file",
++] as const;
++const EDITS = /edit|write|patch|replace|create|insert|apply/i;
++
++function pathsOf(item: ItemLike): { paths: string[]; touch: Touch } | null {
++  if (item.type === "file_change") {
++    const paths =
++      item.changes?.map((change) => change.path) ?? (item.fileName ? [item.fileName] : []);
++    return { paths, touch: "edit" };
++  }
++  if (item.type === "dynamic_tool" && typeof item.input === "object" && item.input !== null) {
++    const input = item.input as Record<string, unknown>;
++    const paths = PATH_KEYS.map((key) => input[key]).filter(
++      (value): value is string => typeof value === "string" && value.trim() !== "",
++    );
++    if (paths.length === 0) return null;
++    return { paths, touch: EDITS.test(item.toolName ?? "") ? "edit" : "read" };
++  }
++  return null;
++}
++
++// [cheesecake] newest first, at most `most`; `cwd` is where the agent works, `root` the mapped repo
++export function touchedFiles(
++  items: readonly ItemLike[],
++  cwd: string,
++  root: string,
++  most = 5,
++): TouchedFile[] {
++  const found: TouchedFile[] = [];
++  const seen = new Set<string>();
++  for (
++    let index = items.length - 1;
++    index >= 0 && index >= items.length - 80 && found.length < most;
++    index--
++  ) {
++    const item = items[index];
++    if (item === undefined) continue;
++    const hit = pathsOf(item);
++    if (hit === null) continue;
++    for (const raw of hit.paths) {
++      const path = slashed(raw.trim());
++      const rel = isAbsolute(path)
++        ? (relativeTo(path, cwd) ?? relativeTo(path, root))
++        : path.replace(/^\.\//, "");
++      if (rel === null || rel === "" || rel.startsWith("../") || seen.has(rel)) continue;
++      seen.add(rel);
++      found.push({ path: rel, touch: hit.touch, now: item.completedAt === null });
++      if (found.length >= most) break;
++    }
++  }
++  return found;
++}
++
++// [cheesecake] true when a folder holds one of the touched files
++export const holds = (folder: string, path: string) =>
++  folder === "" || path.startsWith(`${folder}/`);
++
++export const sameFolder = (left: string, right: string) => {
++  const a = slashed(left);
++  const b = slashed(right);
++  return /^[A-Za-z]:\//.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b;
++};
+diff --git a/apps/web/src/mods/builtin/github/agents.tsx b/apps/web/src/mods/builtin/github/agents.tsx
+new file mode 100644
+index 0000000000..1d3d309bb2
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/agents.tsx
+@@ -0,0 +1,87 @@
++// [cheesecake] the running agents in a mapped repo, and the files they are on; only while the map shows
++import { useAtomValue } from "@effect/atom-react";
++import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import * as Atom from "effect/reactivity/Atom";
++import { useEffect } from "react";
++import { create } from "zustand";
++
++import { useProjects, useThreadProjection } from "../../../state/entities";
++import { environmentThreadShells } from "../../../state/threads";
++import { sameFolder, touchedFiles, type TouchedFile } from "./activity";
++
++export interface AgentOnMap {
++  readonly id: string;
++  readonly title: string;
++  readonly files: readonly TouchedFile[];
++}
++
++export const useAgentsOnMap = create<{ readonly agents: Readonly<Record<string, AgentOnMap>> }>(
++  () => ({ agents: {} }),
++);
++
++interface Working {
++  readonly environmentId: string;
++  readonly id: string;
++  readonly projectId: string;
++  readonly worktreePath: string | null;
++  readonly title: string;
++}
++
++// [cheesecake] as one text, so other changes to threads pass unnoticed
++const workingAtom = Atom.make((get) =>
++  JSON.stringify(
++    get(environmentThreadShells.threadShellsAtom)
++      .filter((thread) => resolveThreadListStatus(thread) === "working")
++      .map(({ environmentId, id, projectId, worktreePath, title }) => ({
++        environmentId,
++        id,
++        projectId,
++        worktreePath,
++        title,
++      })),
++  ),
++);
++
++function Watcher({ thread, root }: { thread: Working; root: string }) {
++  const projection = useThreadProjection({
++    environmentId: thread.environmentId as EnvironmentId,
++    threadId: thread.id as ThreadId,
++  });
++  const items = projection?.projection.turnItems;
++  const cwd = thread.worktreePath ?? root;
++  const { id, title } = thread;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tool calls arrive from the server; the map reads them from this store, and the agent leaves it when it stops
++  useEffect(() => {
++    const files = items === undefined ? [] : touchedFiles(items as never, cwd, root);
++    useAgentsOnMap.setState((state) => ({
++      agents: { ...state.agents, [id]: { id, title, files } },
++    }));
++    return () =>
++      useAgentsOnMap.setState((state) => {
++        const { [id]: _gone, ...rest } = state.agents;
++        return { agents: rest };
++      });
++  }, [items, cwd, root, id, title]);
++  return null;
++}
++
++// [cheesecake] one watcher per working thread of the project whose folder is `root`
++export function AgentWatchers({ root }: { root: string }) {
++  const projects = useProjects();
++  const working = JSON.parse(useAtomValue(workingAtom)) as Working[];
++  const ids = new Set(
++    projects
++      .filter((project) => sameFolder(project.workspaceRoot, root))
++      .map((project) => project.id as string),
++  );
++  return (
++    <>
++      {working
++        .filter((thread) => ids.has(thread.projectId))
++        .map((thread) => (
++          <Watcher key={thread.id} thread={thread} root={root} />
++        ))}
++    </>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/github/coreFiles.ts b/apps/web/src/mods/builtin/github/coreFiles.ts
+new file mode 100644
+index 0000000000..1de0f9949d
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/coreFiles.ts
+@@ -0,0 +1,11 @@
++// [cheesecake] the helper's files as text, one lazy chunk
++const found = import.meta.glob<string>("./files/*.mjs", {
++  eager: true,
++  query: "?raw",
++  import: "default",
++});
++
++// [cheesecake] paths under Scratch/github, and their text
++export const CORE_FILES: readonly (readonly [string, string])[] = Object.entries(found)
++  .map(([path, text]) => [path.replace("./files/", ""), text] as const)
++  .toSorted(([left], [right]) => left.localeCompare(right));
+diff --git a/apps/web/src/mods/builtin/github/files/github.mjs b/apps/web/src/mods/builtin/github/files/github.mjs
+new file mode 100644
+index 0000000000..9183a10854
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/files/github.mjs
+@@ -0,0 +1,249 @@
++#!/usr/bin/env node
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-low-value-comments -- runs alone under plain Node; its text is for agents and logs */
++/*
++ The one program behind the GitHub page.
++   node github.mjs do <id>   runs inbox/<id>.json {"command", "input"}; the result goes to answers/<id>.json
++   node github.mjs mcp       the agents' map tools
++ For the app it prints @@{"step":"..."} lines, then @@{"ok":true} or @@{"ok":false,"error":"..."}.
++ Everything lives beside this file, or in ZENITH_GITHUB_ROOT. No token is ever written here.
++*/
++import { execFileSync } from "node:child_process";
++import { createHash, randomUUID } from "node:crypto";
++import fs from "node:fs";
++import path from "node:path";
++
++import { buildMap, compactMap, folderView } from "./map.mjs";
++import { serve, toolsWith } from "./mcp.mjs";
++import {
++  aroundSend,
++  client,
++  dailyTotals,
++  fetchRepos,
++  findToken,
++  repoTotals,
++  syncTraffic,
++} from "./traffic.mjs";
++import {
++  clean,
++  DAY,
++  inside,
++  isoDay,
++  Problem,
++  readJson,
++  tokensOf,
++  writeJson,
++  writeText,
++} from "./util.mjs";
++
++export function openGitHub(root, given = {}) {
++  return { root, now: Date.now, fetch, env: process.env, run: execFileSync, ...given };
++}
++
++const file = (ctx, name) => path.join(ctx.root, name);
++const DAYS_SHOWN = 90;
++const MAP_FRESH_MS = 15 * 60_000;
++
++function stateOf(ctx) {
++  const repos = readJson(file(ctx, "repos.json"), { login: null, repos: [] });
++  const store = readJson(file(ctx, "traffic.json"), { repos: {} });
++  const sends = readJson(file(ctx, "sends.json"), []);
++  const now = ctx.now();
++  return {
++    login: repos.login,
++    repos: repos.repos,
++    synced_at: store.synced_at ?? null,
++    denied: store.denied ?? [],
++    daily: dailyTotals(store, { from: isoDay(now - (DAYS_SHOWN - 1) * DAY), to: isoDay(now) }),
++    totals: repoTotals(store, 30, now),
++    kept_since:
++      Object.values(store.repos ?? {})
++        .flatMap((repo) => Object.keys(repo.days))
++        .toSorted()[0] ?? null,
++    sends: sends
++      .toSorted((a, b) => b.date.localeCompare(a.date))
++      .map((send) => ({ ...send, around: aroundSend(store, send) })),
++  };
++}
++
++const TOKEN_HELP = [
++  "Set GITHUB_TOKEN (or ZENITH_GITHUB_TOKEN) before T3 Code starts, or sign in with the GitHub CLI: gh auth login.",
++  "A fine-grained token needs Metadata (read) and Administration (read) on your repositories; Administration is what the traffic numbers need.",
++];
++
++async function sync(ctx, _input, step) {
++  const found = findToken(ctx.env, ctx.run);
++  if (!found) throw new Problem("No GitHub token found.", TOKEN_HELP);
++  const get = client(found.token, ctx.fetch);
++  step("Reading your repositories");
++  const { login, repos } = await fetchRepos(get);
++  writeJson(file(ctx, "repos.json"), { login, repos, token_source: found.source });
++  const store = readJson(file(ctx, "traffic.json"), { repos: {} });
++  const result = await syncTraffic(get, store, repos, { now: ctx.now(), step });
++  writeJson(file(ctx, "traffic.json"), { ...result.store, denied: result.denied });
++  return stateOf(ctx);
++}
++
++const DATE = /^\d{4}-\d{2}-\d{2}$/;
++const text = (value, most) => (typeof value === "string" ? value.trim().slice(0, most) : "");
++
++function addSend(ctx, input) {
++  const date = text(input.date, 10);
++  if (!DATE.test(date) || Number.isNaN(Date.parse(date)))
++    throw new Problem("Give the date as YYYY-MM-DD.");
++  const to = text(input.to, 120);
++  if (to === "") throw new Problem("Who did you send it to?");
++  const sends = readJson(file(ctx, "sends.json"), []);
++  sends.push({
++    id: randomUUID(),
++    date,
++    to,
++    what: text(input.what, 120),
++    link: text(input.link, 300),
++    note: text(input.note, 300),
++  });
++  writeJson(file(ctx, "sends.json"), sends);
++  return stateOf(ctx);
++}
++
++function removeSend(ctx, input) {
++  const sends = readJson(file(ctx, "sends.json"), []);
++  writeJson(
++    file(ctx, "sends.json"),
++    sends.filter((send) => send.id !== input.id),
++  );
++  return stateOf(ctx);
++}
++
++// [cheesecake] the repo's own top folder, so any path inside it finds the same map
++export function repoRoot(ctx, given) {
++  if (typeof given !== "string" || given.trim() === "") throw new Problem("Which folder?");
++  const start = path.resolve(given.trim());
++  if (!fs.existsSync(start)) throw new Problem("That folder does not exist.");
++  const dir = fs.statSync(start).isDirectory() ? start : path.dirname(start);
++  try {
++    return path.resolve(
++      ctx
++        .run("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
++          encoding: "utf8",
++          stdio: ["ignore", "pipe", "ignore"],
++        })
++        .trim(),
++    );
++  } catch {
++    return dir;
++  }
++}
++
++const keyOf = (root) => createHash("sha1").update(root.toLowerCase()).digest("hex").slice(0, 16);
++
++export function mapFor(ctx, root, { rebuild = false } = {}) {
++  const where = file(ctx, `maps/${keyOf(root)}/graph.json`);
++  const kept = rebuild ? null : readJson(where);
++  if (kept && kept.root === root && ctx.now() - Date.parse(kept.built_at) < MAP_FRESH_MS)
++    return kept;
++  const graph = buildMap(root, { now: ctx.now() });
++  writeJson(where, graph);
++  writeText(file(ctx, `maps/${keyOf(root)}/repo-map.md`), compactMap(graph));
++  return graph;
++}
++
++function map(ctx, input, step) {
++  const root = repoRoot(ctx, input.root);
++  step(`Mapping ${path.basename(root)}`);
++  const graph = mapFor(ctx, root, { rebuild: input.rebuild === true });
++  const folder = text(input.folder, 1_000).replace(/^\/+|\/+$/g, "");
++  return {
++    root,
++    name: graph.name,
++    built_at: graph.built_at,
++    truncated: graph.truncated,
++    totals: graph.totals,
++    map_tokens: tokensOf(compactMap(graph).length),
++    view: folderView(graph, folder),
++  };
++}
++
++function saveInRepo(ctx, input) {
++  const root = repoRoot(ctx, input.root);
++  const target = inside(root, ".zenith/repo-map.md");
++  writeText(target, compactMap(mapFor(ctx, root)));
++  return { path: target };
++}
++
++// [cheesecake] owner/name of each folder's origin, to match local folders with GitHub repos
++function remotes(ctx, input) {
++  const roots = Array.isArray(input.roots)
++    ? input.roots.filter((root) => typeof root === "string").slice(0, 200)
++    : [];
++  return roots.map((root) => {
++    try {
++      const url = ctx
++        .run("git", ["-C", root, "remote", "get-url", "origin"], {
++          encoding: "utf8",
++          stdio: ["ignore", "pipe", "ignore"],
++          timeout: 5_000,
++        })
++        .trim();
++      const match = url.match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
++      return { root, full_name: match ? match[1] : null };
++    } catch {
++      return { root, full_name: null };
++    }
++  });
++}
++
++export const COMMANDS = {
++  state: (ctx) => stateOf(ctx),
++  sync,
++  add_send: addSend,
++  remove_send: removeSend,
++  map,
++  save_in_repo: saveInRepo,
++  remotes,
++};
++
++export async function perform(ctx, command, input = {}, step = () => {}) {
++  if (!Object.hasOwn(COMMANDS, command)) throw new Problem(`Unknown command: ${command}`);
++  return (await COMMANDS[command](ctx, input, step)) ?? null;
++}
++
++export async function performFile(ctx, id, step) {
++  if (!/^[\w-]{1,64}$/.test(id ?? "")) throw new Problem("Which request?");
++  const request = readJson(inside(ctx.root, `inbox/${id}.json`));
++  fs.rmSync(inside(ctx.root, `inbox/${id}.json`), { force: true });
++  if (!request) throw new Problem("That request is missing or not JSON.");
++  let answer;
++  try {
++    answer = { ok: true, result: await perform(ctx, request.command, request.input, step) };
++  } catch (error) {
++    answer = { ok: false, error: clean(error.message), lines: (error.lines ?? []).map(clean) };
++    throw error;
++  } finally {
++    writeJson(inside(ctx.root, `answers/${id}.json`), answer);
++    const folder = inside(ctx.root, "answers");
++    for (const name of fs.readdirSync(folder)) {
++      const old = path.join(folder, name);
++      if (name.endsWith(".json") && ctx.now() - fs.statSync(old).mtimeMs > DAY)
++        fs.rmSync(old, { force: true });
++    }
++  }
++}
++
++async function main([mode, id]) {
++  const ctx = openGitHub(process.env.ZENITH_GITHUB_ROOT ?? import.meta.dirname);
++  if (mode === "mcp") return serve(ctx, toolsWith({ mapFor, repoRoot }));
++  const tell = (mark) => process.stdout.write(`@@${JSON.stringify(mark)}\n`);
++  let last;
++  const step = (now) => now !== last && tell({ step: (last = clean(now).slice(0, 300)) });
++  try {
++    if (mode !== "do") throw new Problem("Use: do <id> or mcp");
++    await performFile(ctx, id, step);
++    tell({ ok: true });
++  } catch (error) {
++    tell({ ok: false, error: clean(error.message).replace(/\s+/g, " ").slice(0, 300) });
++    process.exitCode = 1;
++  }
++}
++
++if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename))
++  await main(process.argv.slice(2));
+diff --git a/apps/web/src/mods/builtin/github/files/map.mjs b/apps/web/src/mods/builtin/github/files/map.mjs
+new file mode 100644
+index 0000000000..7cc28d5fc4
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/files/map.mjs
+@@ -0,0 +1,489 @@
++/* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node */
++// [cheesecake] a map of one local repo: folders, files, what each file exports and imports
++import { execFileSync } from "node:child_process";
++import fs from "node:fs";
++import path from "node:path";
++
++import { tokensOf } from "./util.mjs";
++
++const SKIP_DIRS = new Set([
++  ".git",
++  "node_modules",
++  "dist",
++  "build",
++  "out",
++  "target",
++  ".next",
++  ".turbo",
++  ".cache",
++  "coverage",
++  "vendor",
++  "__pycache__",
++  ".venv",
++  "venv",
++  ".idea",
++  ".vscode",
++  ".zenith",
++]);
++const LANGS = {
++  ts: "ts",
++  tsx: "ts",
++  mts: "ts",
++  cts: "ts",
++  js: "js",
++  jsx: "js",
++  mjs: "js",
++  cjs: "js",
++  py: "py",
++  rs: "rs",
++  c: "c",
++  h: "c",
++  cc: "c",
++  cpp: "c",
++  hpp: "c",
++  cs: "cs",
++  go: "go",
++  java: "java",
++  kt: "java",
++  swift: "swift",
++  rb: "rb",
++  php: "php",
++  lua: "lua",
++  sh: "sh",
++  ps1: "sh",
++  css: "css",
++  scss: "css",
++  html: "html",
++  vue: "js",
++  svelte: "js",
++  md: "doc",
++  mdx: "doc",
++  txt: "doc",
++  json: "data",
++  yaml: "data",
++  yml: "data",
++  toml: "data",
++  xml: "data",
++  ini: "data",
++  cfg: "data",
++  launch: "data",
++  urdf: "data",
++  xacro: "data",
++};
++const CODE = new Set([
++  "ts",
++  "js",
++  "py",
++  "rs",
++  "c",
++  "cs",
++  "go",
++  "java",
++  "swift",
++  "rb",
++  "php",
++  "lua",
++  "sh",
++]);
++const MAX_FILES = 30_000;
++const MAX_PARSED = 15_000;
++const MAX_BYTES = 400_000;
++
++export const langOf = (file) => LANGS[path.extname(file).slice(1).toLowerCase()] ?? "other";
++
++// [cheesecake] dot folders other than .github are tooling or vendored copies
++const skipped = (rel) =>
++  rel
++    .split("/")
++    .some(
++      (part, index, parts) =>
++        SKIP_DIRS.has(part) ||
++        (index < parts.length - 1 && part.startsWith(".") && part !== ".github"),
++    );
++
++// [cheesecake] git's own list when it is a repo, so ignored files stay out
++export function listFiles(root) {
++  try {
++    const out = execFileSync("git", ["-C", root, "ls-files", "-co", "--exclude-standard", "-z"], {
++      encoding: "utf8",
++      maxBuffer: 1 << 28,
++      stdio: ["ignore", "pipe", "ignore"],
++    });
++    return out
++      .split("\0")
++      .filter((rel) => rel !== "" && !skipped(rel))
++      .slice(0, MAX_FILES);
++  } catch {
++    const found = [];
++    const walk = (dir) => {
++      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
++        if (found.length >= MAX_FILES) return;
++        if (entry.name.startsWith(".") && entry.name !== ".github") continue;
++        const full = path.join(dir, entry.name);
++        if (entry.isDirectory()) {
++          if (!SKIP_DIRS.has(entry.name)) walk(full);
++        } else if (entry.isFile()) found.push(path.relative(root, full).split(path.sep).join("/"));
++      }
++    };
++    walk(root);
++    return found;
++  }
++}
++
++const uniq = (list) => [...new Set(list)];
++const NAME = "[A-Za-z_$][\\w$]*";
++
++// [cheesecake] imports and top-level names, by pattern; good enough for a map, not a compiler
++export function parse(text, lang) {
++  const imports = [];
++  const exports = [];
++  const all = (pattern, pick = 1) => [...text.matchAll(pattern)].map((match) => match[pick]);
++  if (lang === "ts" || lang === "js") {
++    imports.push(...all(/(?:^|[\s;])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]/gm));
++    imports.push(...all(/(?:^|[\s;])import\s*['"]([^'"]+)['"]/gm));
++    imports.push(...all(/(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)/g));
++    exports.push(
++      ...all(
++        new RegExp(
++          `^export\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|class|const|let|var|interface|type|enum)\\s+(${NAME})`,
++          "gm",
++        ),
++      ),
++    );
++    for (const group of all(/^export\s*\{([^}]*)\}/gm))
++      exports.push(
++        ...group
++          .split(",")
++          .map((part) =>
++            part
++              .trim()
++              .split(/\s+as\s+/)
++              .pop(),
++          )
++          .filter(Boolean),
++      );
++    if (/^export\s+default\s/m.test(text) && exports.length === 0) exports.push("default");
++  } else if (lang === "py") {
++    imports.push(...all(/^\s*from\s+([.\w]+)\s+import\s/gm));
++    for (const group of all(/^\s*import\s+([\w., ]+)/gm))
++      imports.push(
++        ...group
++          .split(",")
++          .map((part) => part.trim().split(/\s+/)[0])
++          .filter(Boolean),
++      );
++    exports.push(...all(/^(?:async\s+)?def\s+([A-Za-z]\w*)/gm), ...all(/^class\s+([A-Za-z]\w*)/gm));
++  } else if (lang === "rs") {
++    imports.push(...all(/^\s*(?:pub\s+)?mod\s+(\w+)\s*;/gm).map((name) => `mod:${name}`));
++    imports.push(...all(/^\s*(?:pub\s+)?use\s+(crate::[\w:]+)/gm));
++    exports.push(
++      ...all(/^\s*pub\s+(?:async\s+)?(?:fn|struct|enum|trait|type|const|static)\s+(\w+)/gm),
++    );
++  } else if (lang === "c") {
++    imports.push(...all(/^\s*#\s*include\s*"([^"]+)"/gm));
++    exports.push(
++      ...all(/^(?:[\w*]+\s+)+\**(\w+)\s*\([^;{]*\)\s*\{/gm).filter(
++        (name) => !["if", "for", "while", "switch"].includes(name),
++      ),
++    );
++  } else if (lang === "go") {
++    exports.push(...all(/^func\s+(?:\([^)]*\)\s*)?([A-Z]\w*)/gm));
++  } else if (lang === "cs" || lang === "java") {
++    exports.push(
++      ...all(
++        /^\s*(?:public\s+)?(?:static\s+|sealed\s+|abstract\s+|partial\s+)*(?:class|interface|enum|record|struct)\s+(\w+)/gm,
++      ),
++    );
++  }
++  return { imports: uniq(imports), exports: uniq(exports).slice(0, 40) };
++}
++
++const JS_EXT = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"];
++
++// [cheesecake] an import to a file in the repo, or null when it points outside
++export function resolve(spec, from, files, lang) {
++  const dir = path.posix.dirname(from);
++  const first = (candidates) => candidates.find((candidate) => files.has(candidate)) ?? null;
++  if (lang === "ts" || lang === "js") {
++    let base;
++    if (spec.startsWith(".")) base = path.posix.join(dir, spec);
++    else if (spec.startsWith("@/") || spec.startsWith("~/")) base = `src/${spec.slice(2)}`;
++    else return null;
++    const bare = base.replace(/\.(m|c)?js$/, "");
++    return first([
++      base,
++      ...JS_EXT.map((ext) => bare + ext),
++      ...JS_EXT.map((ext) => `${base}/index${ext}`),
++    ]);
++  }
++  if (lang === "py") {
++    let parts;
++    let start;
++    if (spec.startsWith(".")) {
++      const dots = spec.match(/^\.+/)[0].length;
++      start = dir
++        .split("/")
++        .slice(0, Math.max(0, dir.split("/").length - (dots - 1)))
++        .join("/");
++      parts = spec.slice(dots).split(".").filter(Boolean);
++    } else {
++      start = "";
++      parts = spec.split(".");
++    }
++    const tail = parts.join("/");
++    const join = (root) => (root === "" || root === "." ? tail : `${root}/${tail}`);
++    const roots = uniq([start, dir, "src", ...(start === "" ? [dir.split("/")[0]] : [])]);
++    return first(roots.flatMap((root) => [`${join(root)}.py`, `${join(root)}/__init__.py`]));
++  }
++  if (lang === "rs") {
++    if (spec.startsWith("mod:")) {
++      const name = spec.slice(4);
++      const own = /(^|\/)(mod|lib|main)\.rs$/.test(from) ? dir : from.replace(/\.rs$/, "");
++      return first(
++        [`${own}/${name}.rs`, `${own}/${name}/mod.rs`].map((each) => each.replace(/^\.\//, "")),
++      );
++    }
++    const parts = spec.split("::").slice(1);
++    const crate = from.includes("src/") ? from.slice(0, from.indexOf("src/") + 3) : "src";
++    for (let size = parts.length; size > 0; size--) {
++      const tail = parts.slice(0, size).join("/");
++      const hit = first([`${crate}/${tail}.rs`, `${crate}/${tail}/mod.rs`]);
++      if (hit) return hit;
++    }
++    return null;
++  }
++  if (lang === "c") {
++    return first([path.posix.join(dir, spec), spec, `include/${spec}`, `src/${spec}`]);
++  }
++  return null;
++}
++
++// [cheesecake] reads the whole repo once; the result is what the page and the agents use
++export function buildMap(root, { now = Date.now() } = {}) {
++  const list = listFiles(root);
++  const set = new Set(list);
++  let parsed = 0;
++  const files = list
++    .map((rel) => {
++      const lang = langOf(rel);
++      let size = 0;
++      try {
++        size = fs.statSync(path.join(root, rel)).size;
++      } catch {
++        return null;
++      }
++      const entry = { p: rel, lang, bytes: size, lines: 0, exports: [], imports: [] };
++      const readable = lang !== "other" && size <= MAX_BYTES;
++      if (!readable) return entry;
++      let text;
++      try {
++        text = fs.readFileSync(path.join(root, rel), "utf8");
++      } catch {
++        return entry;
++      }
++      entry.lines = text.split("\n").length;
++      if (CODE.has(lang) && parsed < MAX_PARSED) {
++        parsed++;
++        const found = parse(text, lang);
++        entry.exports = found.exports;
++        entry.imports = uniq(
++          found.imports
++            .map((spec) => resolve(spec, rel, set, lang))
++            .filter((hit) => hit && hit !== rel),
++        );
++      }
++      return entry;
++    })
++    .filter(Boolean);
++  const source = files
++    .filter((file) => file.lang !== "other")
++    .reduce((sum, file) => sum + file.bytes, 0);
++  return {
++    version: 1,
++    root,
++    name: path.basename(root),
++    built_at: new Date(now).toISOString(),
++    truncated: list.length >= MAX_FILES,
++    files,
++    totals: {
++      files: files.length,
++      lines: files.reduce((sum, file) => sum + file.lines, 0),
++      source_tokens: tokensOf(source),
++    },
++  };
++}
++
++export function importedByOf(graph) {
++  const by = new Map();
++  for (const file of graph.files)
++    for (const target of file.imports) by.set(target, [...(by.get(target) ?? []), file.p]);
++  return by;
++}
++
++const parentOf = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
++const under = (rel, folder) => folder === "" || rel.startsWith(`${folder}/`);
++
++// [cheesecake] one folder at a time, so a large repo stays readable
++export function folderView(graph, folder = "") {
++  const by = importedByOf(graph);
++  const folders = new Map();
++  const files = [];
++  for (const file of graph.files) {
++    if (!under(file.p, folder)) continue;
++    const rest = folder === "" ? file.p : file.p.slice(folder.length + 1);
++    if (!rest.includes("/")) {
++      files.push({
++        p: file.p,
++        name: rest,
++        lang: file.lang,
++        lines: file.lines,
++        tokens: tokensOf(file.bytes),
++        exports: file.exports.slice(0, 12),
++        imports: file.imports,
++        imported_by: by.get(file.p) ?? [],
++      });
++      continue;
++    }
++    const name = rest.split("/")[0];
++    const key = folder === "" ? name : `${folder}/${name}`;
++    const group = folders.get(key) ?? { path: key, name, files: 0, lines: 0, tokens: 0, langs: {} };
++    group.files++;
++    group.lines += file.lines;
++    group.tokens += tokensOf(file.bytes);
++    group.langs[file.lang] = (group.langs[file.lang] ?? 0) + 1;
++    folders.set(key, group);
++  }
++  const crumbs =
++    folder === ""
++      ? []
++      : folder
++          .split("/")
++          .map((name, index, all) => ({ name, path: all.slice(0, index + 1).join("/") }));
++  return {
++    folder,
++    crumbs,
++    folders: [...folders.values()].toSorted(
++      (a, b) => b.files - a.files || a.name.localeCompare(b.name),
++    ),
++    files: files.toSorted((a, b) => a.name.localeCompare(b.name)),
++  };
++}
++
++const list = (items, most) =>
++  items.length <= most
++    ? items.join(", ")
++    : `${items.slice(0, most).join(", ")} +${items.length - most}`;
++
++const fileLine = (file, folder) => {
++  const name = folder === "" ? file.p : file.p.slice(folder.length + 1);
++  const bits = [file.lines > 0 ? `- ${name} ${file.lines}L` : `- ${name}`];
++  if (file.exports.length > 0) bits.push(`: ${list(file.exports, 6)}`);
++  if (file.imports.length > 0) bits.push(` → ${list(file.imports, 5)}`);
++  return bits.join("");
++};
++
++// [cheesecake] folder by folder, so a folder's children follow it directly
++export function byPath(left, right) {
++  const a = left.split("/");
++  const b = right.split("/");
++  for (let index = 0; index < Math.min(a.length, b.length); index++)
++    if (a[index] !== b[index]) return a[index].localeCompare(b[index]);
++  return a.length - b.length;
++}
++
++const readTokens = (files) =>
++  tokensOf(
++    files.filter((file) => file.lang !== "other").reduce((sum, file) => sum + file.bytes, 0),
++  );
++
++function filesBlock(chosen) {
++  const groups = new Map();
++  for (const file of chosen) {
++    const dir = parentOf(file.p);
++    groups.set(dir, [...(groups.get(dir) ?? []), file]);
++  }
++  return [...groups.keys()].toSorted().flatMap((dir) => [
++    `## ${dir === "" ? "(root)" : dir}/`,
++    ...groups
++      .get(dir)
++      .toSorted((a, b) => a.p.localeCompare(b.p))
++      .map((row) => fileLine(row, dir)),
++    "",
++  ]);
++}
++
++// [cheesecake] folders only, as deep as the budget allows
++function outline(chosen, folder, budget) {
++  const rel = (file) => (folder === "" ? file.p : file.p.slice(folder.length + 1));
++  const sums = new Map();
++  for (const file of chosen) {
++    const parts = rel(file).split("/").slice(0, -1);
++    for (let depth = 1; depth <= parts.length; depth++) {
++      const key = parts.slice(0, depth).join("/");
++      const sum = sums.get(key) ?? { depth, files: 0, lines: 0 };
++      sum.files++;
++      sum.lines += file.lines;
++      sums.set(key, sum);
++    }
++  }
++  let best = [];
++  for (let depth = 1; depth <= 8; depth++) {
++    const rows = [...sums]
++      .filter(([, sum]) => sum.depth <= depth)
++      .toSorted(([a], [b]) => byPath(a, b))
++      .map(
++        ([key, sum]) =>
++          `${"  ".repeat(sum.depth - 1)}- ${key.split("/").pop()}/ ${sum.files} files, ${sum.lines}L`,
++      );
++    if (depth > 1 && tokensOf(rows.join("\n").length) > budget) break;
++    best = rows;
++  }
++  const loose = chosen.filter((file) => !rel(file).includes("/"));
++  return [
++    "Too large to list every file within the budget, so here are its folders. Call again with `folder` for one of them.",
++    "",
++    "## Folders",
++    ...best,
++    ...(loose.length > 0
++      ? [
++          "",
++          `## ${folder === "" ? "(root)" : folder}/`,
++          ...loose.map((file) => fileLine(file, folder)),
++        ]
++      : []),
++    "",
++  ];
++}
++
++// [cheesecake] the compact map agents read before they explore; past the budget it becomes a folder outline
++export function compactMap(graph, { folder = "", budget = 6_000 } = {}) {
++  const chosen = graph.files.filter((file) => under(file.p, folder));
++  const head = [
++    `# Repo map: ${graph.name}${folder ? `/${folder}` : ""}`,
++    `${chosen.length} files, ${chosen.reduce((sum, file) => sum + file.lines, 0)} lines of text, about ${readTokens(chosen)} tokens to read in full. Built ${graph.built_at.slice(0, 16).replace("T", " ")} UTC.`,
++    "Paths are relative to the repo root. `name 120L: exports → in-repo imports`. Read only the files you need.",
++    "",
++  ];
++  const full = filesBlock(chosen);
++  const body = tokensOf(full.join("\n").length) <= budget ? full : outline(chosen, folder, budget);
++  return [...head, ...body].join("\n").trimEnd() + "\n";
++}
++
++// [cheesecake] files whose path or names match, for agents that know what they look for
++export function findInMap(graph, query, most = 30) {
++  const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
++  if (words.length === 0) return [];
++  const score = (file) => {
++    const hay = `${file.p} ${file.exports.join(" ")}`.toLowerCase();
++    return words.reduce(
++      (sum, word) => sum + (hay.includes(word) ? (file.p.toLowerCase().includes(word) ? 2 : 1) : 0),
++      0,
++    );
++  };
++  return graph.files
++    .map((file) => ({ file, score: score(file) }))
++    .filter(({ score: value }) => value > 0)
++    .toSorted((a, b) => b.score - a.score || a.file.p.localeCompare(b.file.p))
++    .slice(0, most)
++    .map(({ file }) => fileLine(file, ""));
++}
+diff --git a/apps/web/src/mods/builtin/github/files/mcp.mjs b/apps/web/src/mods/builtin/github/files/mcp.mjs
+new file mode 100644
+index 0000000000..14d88f6960
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/files/mcp.mjs
+@@ -0,0 +1,110 @@
++/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
++// [cheesecake] three read-only map tools for agents, over stdin and stdout
++import { createInterface } from "node:readline";
++
++import { compactMap, findInMap, importedByOf } from "./map.mjs";
++import { clean } from "./util.mjs";
++
++const string = { type: "string" };
++const shape = (properties, required = []) => ({
++  type: "object",
++  properties,
++  required,
++  additionalProperties: false,
++});
++
++// [cheesecake] mapFor and repoRoot come from github.mjs, passed in to avoid a loop
++export function toolsWith({ mapFor, repoRoot }) {
++  const graphOf = (ctx, given) => mapFor(ctx, repoRoot(ctx, given));
++  return {
++    repo_map: {
++      description:
++        "Read this before exploring a repo. A compact map of every folder and file: line counts, what each file exports and which repo files it imports. `path` is the repo or any folder in it; `folder` narrows to one folder (relative to the repo root) when the whole map folds parts away.",
++      inputSchema: shape({ path: string, folder: string, budget: { type: "number" } }, ["path"]),
++      call: (ctx, input) =>
++        compactMap(graphOf(ctx, input.path), {
++          folder: (input.folder ?? "").replace(/^\/+|\/+$/g, ""),
++          budget: Math.min(Math.max(Number(input.budget) || 6_000, 1_000), 20_000),
++        }),
++    },
++    repo_find: {
++      description:
++        "Files whose path or exported names match some words, best first, in the map's one-line form.",
++      inputSchema: shape({ path: string, query: string }, ["path", "query"]),
++      call: (ctx, input) =>
++        findInMap(graphOf(ctx, input.path), input.query).join("\n") || "Nothing matched.",
++    },
++    repo_file: {
++      description:
++        "One file's exports, the repo files it imports and the repo files that import it. `file` is relative to the repo root.",
++      inputSchema: shape({ path: string, file: string }, ["path", "file"]),
++      call: (ctx, input) => {
++        const graph = graphOf(ctx, input.path);
++        const want = String(input.file).replace(/^\.?\/+/, "");
++        const found = graph.files.find((each) => each.p === want);
++        if (!found) return `Not in the map: ${want}`;
++        return JSON.stringify({
++          file: found.p,
++          lines: found.lines,
++          exports: found.exports,
++          imports: found.imports,
++          imported_by: importedByOf(graph).get(found.p) ?? [],
++        });
++      },
++    },
++  };
++}
++
++export async function answer(ctx, tools, { method, params = {} }) {
++  if (method === "initialize")
++    return {
++      protocolVersion: params.protocolVersion ?? "2025-06-18",
++      capabilities: { tools: {} },
++      serverInfo: { name: "repo-map", version: "1.0.0" },
++      instructions:
++        "Zenith repo map: call repo_map first, then open only the files you need. All tools only read.",
++    };
++  if (method === "ping") return {};
++  if (method === "tools/list")
++    return {
++      tools: Object.entries(tools).map(([name, { description, inputSchema }]) => ({
++        name,
++        description,
++        inputSchema,
++      })),
++    };
++  if (method !== "tools/call") return null;
++  try {
++    if (!Object.hasOwn(tools, params.name)) throw new Error(`Unknown tool: ${params.name}`);
++    const { call, inputSchema } = tools[params.name];
++    const input = params.arguments ?? {};
++    for (const name of Object.keys(input))
++      if (!Object.hasOwn(inputSchema.properties, name)) throw new Error(`Unknown field: ${name}`);
++    for (const name of inputSchema.required)
++      if (input[name] === undefined) throw new Error(`${name} is missing`);
++    return { content: [{ type: "text", text: await call(ctx, input) }] };
++  } catch (error) {
++    return { content: [{ type: "text", text: clean(error.message) }], isError: true };
++  }
++}
++
++export async function serve(ctx, tools, { input = process.stdin, output = process.stdout } = {}) {
++  const send = (message) => output.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
++  for await (const line of createInterface({ input })) {
++    if (line.trim() === "") continue;
++    let message;
++    try {
++      message = JSON.parse(line);
++    } catch {
++      send({ id: null, error: { code: -32700, message: "Not JSON" } });
++      continue;
++    }
++    if (message?.id === undefined || typeof message.method !== "string") continue;
++    const result = await answer(ctx, tools, message);
++    send(
++      result === null
++        ? { id: message.id, error: { code: -32601, message: `Unknown method: ${message.method}` } }
++        : { id: message.id, result },
++    );
++  }
++}
+diff --git a/apps/web/src/mods/builtin/github/files/traffic.mjs b/apps/web/src/mods/builtin/github/files/traffic.mjs
+new file mode 100644
+index 0000000000..5697510dc2
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/files/traffic.mjs
+@@ -0,0 +1,188 @@
++/* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node */
++// [cheesecake] GitHub repos and traffic. GitHub gives counts per day, never who looked
++import { execFileSync } from "node:child_process";
++
++import { DAY, hide, isoDay, Problem } from "./util.mjs";
++
++const API = "https://api.github.com";
++
++// [cheesecake] env first, then the gh CLI; nothing is saved to disk
++export function findToken(env = process.env, run = execFileSync) {
++  for (const name of ["ZENITH_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]) {
++    const value = env[name]?.trim();
++    if (value) return { token: hide(value), source: name };
++  }
++  try {
++    const value = run("gh", ["auth", "token"], {
++      encoding: "utf8",
++      stdio: ["ignore", "pipe", "ignore"],
++      timeout: 8_000,
++    }).trim();
++    if (value) return { token: hide(value), source: "gh" };
++  } catch {
++    // [cheesecake] no gh or not signed in
++  }
++  return null;
++}
++
++export function client(token, doFetch = fetch) {
++  return async function get(route) {
++    const response = await doFetch(`${API}${route}`, {
++      headers: {
++        Accept: "application/vnd.github+json",
++        Authorization: `Bearer ${token}`,
++        "X-GitHub-Api-Version": "2022-11-28",
++        "User-Agent": "zenith-github",
++      },
++    });
++    if (response.status === 403 || response.status === 404) return { denied: response.status };
++    if (!response.ok)
++      throw new Problem(`GitHub answered ${response.status} for ${route.split("?")[0]}.`);
++    return response.json();
++  };
++}
++
++const slim = (repo) => ({
++  full_name: repo.full_name,
++  name: repo.name,
++  private: repo.private,
++  fork: repo.fork,
++  archived: repo.archived,
++  description: repo.description ?? "",
++  language: repo.language ?? null,
++  stars: repo.stargazers_count ?? 0,
++  forks: repo.forks_count ?? 0,
++  watchers: repo.subscribers_count ?? repo.watchers_count ?? 0,
++  open_issues: repo.open_issues_count ?? 0,
++  pushed_at: repo.pushed_at,
++  html_url: repo.html_url,
++  can_push: repo.permissions?.push === true || repo.permissions?.admin === true,
++});
++
++export async function fetchRepos(get) {
++  const user = await get("/user");
++  if (user.denied) throw new Problem("GitHub refused the token. Check that it is still valid.");
++  const repos = [];
++  for (let page = 1; page <= 10; page++) {
++    const batch = await get(`/user/repos?per_page=100&page=${page}&affiliation=owner&sort=pushed`);
++    if (!Array.isArray(batch)) break;
++    repos.push(...batch.map(slim));
++    if (batch.length < 100) break;
++  }
++  return { login: user.login, repos };
++}
++
++// [cheesecake] merge GitHub's last 14 days into the kept history; newer numbers win for the same day
++export function mergeDays(days, views, clones) {
++  const next = { ...days };
++  for (const item of views?.views ?? []) {
++    const day = item.timestamp.slice(0, 10);
++    next[day] = { ...next[day], views: item.count, viewers: item.uniques };
++  }
++  for (const item of clones?.clones ?? []) {
++    const day = item.timestamp.slice(0, 10);
++    next[day] = { ...next[day], clones: item.count, cloners: item.uniques };
++  }
++  return next;
++}
++
++export async function syncTraffic(get, store, repos, { now = Date.now(), step = () => {} } = {}) {
++  const today = isoDay(now);
++  const next = { ...store, repos: { ...store.repos } };
++  const denied = [];
++  const tracked = repos.filter((repo) => repo.can_push && !repo.archived);
++  for (const [index, repo] of tracked.entries()) {
++    step(`Reading traffic ${index + 1} of ${tracked.length}: ${repo.full_name}`);
++    const base = `/repos/${repo.full_name}/traffic`;
++    const [views, clones, referrers, paths] = await Promise.all([
++      get(`${base}/views?per=day`),
++      get(`${base}/clones?per=day`),
++      get(`${base}/popular/referrers`),
++      get(`${base}/popular/paths`),
++    ]);
++    if (views.denied) {
++      denied.push(repo.full_name);
++      continue;
++    }
++    const old = next.repos[repo.full_name] ?? { days: {}, referrers: {}, paths: {} };
++    next.repos[repo.full_name] = {
++      days: mergeDays(old.days, views, clones),
++      // [cheesecake] 14-day totals; one snapshot per sync day
++      referrers: Array.isArray(referrers)
++        ? { ...old.referrers, [today]: referrers }
++        : old.referrers,
++      paths: Array.isArray(paths)
++        ? {
++            ...old.paths,
++            [today]: paths.map(({ path, title, count, uniques }) => ({
++              path,
++              title,
++              count,
++              uniques,
++            })),
++          }
++        : old.paths,
++    };
++  }
++  next.synced_at = new Date(now).toISOString();
++  return { store: next, denied };
++}
++
++const add = (sum, day) => ({
++  views: sum.views + (day?.views ?? 0),
++  viewers: sum.viewers + (day?.viewers ?? 0),
++  clones: sum.clones + (day?.clones ?? 0),
++});
++const ZERO = { views: 0, viewers: 0, clones: 0 };
++
++// [cheesecake] views summed over every repo, one row per day, gaps filled with zero
++export function dailyTotals(store, { from, to }) {
++  const rows = [];
++  for (let at = Date.parse(from); at <= Date.parse(to); at += DAY) {
++    const day = isoDay(at);
++    let sum = ZERO;
++    for (const repo of Object.values(store.repos ?? {})) sum = add(sum, repo.days[day]);
++    rows.push({ day, ...sum });
++  }
++  return rows;
++}
++
++// [cheesecake] the days around a send; "viewers" are summed per day, so one person on two days counts twice
++export function aroundSend(store, send, window = 7) {
++  const at = Date.parse(send.date);
++  const before = dailyTotals(store, { from: isoDay(at - window * DAY), to: isoDay(at - DAY) });
++  const after = dailyTotals(store, { from: send.date, to: isoDay(at + (window - 1) * DAY) });
++  const sum = (rows) => rows.reduce(add, ZERO);
++  const repos = Object.entries(store.repos ?? {})
++    .map(([name, repo]) => ({
++      name,
++      views: after.reduce((total, row) => total + (repo.days[row.day]?.views ?? 0), 0),
++    }))
++    .filter((row) => row.views > 0)
++    .toSorted((a, b) => b.views - a.views)
++    .slice(0, 5);
++  const known = Object.values(store.repos ?? {}).some((repo) =>
++    Object.keys(repo.days).some((day) => day >= send.date),
++  );
++  return { before: sum(before), after: sum(after), repos, known };
++}
++
++export function repoTotals(store, days, now = Date.now()) {
++  const from = isoDay(now - (days - 1) * DAY);
++  return Object.entries(store.repos ?? {})
++    .map(([name, repo]) => {
++      const sum = Object.entries(repo.days)
++        .filter(([day]) => day >= from)
++        .reduce((total, [, day]) => add(total, day), ZERO);
++      const snapshots = Object.keys(repo.referrers ?? {}).toSorted();
++      const latest = snapshots.at(-1);
++      return {
++        name,
++        ...sum,
++        referrers: latest ? repo.referrers[latest] : [],
++        paths: latest ? (repo.paths?.[latest] ?? []) : [],
++        first_day: Object.keys(repo.days).toSorted()[0] ?? null,
++      };
++    })
++    .toSorted((a, b) => b.views - a.views || a.name.localeCompare(b.name));
++}
+diff --git a/apps/web/src/mods/builtin/github/files/util.mjs b/apps/web/src/mods/builtin/github/files/util.mjs
+new file mode 100644
+index 0000000000..c34615786c
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/files/util.mjs
+@@ -0,0 +1,63 @@
++/* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node */
++// [cheesecake] shared helpers, plain Node, no dependencies
++import fs from "node:fs";
++import path from "node:path";
++
++export class Problem extends Error {
++  constructor(message, lines) {
++    super(message);
++    this.name = "Problem";
++    if (lines) this.lines = lines;
++  }
++}
++
++export const DAY = 86_400_000;
++
++export function readJson(file, fallback = null) {
++  try {
++    return JSON.parse(fs.readFileSync(file, "utf8"));
++  } catch {
++    return fallback;
++  }
++}
++
++// [cheesecake] write to a temp file, then rename, so a reader never sees half a file
++export function writeJson(file, value) {
++  fs.mkdirSync(path.dirname(file), { recursive: true });
++  const temp = `${file}.${process.pid}.tmp`;
++  fs.writeFileSync(temp, JSON.stringify(value));
++  fs.renameSync(temp, file);
++}
++
++export function writeText(file, text) {
++  fs.mkdirSync(path.dirname(file), { recursive: true });
++  const temp = `${file}.${process.pid}.tmp`;
++  fs.writeFileSync(temp, text);
++  fs.renameSync(temp, file);
++}
++
++// [cheesecake] a path under root, or an error
++export function inside(root, relative) {
++  const full = path.resolve(root, relative);
++  const rel = path.relative(root, full);
++  if (rel.startsWith("..") || path.isAbsolute(rel))
++    throw new Problem("That path is outside the folder.");
++  return full;
++}
++
++// [cheesecake] about four characters per token, the usual rule of thumb
++export const tokensOf = (chars) => Math.ceil(chars / 4);
++
++export const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
++
++// [cheesecake] never print a token
++const hidden = new Set();
++export function hide(value) {
++  if (typeof value === "string" && value.length >= 8) hidden.add(value);
++  return value;
++}
++export function clean(text) {
++  let out = String(text);
++  for (const value of hidden) out = out.replaceAll(value, "[hidden]");
++  return out.replace(/\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{10,}/g, "[hidden]");
++}
+diff --git a/apps/web/src/mods/builtin/github/github.test.ts b/apps/web/src/mods/builtin/github/github.test.ts
+new file mode 100644
+index 0000000000..50055bea20
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/github.test.ts
+@@ -0,0 +1,164 @@
++/* oxlint-disable effecttsgo/node-builtin-import -- the map reads real folders, so the test makes one */
++import * as NodeFS from "node:fs";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++import { describe, expect, it } from "vite-plus/test";
++
++import { relativeTo, touchedFiles } from "./activity";
++import { changeOf, parseAnswer } from "./store";
++// @ts-expect-error -- a plain script without types
++import * as map from "./files/map.mjs";
++// @ts-expect-error -- a plain script without types
++import * as traffic from "./files/traffic.mjs";
++// @ts-expect-error -- a plain script without types
++import * as util from "./files/util.mjs";
++
++function repo(files: Record<string, string>): string {
++  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-map-"));
++  for (const [rel, text] of Object.entries(files)) {
++    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, rel)), { recursive: true });
++    NodeFS.writeFileSync(NodePath.join(root, rel), text);
++  }
++  return root;
++}
++
++describe("repo map", () => {
++  const root = repo({
++    "src/a.ts":
++      'import { b } from "./b";\nimport x from "react";\nexport function a() {}\nexport const A = 1;\n',
++    "src/b.ts": "export const b = 2;\n",
++    "src/ui/index.tsx": 'import { a } from "../a.js";\nexport default function Ui() {}\n',
++    "tools/run.py": "from tools.helper import go\nimport os\ndef main():\n  pass\n",
++    "tools/helper.py": "def go():\n  pass\n",
++    "crate/src/lib.rs": "mod net;\npub fn start() {}\n",
++    "crate/src/net.rs": "pub struct Link;\n",
++    "node_modules/x/index.js": "module.exports = 1;\n",
++    "logo.png": "not text",
++  });
++  const graph = map.buildMap(root, { now: Date.parse("2026-12-28T00:00:00Z") });
++  const of = (p: string) => graph.files.find((file: { p: string }) => file.p === p);
++
++  it("finds files, skips node_modules, reads exports and in-repo imports", () => {
++    expect(graph.files.map((file: { p: string }) => file.p).toSorted()).not.toContain(
++      "node_modules/x/index.js",
++    );
++    expect(of("src/a.ts").exports).toEqual(["a", "A"]);
++    expect(of("src/a.ts").imports).toEqual(["src/b.ts"]);
++    expect(of("src/ui/index.tsx").imports).toEqual(["src/a.ts"]);
++    expect(of("tools/run.py").imports).toEqual(["tools/helper.py"]);
++    expect(of("crate/src/lib.rs").imports).toEqual(["crate/src/net.rs"]);
++  });
++
++  it("shows one folder at a time, with who imports each file", () => {
++    const view = map.folderView(graph, "src");
++    expect(view.folders.map((folder: { name: string }) => folder.name)).toEqual(["ui"]);
++    expect(view.files.find((file: { name: string }) => file.name === "a.ts").imported_by).toEqual([
++      "src/ui/index.tsx",
++    ]);
++    expect(view.crumbs).toEqual([{ name: "src", path: "src" }]);
++  });
++
++  it("writes a compact map, and an outline when over budget", () => {
++    const full = map.compactMap(graph);
++    expect(full).toContain("- a.ts 5L: a, A → src/b.ts");
++    const small = map.compactMap(graph, { budget: 10 });
++    expect(small).toContain("## Folders");
++    expect(small).not.toContain("a.ts 5L");
++  });
++
++  it("finds files by words", () => {
++    expect(map.findInMap(graph, "helper")[0]).toContain("tools/helper.py");
++  });
++
++  it("sorts folders before their siblings' children", () => {
++    expect(["a-b/x", "a/b", "a"].toSorted(map.byPath)).toEqual(["a", "a/b", "a-b/x"]);
++  });
++});
++
++describe("traffic", () => {
++  const day = (date: string, count: number, uniques: number) => ({
++    timestamp: `${date}T00:00:00Z`,
++    count,
++    uniques,
++  });
++
++  it("keeps old days and takes GitHub's newer numbers for the same day", () => {
++    const kept = { "2026-12-01": { views: 3, viewers: 1 }, "2026-12-20": { views: 1, viewers: 1 } };
++    const next = traffic.mergeDays(
++      kept,
++      { views: [day("2026-12-20", 5, 2)] },
++      { clones: [day("2026-12-20", 1, 1)] },
++    );
++    expect(next["2026-12-01"]).toEqual({ views: 3, viewers: 1 });
++    expect(next["2026-12-20"]).toEqual({ views: 5, viewers: 2, clones: 1, cloners: 1 });
++  });
++
++  it("compares the week after a send with the week before", () => {
++    const store = {
++      repos: {
++        "me/site": {
++          days: { "2026-12-10": { views: 2, viewers: 1 }, "2026-12-15": { views: 9, viewers: 3 } },
++        },
++      },
++    };
++    const around = traffic.aroundSend(store, { date: "2026-12-14" });
++    expect(around.before.views).toBe(2);
++    expect(around.after.views).toBe(9);
++    expect(around.repos).toEqual([{ name: "me/site", views: 9 }]);
++    expect(changeOf(around.before.views, around.after.views)).toBe("4.5× the week before");
++  });
++
++  it("finds a token in the environment or gh, and hides it from messages", () => {
++    const found = traffic.findToken({ GITHUB_TOKEN: "ghp_abcdefghijklmnop" }, () => "");
++    expect(found.source).toBe("GITHUB_TOKEN");
++    expect(util.clean("token ghp_abcdefghijklmnop failed")).toBe("token [hidden] failed");
++    expect(traffic.findToken({}, () => "gho_fromthecli12345\n").source).toBe("gh");
++    expect(
++      traffic.findToken({}, () => {
++        throw new Error("no gh");
++      }),
++    ).toBeNull();
++  });
++});
++
++describe("agents on the map", () => {
++  it("reads file paths from tool calls, newest first, relative to the repo", () => {
++    const items = [
++      {
++        type: "dynamic_tool",
++        toolName: "Read",
++        input: { file_path: "/repo/src/a.ts" },
++        completedAt: "x",
++      },
++      { type: "command_execution", input: "ls" },
++      {
++        type: "file_change",
++        fileName: "src/b.ts",
++        changes: [{ path: "/wt/src/b.ts" }],
++        completedAt: null,
++      },
++      {
++        type: "dynamic_tool",
++        toolName: "Read",
++        input: { file_path: "/elsewhere/c.ts" },
++        completedAt: "x",
++      },
++    ];
++    expect(touchedFiles(items, "/wt", "/repo")).toEqual([
++      { path: "src/b.ts", touch: "edit", now: true },
++      { path: "src/a.ts", touch: "read", now: false },
++    ]);
++  });
++
++  it("compares Windows paths without case", () => {
++    expect(relativeTo("c:\\Code\\Z3\\src\\a.ts", "C:\\code\\z3")).toBe("src/a.ts");
++    expect(relativeTo("/home/q/z3/a.ts", "/home/q/Z3")).toBeNull();
++  });
++});
++
++describe("answers", () => {
++  it("reads a good answer and stands in for a missing one", () => {
++    expect(parseAnswer('{"ok":true,"result":1}')).toEqual({ ok: true, result: 1 });
++    expect(parseAnswer(null).ok).toBe(false);
++  });
++});
+diff --git a/apps/web/src/mods/builtin/github/plugin.json b/apps/web/src/mods/builtin/github/plugin.json
+new file mode 100644
+index 0000000000..628d8f7122
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/plugin.json
+@@ -0,0 +1,7 @@
++{
++  "id": "github",
++  "name": "GitHub",
++  "description": "Your repositories, their traffic kept past GitHub's 14 days, and a map of any local repo for you and your agents",
++  "commands": [],
++  "off": true
++}
+diff --git a/apps/web/src/mods/builtin/github/store.ts b/apps/web/src/mods/builtin/github/store.ts
+new file mode 100644
+index 0000000000..724b71b3c5
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/store.ts
+@@ -0,0 +1,68 @@
++/* oxlint-disable t3code/no-untranslated-copy -- the helper's own errors, shown as written */
++// [cheesecake] the page's state: what the helper last said, what runs, what went wrong
++import { create } from "zustand";
++
++import type { Answer, GitHubState, RepoMap } from "./types";
++
++export type Tab = "repos" | "traffic" | "map";
++
++export interface GitHubStore {
++  readonly state: GitHubState | null;
++  readonly map: RepoMap | null;
++  readonly busy: { readonly command: string; readonly step: string | null } | null;
++  readonly problem: { readonly error: string; readonly lines: readonly string[] } | null;
++}
++
++export const useGitHub = create<GitHubStore>(() => ({
++  state: null,
++  map: null,
++  busy: null,
++  problem: null,
++}));
++
++export const NO_ANSWER = "The GitHub helper gave no answer.";
++
++export function parseAnswer<T>(text: string | null): Answer<T> {
++  if (text === null) return { ok: false, error: NO_ANSWER, lines: [] };
++  try {
++    const value = JSON.parse(text) as {
++      ok?: unknown;
++      result?: unknown;
++      error?: unknown;
++      lines?: unknown;
++    };
++    if (value.ok === true) return { ok: true, result: value.result as T };
++    if (value.ok === false)
++      return {
++        ok: false,
++        error: typeof value.error === "string" ? value.error : "The GitHub helper failed.",
++        lines: Array.isArray(value.lines)
++          ? value.lines.filter((line) => typeof line === "string")
++          : [],
++      };
++  } catch {
++    // [cheesecake] half a file reads as no answer
++  }
++  return { ok: false, error: NO_ANSWER, lines: [] };
++}
++
++// [cheesecake] a hash of the helper's files, so they are written again only when they change
++export function filesHash(entries: readonly (readonly [string, string])[]): string {
++  let hash = 0x811c9dc5;
++  for (const [name, text] of entries)
++    for (const char of `${name}\0${text}\0`) {
++      hash ^= char.charCodeAt(0);
++      hash = Math.imul(hash, 0x01000193) >>> 0;
++    }
++  return hash.toString(16);
++}
++
++// [cheesecake] change between two numbers, as a word the page can show
++export function changeOf(before: number, after: number): string {
++  if (before === 0 && after === 0) return "no views";
++  if (before === 0) return "up from none";
++  const ratio = after / before;
++  if (ratio >= 1.5) return `${ratio.toFixed(1)}× the week before`;
++  if (ratio <= 0.67) return "down on the week before";
++  return "about the same";
++}
+diff --git a/apps/web/src/mods/builtin/github/types.ts b/apps/web/src/mods/builtin/github/types.ts
+new file mode 100644
+index 0000000000..fe9a66520b
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/types.ts
+@@ -0,0 +1,108 @@
++// [cheesecake] what github.mjs answers with
++export type Answer<T = unknown> =
++  | { ok: true; result: T }
++  | { ok: false; error: string; lines: string[] };
++
++export interface Repo {
++  readonly full_name: string;
++  readonly name: string;
++  readonly private: boolean;
++  readonly fork: boolean;
++  readonly archived: boolean;
++  readonly description: string;
++  readonly language: string | null;
++  readonly stars: number;
++  readonly forks: number;
++  readonly watchers: number;
++  readonly open_issues: number;
++  readonly pushed_at: string;
++  readonly html_url: string;
++  readonly can_push: boolean;
++}
++
++export interface Counts {
++  readonly views: number;
++  readonly viewers: number;
++  readonly clones: number;
++}
++
++export interface Day extends Counts {
++  readonly day: string;
++}
++
++export interface Ranked {
++  readonly count: number;
++  readonly uniques: number;
++}
++
++export interface RepoTotal extends Counts {
++  readonly name: string;
++  readonly referrers: readonly (Ranked & { readonly referrer: string })[];
++  readonly paths: readonly (Ranked & { readonly path: string; readonly title: string })[];
++  readonly first_day: string | null;
++}
++
++export interface Send {
++  readonly id: string;
++  readonly date: string;
++  readonly to: string;
++  readonly what: string;
++  readonly link: string;
++  readonly note: string;
++  readonly around: {
++    readonly before: Counts;
++    readonly after: Counts;
++    readonly repos: readonly { readonly name: string; readonly views: number }[];
++    readonly known: boolean;
++  };
++}
++
++export interface GitHubState {
++  readonly login: string | null;
++  readonly repos: readonly Repo[];
++  readonly synced_at: string | null;
++  readonly denied: readonly string[];
++  readonly daily: readonly Day[];
++  readonly totals: readonly RepoTotal[];
++  readonly kept_since: string | null;
++  readonly sends: readonly Send[];
++}
++
++export interface MapFolder {
++  readonly path: string;
++  readonly name: string;
++  readonly files: number;
++  readonly lines: number;
++  readonly tokens: number;
++  readonly langs: Readonly<Record<string, number>>;
++}
++
++export interface MapFile {
++  readonly p: string;
++  readonly name: string;
++  readonly lang: string;
++  readonly lines: number;
++  readonly tokens: number;
++  readonly exports: readonly string[];
++  readonly imports: readonly string[];
++  readonly imported_by: readonly string[];
++}
++
++export interface RepoMap {
++  readonly root: string;
++  readonly name: string;
++  readonly built_at: string;
++  readonly truncated: boolean;
++  readonly totals: {
++    readonly files: number;
++    readonly lines: number;
++    readonly source_tokens: number;
++  };
++  readonly map_tokens: number;
++  readonly view: {
++    readonly folder: string;
++    readonly crumbs: readonly { readonly name: string; readonly path: string }[];
++    readonly folders: readonly MapFolder[];
++    readonly files: readonly MapFile[];
++  };
++}
+diff --git a/apps/web/src/mods/builtin/github/use.ts b/apps/web/src/mods/builtin/github/use.ts
+new file mode 100644
+index 0000000000..abbeb8fe8f
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/use.ts
+@@ -0,0 +1,153 @@
++/* oxlint-disable t3code/no-untranslated-copy -- the helper's own errors, shown as written */
++// [cheesecake] bridge to github.mjs: write the helper, send a request, read its answer
++import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
++import { McpServerName } from "@t3tools/contracts/agentTools";
++
++import { useEnvironmentSettings } from "../../../hooks/useSettings";
++import { randomUUID } from "../../../lib/utils";
++import { appAtomRegistry } from "../../../rpc/atomRegistry";
++import { serverEnvironment } from "../../../state/server";
++import { runHidden } from "../../hiddenTerminal";
++import {
++  openScratch,
++  readText,
++  useFolders,
++  writeText,
++  type FolderTarget,
++} from "../wallpaper/folderWallpapers";
++import { filesHash, NO_ANSWER, parseAnswer, useGitHub } from "./store";
++import type { Answer, GitHubState, RepoMap } from "./types";
++
++const FOLDER = "github";
++const MARKER = `${FOLDER}/.files`;
++const SERVER = McpServerName.make("repo-map");
++
++const slashOf = ({ root }: FolderTarget) => (root.includes("\\") ? "\\" : "/");
++
++let written: string | null = null;
++let writing: Promise<void> | null = null;
++
++async function writeFilesNow(target: FolderTarget): Promise<void> {
++  const { CORE_FILES: entries } = await import("./coreFiles");
++  const hash = filesHash(entries);
++  if ((await readText(target, MARKER)) === hash) return;
++  await openScratch(target);
++  for (const [name, text] of entries) {
++    const path = `${FOLDER}/${name}`;
++    if ((await readText(target, path)) !== text) await writeText(target, path, text);
++  }
++  await writeText(target, MARKER, hash);
++}
++
++// [cheesecake] once per app start; only changed files
++export function writeFiles(target: FolderTarget): Promise<void> {
++  if (written === target.root) return Promise.resolve();
++  writing ??= writeFilesNow(target)
++    .then(() => void (written = target.root))
++    .finally(() => void (writing = null));
++  return writing;
++}
++
++let queue: Promise<unknown> = Promise.resolve();
++
++// [cheesecake] one request at a time, so a second click waits for the first
++export function ask<T = unknown>(
++  command: string,
++  input: object = {},
++  options: { quiet?: boolean } = {},
++): Promise<Answer<T>> {
++  const next = queue.then(() => askNow<T>(command, input, options));
++  queue = next.catch(() => {});
++  return next;
++}
++
++async function askNow<T>(
++  command: string,
++  input: object,
++  { quiet = false }: { quiet?: boolean },
++): Promise<Answer<T>> {
++  const { target } = useFolders.getState();
++  if (target === null) return { ok: false, error: "No machine is connected.", lines: [] };
++  useGitHub.setState({ busy: { command, step: null }, ...(!quiet && { problem: null }) });
++  try {
++    await writeFiles(target);
++    const id = randomUUID();
++    await writeText(target, `${FOLDER}/inbox/${id}.json`, JSON.stringify({ command, input }));
++    // [cheesecake] a failed run still leaves its answer file
++    await runHidden(target, `${FOLDER}${slashOf(target)}github.mjs do ${id}`, (step) =>
++      useGitHub.setState({ busy: { command, step } }),
++    ).catch(() => {});
++    const answer = parseAnswer<T>(await readText(target, `${FOLDER}/answers/${id}.json`));
++    if (!answer.ok && answer.error === NO_ANSWER) written = null;
++    if (!answer.ok && !quiet)
++      useGitHub.setState({ problem: { error: answer.error, lines: answer.lines } });
++    return answer;
++  } catch (error) {
++    const problem = { error: error instanceof Error ? error.message : String(error), lines: [] };
++    if (!quiet) useGitHub.setState({ problem });
++    return { ok: false, ...problem };
++  } finally {
++    useGitHub.setState({ busy: null });
++  }
++}
++
++export const dismissProblem = () => useGitHub.setState({ problem: null });
++
++// [cheesecake] commands that answer with the whole state keep the page current
++export async function askState(
++  command: string,
++  input: object = {},
++  options: { quiet?: boolean } = {},
++): Promise<boolean> {
++  const answer = await ask<GitHubState>(command, input, options);
++  if (answer.ok) useGitHub.setState({ state: answer.result });
++  return answer.ok;
++}
++
++export async function askMap(
++  root: string,
++  folder: string,
++  rebuild = false,
++): Promise<RepoMap | null> {
++  const answer = await ask<RepoMap>("map", { root, folder, rebuild });
++  if (!answer.ok) return null;
++  useGitHub.setState({ map: answer.result });
++  return answer.result;
++}
++
++export function useMapAgentsOn(target: FolderTarget): boolean {
++  return useEnvironmentSettings(
++    target.environmentId,
++    (settings) => settings.mcpServers[SERVER]?.enabled === true,
++  );
++}
++
++// [cheesecake] the agents' map tools; they only read
++export async function setMapAgents(target: FolderTarget, enabled: boolean): Promise<boolean> {
++  if (enabled) await writeFiles(target);
++  const slash = slashOf(target);
++  const result = await runAtomCommand(
++    appAtomRegistry,
++    serverEnvironment.updateSettings,
++    {
++      environmentId: target.environmentId,
++      input: {
++        patch: {
++          mcpServers: {
++            [SERVER]: {
++              enabled,
++              transport: {
++                type: "stdio" as const,
++                command: "node",
++                args: [`${target.root}${slash}${FOLDER}${slash}github.mjs`, "mcp"],
++                env: [],
++              },
++            },
++          },
++        },
++      },
++    },
++    { label: "Let agents use the repo map", reportFailure: false },
++  );
++  return result._tag === "Success";
++}
+diff --git a/apps/web/src/mods/builtin/github/views/RepoMap.tsx b/apps/web/src/mods/builtin/github/views/RepoMap.tsx
+new file mode 100644
+index 0000000000..82ef1e0b6c
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/views/RepoMap.tsx
+@@ -0,0 +1,396 @@
++// [cheesecake] a map of one local repo: folders as cards, files as chips, imports on a click, agents where they work
++import { useGT } from "gt-react";
++import {
++  ChevronRightIcon,
++  CodeIcon,
++  CopyIcon,
++  FileDownIcon,
++  FolderIcon,
++  RefreshCwIcon,
++} from "lucide-react";
++import { useState } from "react";
++
++import { Button } from "../../../../components/ui/button";
++import { Switch } from "../../../../components/ui/switch";
++import { toastManager } from "../../../../components/ui/toast";
++import { useProjects } from "../../../../state/entities";
++import { shellEnvironment } from "../../../../state/shell";
++import { useAtomCommand } from "../../../../state/use-atom-command";
++import type { FolderTarget } from "../../wallpaper/folderWallpapers";
++import { holds } from "../activity";
++import { AgentWatchers, useAgentsOnMap } from "../agents";
++import { useGitHub } from "../store";
++import type { MapFile, RepoMap as MapData } from "../types";
++import { ask, askMap, setMapAgents, useMapAgentsOn } from "../use";
++import { CARD, Choice, compact, Empty, MUTED, Pill, Section, Stat } from "./ui";
++
++const LANG_TONE: Record<string, string> = {
++  ts: "bg-sky-500/70",
++  js: "bg-amber-400/80",
++  py: "bg-emerald-500/70",
++  rs: "bg-orange-500/70",
++  c: "bg-indigo-500/70",
++  doc: "bg-foreground/25",
++  data: "bg-foreground/15",
++};
++const toneOf = (lang: string) => LANG_TONE[lang] ?? "bg-foreground/20";
++
++const joinPath = (root: string, rel: string) => {
++  const slash = root.includes("\\") ? "\\" : "/";
++  return `${root.replace(/[\\/]+$/, "")}${slash}${rel.split("/").join(slash)}`;
++};
++const parentOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
++
++function AgentsSwitch({ target }: { target: FolderTarget }) {
++  const gt = useGT();
++  const on = useMapAgentsOn(target);
++  const [saving, setSaving] = useState(false);
++  return (
++    <label className="flex items-center gap-2 text-sm">
++      <Switch
++        checked={on}
++        disabled={saving}
++        onCheckedChange={(next: boolean) => {
++          setSaving(true);
++          void setMapAgents(target, next).finally(() => setSaving(false));
++        }}
++      />
++      {gt`Agents read the map first`}
++    </label>
++  );
++}
++
++function FilePanel({
++  map,
++  file,
++  target,
++  onGo,
++}: {
++  map: MapData;
++  file: MapFile;
++  target: FolderTarget;
++  onGo: (rel: string) => void;
++}) {
++  const gt = useGT();
++  const { environmentId } = target;
++  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
++  const full = joinPath(map.root, file.p);
++  const openCode = async () => {
++    const result = await openInEditor({
++      environmentId,
++      input: { cwd: full, editor: "vscode", position: {} },
++    });
++    if (result._tag !== "Success")
++      toastManager.add({
++        type: "error",
++        title: gt`VS Code did not open`,
++        description: gt`Check that VS Code is installed and its code command is on the PATH.`,
++      });
++  };
++  const links = (title: string, list: readonly string[]) =>
++    list.length === 0 ? null : (
++      <div className="flex flex-col gap-1">
++        <p className="text-xs text-muted-foreground">{title}</p>
++        <ul className="flex flex-col">
++          {list.slice(0, 30).map((rel) => (
++            <li key={rel}>
++              <button
++                type="button"
++                className="w-full truncate rounded-md px-1.5 py-0.5 text-start font-mono text-xs hover:bg-foreground/6"
++                onClick={() => onGo(rel)}
++              >
++                {rel}
++              </button>
++            </li>
++          ))}
++        </ul>
++      </div>
++    );
++  return (
++    <aside className={`${CARD} flex flex-col gap-3 p-4 lg:sticky lg:top-4`}>
++      <div className="flex flex-col gap-1">
++        <p className="truncate font-mono text-sm font-medium">{file.name}</p>
++        <p className="truncate font-mono text-xs text-muted-foreground">{file.p}</p>
++        <p className="text-xs text-muted-foreground tabular-nums">{gt`${file.lines} lines · about ${compact(file.tokens)} tokens`}</p>
++      </div>
++      <div className="flex gap-2">
++        <Button size="sm" onClick={() => void openCode()}>
++          <CodeIcon aria-hidden />
++          {gt`Open in VS Code`}
++        </Button>
++        <Button
++          size="sm"
++          variant="outline"
++          onClick={() =>
++            void navigator.clipboard
++              .writeText(full)
++              .then(() => toastManager.add({ type: "success", title: gt`Path copied` }))
++          }
++        >
++          <CopyIcon aria-hidden />
++          {gt`Copy path`}
++        </Button>
++      </div>
++      {file.exports.length > 0 ? (
++        <div className="flex flex-col gap-1">
++          <p className="text-xs text-muted-foreground">{gt`Exports`}</p>
++          <p className="font-mono text-xs leading-5">{file.exports.join(", ")}</p>
++        </div>
++      ) : null}
++      {links(gt`Imports`, file.imports)}
++      {links(gt`Imported by`, file.imported_by)}
++    </aside>
++  );
++}
++
++export function RepoMap({
++  target,
++  root,
++  onRoot,
++}: {
++  target: FolderTarget;
++  root: string | null;
++  onRoot: (root: string) => void;
++}) {
++  const gt = useGT();
++  const map = useGitHub((store) => store.map);
++  const busy = useGitHub((store) => store.busy !== null);
++  const agents = Object.values(useAgentsOnMap((store) => store.agents));
++  const projects = useProjects();
++  const [picked, setPicked] = useState<string | null>(null);
++  const roots = [
++    ...new Set(
++      projects
++        .filter((project) => !project.isScratch && project.environmentId === target.environmentId)
++        .map((project) => project.workspaceRoot),
++    ),
++  ].toSorted();
++  const shown =
++    map !== null && root !== null && map.root.toLowerCase() === root.toLowerCase() ? map : null;
++  const go = (folder: string, select: string | null = null) => {
++    if (root === null) return;
++    setPicked(select);
++    void askMap(root, folder);
++  };
++  const touched = new Map(
++    agents.flatMap((agent) =>
++      agent.files.map((file) => [file.path, { ...file, by: agent.title }] as const),
++    ),
++  );
++  const selected = shown?.view.files.find((file) => file.p === picked) ?? null;
++  const related = new Set([...(selected?.imports ?? []), ...(selected?.imported_by ?? [])]);
++  const save = async () => {
++    if (root === null) return;
++    const answer = await ask<{ path: string }>("save_in_repo", { root });
++    if (answer.ok)
++      toastManager.add({ type: "success", title: gt`Map saved`, description: answer.result.path });
++  };
++  return (
++    <div className="flex flex-col gap-6">
++      {root !== null ? <AgentWatchers root={root} /> : null}
++      <div className="flex flex-wrap items-center gap-3">
++        <Choice
++          label={gt`Repository on this machine`}
++          className="w-80 max-w-full"
++          value={root ?? ""}
++          options={[
++            { value: "", label: gt`Choose a project` },
++            ...roots.map((value) => ({ value, label: value })),
++          ]}
++          onChange={(value) => {
++            if (value === "") return;
++            onRoot(value);
++            setPicked(null);
++            void askMap(value, "");
++          }}
++        />
++        {root !== null ? (
++          <Button
++            size="sm"
++            variant="outline"
++            disabled={busy}
++            onClick={() => void askMap(root, shown?.view.folder ?? "", true)}
++          >
++            <RefreshCwIcon aria-hidden />
++            {shown ? gt`Map again` : gt`Map it`}
++          </Button>
++        ) : null}
++        <div className="ms-auto">
++          <AgentsSwitch target={target} />
++        </div>
++      </div>
++      {shown === null ? (
++        <Empty
++          title={gt`Map a repository`}
++          hint={gt`Pick one of your projects. Zenith reads its files on this machine, finds what each file exports and imports, and keeps a short text map that agents can read instead of opening every file.`}
++        />
++      ) : (
++        <>
++          <div className="grid gap-3 sm:grid-cols-4">
++            <Stat
++              label={gt`Files`}
++              value={compact(shown.totals.files)}
++              note={shown.truncated ? gt`Only the first 30,000` : undefined}
++            />
++            <Stat label={gt`Lines`} value={compact(shown.totals.lines)} />
++            <Stat
++              label={gt`Tokens to read it all`}
++              value={compact(shown.totals.source_tokens)}
++              note={gt`About 4 characters a token`}
++            />
++            <Stat
++              label={gt`Tokens for the map`}
++              value={compact(shown.map_tokens)}
++              note={gt`${Math.max(0.1, (shown.map_tokens / Math.max(1, shown.totals.source_tokens)) * 100).toFixed(1)}% of reading it all`}
++            />
++          </div>
++          {agents.some((agent) => agent.files.length > 0) ? (
++            <Section title={gt`Agents at work here`}>
++              <ul className={`${CARD} divide-y divide-foreground/8`}>
++                {agents.map((agent) => (
++                  <li key={agent.id} className="flex items-center gap-3 px-4 py-2 text-sm">
++                    <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
++                    <span className="min-w-0 flex-1 truncate">{agent.title}</span>
++                    {agent.files[0] ? (
++                      <button
++                        type="button"
++                        className="truncate font-mono text-xs text-muted-foreground hover:underline"
++                        onClick={() =>
++                          go(parentOf(agent.files[0]?.path ?? ""), agent.files[0]?.path ?? null)
++                        }
++                      >
++                        {`${agent.files[0].touch === "edit" ? gt`editing` : gt`reading`} ${agent.files[0].path}`}
++                      </button>
++                    ) : null}
++                  </li>
++                ))}
++              </ul>
++            </Section>
++          ) : null}
++          <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label={gt`Folder`}>
++            <button
++              type="button"
++              className="rounded-md px-1.5 py-0.5 font-medium hover:bg-foreground/6"
++              onClick={() => go("")}
++            >
++              {shown.name}
++            </button>
++            {shown.view.crumbs.map((crumb) => (
++              <span key={crumb.path} className="flex items-center gap-1">
++                <ChevronRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
++                <button
++                  type="button"
++                  className="rounded-md px-1.5 py-0.5 hover:bg-foreground/6"
++                  onClick={() => go(crumb.path)}
++                >
++                  {crumb.name}
++                </button>
++              </span>
++            ))}
++            <Button
++              size="xs"
++              variant="ghost"
++              className="ms-auto"
++              disabled={busy}
++              onClick={() => void save()}
++            >
++              <FileDownIcon aria-hidden />
++              {gt`Save map in the repo`}
++            </Button>
++          </nav>
++          <div className={selected ? "grid gap-6 lg:grid-cols-[1fr_20rem]" : "flex flex-col"}>
++            <div className="flex flex-col gap-6">
++              {shown.view.folders.length > 0 ? (
++                <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
++                  {shown.view.folders.map((folder) => {
++                    const busyHere = [...touched.keys()].some((path) => holds(folder.path, path));
++                    const langs = Object.entries(folder.langs)
++                      .toSorted(([, a], [, b]) => b - a)
++                      .slice(0, 4);
++                    return (
++                      <button
++                        key={folder.path}
++                        type="button"
++                        onClick={() => go(folder.path)}
++                        className={`${CARD} flex flex-col gap-2 p-3 text-start transition-[scale] hover:bg-foreground/4 active:scale-[0.98] ${busyHere ? "ring-2 ring-primary/50" : ""}`}
++                      >
++                        <span className="flex items-center gap-2 text-sm font-medium">
++                          <FolderIcon className="size-4 text-muted-foreground" aria-hidden />
++                          <span className="truncate">{folder.name}</span>
++                          {busyHere ? (
++                            <span
++                              className="ms-auto size-2 shrink-0 rounded-full bg-primary"
++                              aria-label={gt`An agent works here`}
++                            />
++                          ) : null}
++                        </span>
++                        <span className="flex h-1.5 overflow-hidden rounded-full bg-foreground/6">
++                          {langs.map(([lang, count]) => (
++                            <span
++                              key={lang}
++                              className={toneOf(lang)}
++                              style={{ width: `${(count / folder.files) * 100}%` }}
++                            />
++                          ))}
++                        </span>
++                        <span className="text-xs text-muted-foreground tabular-nums">{gt`${folder.files} files · ${compact(folder.lines)} lines`}</span>
++                      </button>
++                    );
++                  })}
++                </div>
++              ) : null}
++              {shown.view.files.length > 0 ? (
++                <div className="flex flex-wrap gap-2">
++                  {shown.view.files.map((file) => {
++                    const agent = touched.get(file.p);
++                    const isPicked = file.p === picked;
++                    const isRelated = related.has(file.p);
++                    return (
++                      <button
++                        key={file.p}
++                        type="button"
++                        aria-label={
++                          agent
++                            ? gt`${file.p}, ${agent.by} is ${agent.touch === "edit" ? "editing" : "reading"} it`
++                            : file.p
++                        }
++                        onClick={() => setPicked(isPicked ? null : file.p)}
++                        className={`flex h-8 items-center gap-2 rounded-lg border px-2.5 font-mono text-xs transition-[scale] active:scale-[0.97] ${isPicked ? "border-primary bg-primary/10" : isRelated ? "border-primary/40 bg-primary/5" : "border-foreground/10 hover:bg-foreground/4"} ${agent ? "ring-2 ring-primary/60" : ""}`}
++                      >
++                        <span className={`size-2 rounded-sm ${toneOf(file.lang)}`} aria-hidden />
++                        <span className="max-w-56 truncate">{file.name}</span>
++                        {file.lines > 0 ? (
++                          <span className="text-muted-foreground tabular-nums">{file.lines}</span>
++                        ) : null}
++                        {agent ? (
++                          <Pill tone="good">{agent.touch === "edit" ? gt`edit` : gt`read`}</Pill>
++                        ) : null}
++                      </button>
++                    );
++                  })}
++                </div>
++              ) : null}
++              {selected === null ? (
++                <p
++                  className={MUTED}
++                >{gt`Pick a file to see what it imports and what imports it.`}</p>
++              ) : null}
++            </div>
++            {selected ? (
++              <FilePanel
++                map={shown}
++                target={target}
++                file={selected}
++                onGo={(rel) => {
++                  const folder = parentOf(rel);
++                  if (folder === shown.view.folder) setPicked(rel);
++                  else go(folder, rel);
++                }}
++              />
++            ) : null}
++          </div>
++        </>
++      )}
++    </div>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/github/views/Repos.tsx b/apps/web/src/mods/builtin/github/views/Repos.tsx
+new file mode 100644
+index 0000000000..deb7456b33
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/views/Repos.tsx
+@@ -0,0 +1,119 @@
++// [cheesecake] every repository you own, with a way into its map when it is on this machine
++import { useGT } from "gt-react";
++import { ExternalLinkIcon, GitForkIcon, MapIcon, RefreshCwIcon, StarIcon } from "lucide-react";
++import { useState } from "react";
++
++import { Button } from "../../../../components/ui/button";
++import { Input } from "../../../../components/ui/input";
++import { useGitHub } from "../store";
++import { askState } from "../use";
++import { ago, CARD, Empty, MUTED, Pill, Section } from "./ui";
++
++export function Repos({
++  local,
++  onMap,
++}: {
++  local: ReadonlyMap<string, string>;
++  onMap: (root: string) => void;
++}) {
++  const gt = useGT();
++  const state = useGitHub((store) => store.state);
++  const busy = useGitHub((store) => store.busy !== null);
++  const [query, setQuery] = useState("");
++  const sync = () => void askState("sync");
++  if (state === null || state.login === null)
++    return (
++      <Empty
++        title={gt`Connect GitHub`}
++        hint={gt`Zenith reads a token from GITHUB_TOKEN, or from the GitHub CLI after gh auth login. It never saves the token.`}
++        action={
++          <Button size="sm" disabled={busy} onClick={sync}>
++            {gt`Read my repositories`}
++          </Button>
++        }
++      />
++    );
++  const words = query.trim().toLowerCase();
++  const shown = state.repos.filter(
++    (repo) =>
++      words === "" ||
++      `${repo.full_name} ${repo.description} ${repo.language ?? ""}`.toLowerCase().includes(words),
++  );
++  return (
++    <Section
++      title={gt`${state.repos.length} repositories of ${state.login}`}
++      action={
++        <div className="flex items-center gap-2">
++          <Input
++            className="h-8 w-48"
++            placeholder={gt`Filter`}
++            value={query}
++            onChange={(event) => setQuery(event.target.value)}
++          />
++          <Button size="sm" variant="outline" disabled={busy} onClick={sync}>
++            <RefreshCwIcon aria-hidden />
++            {gt`Sync`}
++          </Button>
++        </div>
++      }
++    >
++      <p className={MUTED}>{gt`Last synced ${ago(state.synced_at)}.`}</p>
++      <ul className={`${CARD} divide-y divide-foreground/8`}>
++        {shown.map((repo) => {
++          const root = local.get(repo.full_name.toLowerCase());
++          return (
++            <li key={repo.full_name} className="flex items-start gap-3 px-4 py-3">
++              <div className="flex min-w-0 flex-1 flex-col gap-1">
++                <div className="flex flex-wrap items-center gap-2">
++                  <a
++                    className="truncate text-sm font-medium hover:underline"
++                    href={repo.html_url}
++                    target="_blank"
++                    rel="noreferrer"
++                  >
++                    {repo.name}
++                  </a>
++                  <Pill>{repo.private ? gt`Private` : gt`Public`}</Pill>
++                  {repo.fork ? <Pill>{gt`Fork`}</Pill> : null}
++                  {repo.archived ? <Pill tone="wait">{gt`Archived`}</Pill> : null}
++                </div>
++                {repo.description ? (
++                  <p className="line-clamp-2 text-xs text-muted-foreground">{repo.description}</p>
++                ) : null}
++                <p className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
++                  {repo.language ? <span>{repo.language}</span> : null}
++                  <span className="inline-flex items-center gap-1">
++                    <StarIcon className="size-3" aria-hidden />
++                    {repo.stars}
++                  </span>
++                  <span className="inline-flex items-center gap-1">
++                    <GitForkIcon className="size-3" aria-hidden />
++                    {repo.forks}
++                  </span>
++                  <span>{gt`${repo.open_issues} open issues and pull requests`}</span>
++                  <span>{gt`Pushed ${ago(repo.pushed_at)}`}</span>
++                </p>
++              </div>
++              <div className="flex shrink-0 items-center gap-1">
++                {root ? (
++                  <Button size="sm" variant="ghost" onClick={() => onMap(root)}>
++                    <MapIcon aria-hidden />
++                    {gt`Map`}
++                  </Button>
++                ) : null}
++                <Button
++                  size="icon-sm"
++                  variant="ghost"
++                  aria-label={gt`Open on GitHub`}
++                  render={<a href={repo.html_url} target="_blank" rel="noreferrer" />}
++                >
++                  <ExternalLinkIcon aria-hidden />
++                </Button>
++              </div>
++            </li>
++          );
++        })}
++      </ul>
++    </Section>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/github/views/Traffic.tsx b/apps/web/src/mods/builtin/github/views/Traffic.tsx
+new file mode 100644
+index 0000000000..3c55634210
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/views/Traffic.tsx
+@@ -0,0 +1,258 @@
++// [cheesecake] GitHub's view counts kept past 14 days, beside the days you sent your CV
++import { useGT } from "gt-react";
++import { RefreshCwIcon, Trash2Icon } from "lucide-react";
++import { useState } from "react";
++
++import { Button } from "../../../../components/ui/button";
++import { Input } from "../../../../components/ui/input";
++import { changeOf, useGitHub } from "../store";
++import type { Day, Send } from "../types";
++import { askState } from "../use";
++import { ago, CARD, compact, Empty, Field, MUTED, Section, Stat } from "./ui";
++
++const today = () => new Date().toISOString().slice(0, 10);
++
++// [cheesecake] bars for views, a line for viewers, a tick under each send
++export function TrafficChart({ days, sends }: { days: readonly Day[]; sends: readonly Send[] }) {
++  const gt = useGT();
++  const width = 720;
++  const height = 140;
++  const top = Math.max(1, ...days.map((day) => day.views));
++  const step = width / Math.max(1, days.length);
++  const marks = new Map(sends.map((send) => [send.date, send.to]));
++  const line = days
++    .map((day, index) => `${(index + 0.5) * step},${height - (day.viewers / top) * (height - 12)}`)
++    .join(" ");
++  return (
++    <figure className={`${CARD} flex flex-col gap-2 p-4`}>
++      <svg
++        viewBox={`0 0 ${width} ${height + 14}`}
++        className="h-40 w-full"
++        role="img"
++        aria-label={gt`Views per day`}
++      >
++        {days.map((day, index) => {
++          const bar = (day.views / top) * (height - 12);
++          return (
++            <rect
++              key={day.day}
++              x={index * step + 1}
++              y={height - bar}
++              width={Math.max(1, step - 2)}
++              height={bar}
++              rx={1.5}
++              className="fill-foreground/18"
++            >
++              <title>{gt`${day.day}: ${day.views} views by ${day.viewers} viewers, ${day.clones} clones`}</title>
++            </rect>
++          );
++        })}
++        <polyline
++          points={line}
++          fill="none"
++          strokeWidth={1.5}
++          strokeLinejoin="round"
++          className="stroke-primary"
++        />
++        {days.map((day, index) =>
++          marks.has(day.day) ? (
++            <g key={`send-${day.day}`}>
++              <line
++                x1={(index + 0.5) * step}
++                x2={(index + 0.5) * step}
++                y1={0}
++                y2={height}
++                strokeDasharray="3 3"
++                className="stroke-warning"
++              />
++              <circle cx={(index + 0.5) * step} cy={height + 7} r={3.5} className="fill-warning">
++                <title>{gt`Sent to ${marks.get(day.day) ?? ""} on ${day.day}`}</title>
++              </circle>
++            </g>
++          ) : null,
++        )}
++      </svg>
++      <figcaption className="flex flex-wrap gap-4 text-xs text-muted-foreground">
++        <span>{gt`Bars: views`}</span>
++        <span className="text-primary">{gt`Line: viewers per day`}</span>
++        <span className="text-warning-foreground">{gt`Dot: a day you sent your CV or portfolio`}</span>
++      </figcaption>
++    </figure>
++  );
++}
++
++function SendForm() {
++  const gt = useGT();
++  const busy = useGitHub((store) => store.busy !== null);
++  const [form, setForm] = useState({ date: today(), to: "", what: "", link: "" });
++  const save = async () => {
++    if (await askState("add_send", form)) setForm({ date: today(), to: "", what: "", link: "" });
++  };
++  return (
++    <form
++      className={`${CARD} grid gap-3 p-4 sm:grid-cols-[9rem_1fr_1fr_1fr_auto] sm:items-end`}
++      onSubmit={(event) => {
++        event.preventDefault();
++        void save();
++      }}
++    >
++      <Field label={gt`Date`}>
++        <Input
++          type="date"
++          value={form.date}
++          onChange={(event) => setForm({ ...form, date: event.target.value })}
++        />
++      </Field>
++      <Field label={gt`Sent to`}>
++        <Input
++          value={form.to}
++          maxLength={120}
++          placeholder={gt`Company or person`}
++          onChange={(event) => setForm({ ...form, to: event.target.value })}
++        />
++      </Field>
++      <Field label={gt`What`}>
++        <Input
++          value={form.what}
++          maxLength={120}
++          placeholder={gt`CV, portfolio, application`}
++          onChange={(event) => setForm({ ...form, what: event.target.value })}
++        />
++      </Field>
++      <Field label={gt`Link you gave them`}>
++        <Input
++          value={form.link}
++          maxLength={300}
++          placeholder={gt`Optional`}
++          onChange={(event) => setForm({ ...form, link: event.target.value })}
++        />
++      </Field>
++      <Button type="submit" size="sm" disabled={busy || form.to.trim() === ""}>
++        {gt`Add`}
++      </Button>
++    </form>
++  );
++}
++
++function SendRow({ send }: { send: Send }) {
++  const gt = useGT();
++  const { before, after, repos, known } = send.around;
++  return (
++    <li className="flex items-start gap-3 px-4 py-3">
++      <div className="flex min-w-0 flex-1 flex-col gap-1">
++        <p className="text-sm font-medium">
++          {send.to}
++          <span className="font-normal text-muted-foreground">{` · ${send.date}${send.what ? ` · ${send.what}` : ""}`}</span>
++        </p>
++        {known ? (
++          <p className="text-xs text-muted-foreground tabular-nums">
++            {gt`7 days after: ${after.views} views, ${after.viewers} viewer-days, ${after.clones} clones (${changeOf(before.views, after.views)}).`}
++            {repos.length > 0
++              ? ` ${gt`Most viewed: ${repos.map((repo) => `${repo.name.split("/")[1]} ${repo.views}`).join(", ")}.`}`
++              : ""}
++          </p>
++        ) : (
++          <p className="text-xs text-muted-foreground">{gt`No traffic kept for these days yet. Sync within 14 days of a send to keep them.`}</p>
++        )}
++        {send.link ? <p className="truncate text-xs text-muted-foreground">{send.link}</p> : null}
++      </div>
++      <Button
++        size="icon-sm"
++        variant="ghost"
++        aria-label={gt`Remove`}
++        onClick={() => void askState("remove_send", { id: send.id })}
++      >
++        <Trash2Icon aria-hidden />
++      </Button>
++    </li>
++  );
++}
++
++export function Traffic() {
++  const gt = useGT();
++  const state = useGitHub((store) => store.state);
++  const busy = useGitHub((store) => store.busy !== null);
++  const sync = () => void askState("sync");
++  if (state === null || state.login === null)
++    return (
++      <Empty
++        title={gt`No traffic yet`}
++        hint={gt`Read your repositories first, on the Repositories tab.`}
++      />
++    );
++  const month = state.daily.slice(-30);
++  const sum = (key: "views" | "viewers" | "clones") =>
++    month.reduce((total, day) => total + day[key], 0);
++  return (
++    <div className="flex flex-col gap-8">
++      <div className={`${CARD} flex flex-col gap-1.5 bg-muted/40 p-4 text-sm`}>
++        <p className="font-medium">{gt`What this can and cannot show`}</p>
++        <p className="text-muted-foreground">
++          {gt`GitHub tells repo owners how many views, unique visitors and clones each repo had per day, its top 10 referring sites and top 10 pages, for the last 14 days only. It never says who looked, and it says nothing about your profile page. Zenith keeps each sync, so the history grows past 14 days, and puts the days you sent your CV beside it. A rise after a send fits someone looking; it does not prove who.`}
++        </p>
++      </div>
++      <Section
++        title={gt`Last 30 days, all repositories`}
++        action={
++          <Button size="sm" variant="outline" disabled={busy} onClick={sync}>
++            <RefreshCwIcon aria-hidden />
++            {gt`Sync`}
++          </Button>
++        }
++      >
++        <div className="grid gap-3 sm:grid-cols-3">
++          <Stat label={gt`Views`} value={compact(sum("views"))} />
++          <Stat
++            label={gt`Viewers`}
++            value={compact(sum("viewers"))}
++            note={gt`Summed per day; one person on two days counts twice`}
++          />
++          <Stat label={gt`Clones`} value={compact(sum("clones"))} />
++        </div>
++        <TrafficChart days={state.daily} sends={state.sends} />
++        <p className={MUTED}>
++          {gt`Synced ${ago(state.synced_at)}. Kept since ${state.kept_since ?? "the first sync"}.`}
++          {state.denied.length > 0
++            ? ` ${gt`GitHub refused traffic for ${state.denied.length} repositories; the token needs Administration (read) there.`}`
++            : ""}
++        </p>
++      </Section>
++      <Section title={gt`CVs and portfolios sent`}>
++        <SendForm />
++        {state.sends.length > 0 ? (
++          <ul className={`${CARD} divide-y divide-foreground/8`}>
++            {state.sends.map((send) => (
++              <SendRow key={send.id} send={send} />
++            ))}
++          </ul>
++        ) : null}
++      </Section>
++      <Section title={gt`By repository, last 30 days`}>
++        <ul className={`${CARD} divide-y divide-foreground/8`}>
++          {state.totals
++            .filter((repo) => repo.views + repo.clones > 0)
++            .map((repo) => (
++              <li key={repo.name} className="flex flex-col gap-1 px-4 py-3">
++                <p className="flex items-baseline justify-between gap-3 text-sm">
++                  <span className="truncate font-medium">{repo.name}</span>
++                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{gt`${repo.views} views · ${repo.viewers} viewer-days · ${repo.clones} clones`}</span>
++                </p>
++                {repo.referrers.length > 0 ? (
++                  <p className="text-xs text-muted-foreground">{gt`Came from: ${repo.referrers.map((item) => `${item.referrer} ${item.count}`).join(", ")}`}</p>
++                ) : null}
++                {repo.paths.length > 0 ? (
++                  <p className="truncate text-xs text-muted-foreground">{gt`Pages: ${repo.paths
++                    .slice(0, 4)
++                    .map(
++                      (item) =>
++                        `${item.path.split("/").slice(3).join("/") || "home"} ${item.count}`,
++                    )
++                    .join(", ")}`}</p>
++                ) : null}
++              </li>
++            ))}
++        </ul>
++      </Section>
++    </div>
++  );
++}
+diff --git a/apps/web/src/mods/builtin/github/views/ui.tsx b/apps/web/src/mods/builtin/github/views/ui.tsx
+new file mode 100644
+index 0000000000..afa7f18c0a
+--- /dev/null
++++ b/apps/web/src/mods/builtin/github/views/ui.tsx
+@@ -0,0 +1,151 @@
++// [cheesecake] small pieces the GitHub views share, in the Devices card style
++import type { ReactNode } from "react";
++
++import {
++  Select,
++  SelectItem,
++  SelectPopup,
++  SelectTrigger,
++  SelectValue,
++} from "../../../../components/ui/select";
++
++export const CARD = "rounded-2xl border border-foreground/10";
++export const MUTED = "text-sm text-muted-foreground";
++
++export function Section({
++  title,
++  action,
++  children,
++}: {
++  title: string;
++  action?: ReactNode;
++  children: ReactNode;
++}) {
++  return (
++    <section className="flex flex-col gap-3">
++      <div className="flex min-h-8 items-center justify-between gap-3">
++        <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
++        {action}
++      </div>
++      {children}
++    </section>
++  );
++}
++
++export function Empty({
++  title,
++  hint,
++  action,
++}: {
++  title: string;
++  hint?: string;
++  action?: ReactNode;
++}) {
++  return (
++    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-foreground/15 px-6 py-12 text-center">
++      <p className="text-sm font-medium">{title}</p>
++      {hint ? <p className="max-w-md text-sm text-muted-foreground">{hint}</p> : null}
++      {action}
++    </div>
++  );
++}
++
++export function Field({ label, children }: { label: string; children: ReactNode }) {
++  return (
++    <label className="flex flex-col gap-1.5 text-sm">
++      <span className="text-xs text-muted-foreground">{label}</span>
++      {children}
++    </label>
++  );
++}
++
++export function Stat({
++  label,
++  value,
++  note,
++}: {
++  label: string;
++  value: string;
++  note?: string | undefined;
++}) {
++  return (
++    <div className={`${CARD} flex flex-col gap-1 p-4`}>
++      <span className="text-xs text-muted-foreground">{label}</span>
++      <span className="text-2xl font-semibold tabular-nums tracking-tight">{value}</span>
++      {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
++    </div>
++  );
++}
++
++export function Pill({
++  children,
++  tone = "quiet",
++}: {
++  children: ReactNode;
++  tone?: "quiet" | "good" | "wait";
++}) {
++  const look = {
++    quiet: "bg-muted text-muted-foreground",
++    good: "bg-success/12 text-success-foreground",
++    wait: "bg-warning/12 text-warning-foreground",
++  }[tone];
++  return (
++    <span className={`inline-flex h-5 items-center rounded-md px-1.5 text-2xs font-medium ${look}`}>
++      {children}
++    </span>
++  );
++}
++
++export function Choice<Value extends string>({
++  value,
++  options,
++  onChange,
++  label,
++  className,
++}: {
++  value: Value;
++  options: readonly { readonly value: Value; readonly label: string }[];
++  onChange: (value: Value) => void;
++  label: string;
++  className?: string | undefined;
++}) {
++  return (
++    <Select
++      items={options}
++      value={value}
++      onValueChange={(next) => next !== null && onChange(next as Value)}
++    >
++      <SelectTrigger aria-label={label} className={className}>
++        <SelectValue />
++      </SelectTrigger>
++      <SelectPopup alignItemWithTrigger={false}>
++        {options.map((option) => (
++          <SelectItem key={option.value} value={option.value}>
++            {option.label}
++          </SelectItem>
++        ))}
++      </SelectPopup>
++    </Select>
++  );
++}
++
++export const compact = (value: number) =>
++  value >= 1_000_000
++    ? `${(value / 1_000_000).toFixed(1)}M`
++    : value >= 10_000
++      ? `${Math.round(value / 1_000)}k`
++      : value >= 1_000
++        ? `${(value / 1_000).toFixed(1)}k`
++        : String(value);
++
++// [cheesecake] "3 days ago" without a library
++export function ago(iso: string | null, now = Date.now()): string {
++  if (iso === null) return "never";
++  const minutes = Math.round((now - Date.parse(iso)) / 60_000);
++  if (minutes < 1) return "just now";
++  if (minutes < 60) return `${minutes} min ago`;
++  const hours = Math.round(minutes / 60);
++  if (hours < 24) return `${hours} h ago`;
++  const days = Math.round(hours / 24);
++  return days < 60 ? `${days} days ago` : new Date(iso).toLocaleDateString();
 +}
 diff --git a/apps/web/src/mods/builtin/music/Band.tsx b/apps/web/src/mods/builtin/music/Band.tsx
 new file mode 100644
@@ -95026,10 +98059,10 @@ index 81e5477c9f..acde395a88 100644
        return { id: "device", kind };
    }
 diff --git a/apps/web/src/routeTree.gen.ts b/apps/web/src/routeTree.gen.ts
-index b4dea8ca07..b88b9f12a7 100644
+index b4dea8ca07..a9b3c63b28 100644
 --- a/apps/web/src/routeTree.gen.ts
 +++ b/apps/web/src/routeTree.gen.ts
-@@ -21,10 +21,17 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+@@ -21,10 +21,18 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
  import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
  import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
  import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
@@ -95040,6 +98073,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +import { Route as ChatNotesRouteImport } from './routes/_chat.notes'
  import { Route as ChatNewRouteImport } from './routes/_chat.new'
  import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
++import { Route as ChatGithubRouteImport } from './routes/_chat.github'
 +import { Route as ChatEnvironmentsRouteImport } from './routes/_chat.environments'
 +import { Route as ChatDevicesRouteImport } from './routes/_chat.devices'
 +import { Route as ChatCalendarRouteImport } from './routes/_chat.calendar'
@@ -95047,7 +98081,7 @@ index b4dea8ca07..b88b9f12a7 100644
  import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
  import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
  import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
-@@ -38,6 +45,7 @@ import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.s
+@@ -38,6 +46,7 @@ import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.s
  import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
  import { Route as ChatSettingsProjectsRouteImport } from './routes/_chat.settings.projects'
  import { Route as ChatSettingsOpenSourceLicensesRouteImport } from './routes/_chat.settings.open-source-licenses'
@@ -95055,7 +98089,7 @@ index b4dea8ca07..b88b9f12a7 100644
  import { Route as ChatSettingsMaintenanceRouteImport } from './routes/_chat.settings.maintenance'
  import { Route as ChatSettingsLabsRouteImport } from './routes/_chat.settings.labs'
  import { Route as ChatSettingsKeybindingsRouteImport } from './routes/_chat.settings.keybindings'
-@@ -117,6 +125,16 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
+@@ -117,6 +126,16 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
    path: '/usage',
    getParentRoute: () => ChatRoute,
  } as any)
@@ -95072,7 +98106,7 @@ index b4dea8ca07..b88b9f12a7 100644
  const ChatSettingsRoute = ChatSettingsRouteImport.update({
    id: '/settings',
    path: '/settings',
-@@ -127,6 +145,11 @@ const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
+@@ -127,6 +146,11 @@ const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
    path: '/pull-requests',
    getParentRoute: () => ChatRoute,
  } as any)
@@ -95084,10 +98118,15 @@ index b4dea8ca07..b88b9f12a7 100644
  const ChatNewRoute = ChatNewRouteImport.update({
    id: '/new',
    path: '/new',
-@@ -137,6 +160,26 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
+@@ -137,6 +161,31 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
    path: '/issues',
    getParentRoute: () => ChatRoute,
  } as any)
++const ChatGithubRoute = ChatGithubRouteImport.update({
++  id: '/github',
++  path: '/github',
++  getParentRoute: () => ChatRoute,
++} as any)
 +const ChatEnvironmentsRoute = ChatEnvironmentsRouteImport.update({
 +  id: '/environments',
 +  path: '/environments',
@@ -95111,7 +98150,7 @@ index b4dea8ca07..b88b9f12a7 100644
  const ThreadsEnvironmentIdThreadIdRoute =
    ThreadsEnvironmentIdThreadIdRouteImport.update({
      id: '/threads/$environmentId/$threadId',
-@@ -206,6 +249,11 @@ const ChatSettingsOpenSourceLicensesRoute =
+@@ -206,6 +255,11 @@ const ChatSettingsOpenSourceLicensesRoute =
      path: '/open-source-licenses',
      getParentRoute: () => ChatSettingsRoute,
    } as any)
@@ -95123,7 +98162,7 @@ index b4dea8ca07..b88b9f12a7 100644
  const ChatSettingsMaintenanceRoute = ChatSettingsMaintenanceRouteImport.update({
    id: '/maintenance',
    path: '/maintenance',
-@@ -316,10 +364,17 @@ export interface FileRoutesByFullPath {
+@@ -316,10 +370,18 @@ export interface FileRoutesByFullPath {
    '/pair': typeof PairRoute
    '/welcome': typeof WelcomeRoute
    '/wrapped': typeof WrappedRoute
@@ -95131,6 +98170,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +  '/calendar': typeof ChatCalendarRoute
 +  '/devices': typeof ChatDevicesRoute
 +  '/environments': typeof ChatEnvironmentsRoute
++  '/github': typeof ChatGithubRoute
    '/issues': typeof ChatIssuesRoute
    '/new': typeof ChatNewRoute
 +  '/notes': typeof ChatNotesRoute
@@ -95141,7 +98181,7 @@ index b4dea8ca07..b88b9f12a7 100644
    '/usage': typeof ChatUsageRoute
    '/workflows': typeof ChatWorkflowsRoute
    '/projects/$projectKey': typeof ProjectsProjectKeyRoute
-@@ -341,6 +396,7 @@ export interface FileRoutesByFullPath {
+@@ -341,6 +403,7 @@ export interface FileRoutesByFullPath {
    '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
    '/settings/labs': typeof ChatSettingsLabsRoute
    '/settings/maintenance': typeof ChatSettingsMaintenanceRoute
@@ -95149,7 +98189,7 @@ index b4dea8ca07..b88b9f12a7 100644
    '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
    '/settings/projects': typeof ChatSettingsProjectsRoute
    '/settings/providers': typeof ChatSettingsProvidersRoute
-@@ -364,10 +420,17 @@ export interface FileRoutesByTo {
+@@ -364,10 +427,18 @@ export interface FileRoutesByTo {
    '/pair': typeof PairRoute
    '/welcome': typeof WelcomeRoute
    '/wrapped': typeof WrappedRoute
@@ -95157,6 +98197,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +  '/calendar': typeof ChatCalendarRoute
 +  '/devices': typeof ChatDevicesRoute
 +  '/environments': typeof ChatEnvironmentsRoute
++  '/github': typeof ChatGithubRoute
    '/issues': typeof ChatIssuesRoute
    '/new': typeof ChatNewRoute
 +  '/notes': typeof ChatNotesRoute
@@ -95167,7 +98208,7 @@ index b4dea8ca07..b88b9f12a7 100644
    '/usage': typeof ChatUsageRoute
    '/workflows': typeof ChatWorkflowsRoute
    '/projects/$projectKey': typeof ProjectsProjectKeyRoute
-@@ -390,6 +453,7 @@ export interface FileRoutesByTo {
+@@ -390,6 +461,7 @@ export interface FileRoutesByTo {
    '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
    '/settings/labs': typeof ChatSettingsLabsRoute
    '/settings/maintenance': typeof ChatSettingsMaintenanceRoute
@@ -95175,7 +98216,7 @@ index b4dea8ca07..b88b9f12a7 100644
    '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
    '/settings/projects': typeof ChatSettingsProjectsRoute
    '/settings/providers': typeof ChatSettingsProvidersRoute
-@@ -415,10 +479,17 @@ export interface FileRoutesById {
+@@ -415,10 +487,18 @@ export interface FileRoutesById {
    '/pair': typeof PairRoute
    '/welcome': typeof WelcomeRoute
    '/wrapped': typeof WrappedRoute
@@ -95183,6 +98224,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +  '/_chat/calendar': typeof ChatCalendarRoute
 +  '/_chat/devices': typeof ChatDevicesRoute
 +  '/_chat/environments': typeof ChatEnvironmentsRoute
++  '/_chat/github': typeof ChatGithubRoute
    '/_chat/issues': typeof ChatIssuesRoute
    '/_chat/new': typeof ChatNewRoute
 +  '/_chat/notes': typeof ChatNotesRoute
@@ -95193,7 +98235,7 @@ index b4dea8ca07..b88b9f12a7 100644
    '/_chat/usage': typeof ChatUsageRoute
    '/_chat/workflows': typeof ChatWorkflowsRoute
    '/projects/$projectKey': typeof ProjectsProjectKeyRoute
-@@ -441,6 +512,7 @@ export interface FileRoutesById {
+@@ -441,6 +521,7 @@ export interface FileRoutesById {
    '/_chat/settings/keybindings': typeof ChatSettingsKeybindingsRoute
    '/_chat/settings/labs': typeof ChatSettingsLabsRoute
    '/_chat/settings/maintenance': typeof ChatSettingsMaintenanceRoute
@@ -95201,7 +98243,7 @@ index b4dea8ca07..b88b9f12a7 100644
    '/_chat/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
    '/_chat/settings/projects': typeof ChatSettingsProjectsRoute
    '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
-@@ -467,10 +539,17 @@ export interface FileRouteTypes {
+@@ -467,10 +548,18 @@ export interface FileRouteTypes {
      | '/pair'
      | '/welcome'
      | '/wrapped'
@@ -95209,6 +98251,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +    | '/calendar'
 +    | '/devices'
 +    | '/environments'
++    | '/github'
      | '/issues'
      | '/new'
 +    | '/notes'
@@ -95219,7 +98262,7 @@ index b4dea8ca07..b88b9f12a7 100644
      | '/usage'
      | '/workflows'
      | '/projects/$projectKey'
-@@ -492,6 +571,7 @@ export interface FileRouteTypes {
+@@ -492,6 +581,7 @@ export interface FileRouteTypes {
      | '/settings/keybindings'
      | '/settings/labs'
      | '/settings/maintenance'
@@ -95227,7 +98270,7 @@ index b4dea8ca07..b88b9f12a7 100644
      | '/settings/open-source-licenses'
      | '/settings/projects'
      | '/settings/providers'
-@@ -515,10 +595,17 @@ export interface FileRouteTypes {
+@@ -515,10 +605,18 @@ export interface FileRouteTypes {
      | '/pair'
      | '/welcome'
      | '/wrapped'
@@ -95235,6 +98278,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +    | '/calendar'
 +    | '/devices'
 +    | '/environments'
++    | '/github'
      | '/issues'
      | '/new'
 +    | '/notes'
@@ -95245,7 +98289,7 @@ index b4dea8ca07..b88b9f12a7 100644
      | '/usage'
      | '/workflows'
      | '/projects/$projectKey'
-@@ -541,6 +628,7 @@ export interface FileRouteTypes {
+@@ -541,6 +639,7 @@ export interface FileRouteTypes {
      | '/settings/keybindings'
      | '/settings/labs'
      | '/settings/maintenance'
@@ -95253,7 +98297,7 @@ index b4dea8ca07..b88b9f12a7 100644
      | '/settings/open-source-licenses'
      | '/settings/projects'
      | '/settings/providers'
-@@ -565,10 +653,17 @@ export interface FileRouteTypes {
+@@ -565,10 +664,18 @@ export interface FileRouteTypes {
      | '/pair'
      | '/welcome'
      | '/wrapped'
@@ -95261,6 +98305,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +    | '/_chat/calendar'
 +    | '/_chat/devices'
 +    | '/_chat/environments'
++    | '/_chat/github'
      | '/_chat/issues'
      | '/_chat/new'
 +    | '/_chat/notes'
@@ -95271,7 +98316,7 @@ index b4dea8ca07..b88b9f12a7 100644
      | '/_chat/usage'
      | '/_chat/workflows'
      | '/projects/$projectKey'
-@@ -591,6 +686,7 @@ export interface FileRouteTypes {
+@@ -591,6 +698,7 @@ export interface FileRouteTypes {
      | '/_chat/settings/keybindings'
      | '/_chat/settings/labs'
      | '/_chat/settings/maintenance'
@@ -95279,7 +98324,7 @@ index b4dea8ca07..b88b9f12a7 100644
      | '/_chat/settings/open-source-licenses'
      | '/_chat/settings/projects'
      | '/_chat/settings/providers'
-@@ -706,6 +802,20 @@ declare module '@tanstack/react-router' {
+@@ -706,6 +814,20 @@ declare module '@tanstack/react-router' {
        preLoaderRoute: typeof ChatUsageRouteImport
        parentRoute: typeof ChatRoute
      }
@@ -95300,7 +98345,7 @@ index b4dea8ca07..b88b9f12a7 100644
      '/_chat/settings': {
        id: '/_chat/settings'
        path: '/settings'
-@@ -720,6 +830,13 @@ declare module '@tanstack/react-router' {
+@@ -720,6 +842,13 @@ declare module '@tanstack/react-router' {
        preLoaderRoute: typeof ChatPullRequestsRouteImport
        parentRoute: typeof ChatRoute
      }
@@ -95314,10 +98359,17 @@ index b4dea8ca07..b88b9f12a7 100644
      '/_chat/new': {
        id: '/_chat/new'
        path: '/new'
-@@ -734,6 +851,34 @@ declare module '@tanstack/react-router' {
+@@ -734,6 +863,41 @@ declare module '@tanstack/react-router' {
        preLoaderRoute: typeof ChatIssuesRouteImport
        parentRoute: typeof ChatRoute
      }
++    '/_chat/github': {
++      id: '/_chat/github'
++      path: '/github'
++      fullPath: '/github'
++      preLoaderRoute: typeof ChatGithubRouteImport
++      parentRoute: typeof ChatRoute
++    }
 +    '/_chat/environments': {
 +      id: '/_chat/environments'
 +      path: '/environments'
@@ -95349,7 +98401,7 @@ index b4dea8ca07..b88b9f12a7 100644
      '/threads/$environmentId/$threadId': {
        id: '/threads/$environmentId/$threadId'
        path: '/threads/$environmentId/$threadId'
-@@ -825,6 +970,13 @@ declare module '@tanstack/react-router' {
+@@ -825,6 +989,13 @@ declare module '@tanstack/react-router' {
        preLoaderRoute: typeof ChatSettingsOpenSourceLicensesRouteImport
        parentRoute: typeof ChatSettingsRoute
      }
@@ -95363,7 +98415,7 @@ index b4dea8ca07..b88b9f12a7 100644
      '/_chat/settings/maintenance': {
        id: '/_chat/settings/maintenance'
        path: '/maintenance'
-@@ -978,6 +1130,7 @@ interface ChatSettingsRouteChildren {
+@@ -978,6 +1149,7 @@ interface ChatSettingsRouteChildren {
    ChatSettingsKeybindingsRoute: typeof ChatSettingsKeybindingsRoute
    ChatSettingsLabsRoute: typeof ChatSettingsLabsRoute
    ChatSettingsMaintenanceRoute: typeof ChatSettingsMaintenanceRoute
@@ -95371,7 +98423,7 @@ index b4dea8ca07..b88b9f12a7 100644
    ChatSettingsOpenSourceLicensesRoute: typeof ChatSettingsOpenSourceLicensesRoute
    ChatSettingsProjectsRoute: typeof ChatSettingsProjectsRoute
    ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
-@@ -1009,6 +1162,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
+@@ -1009,6 +1181,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
    ChatSettingsKeybindingsRoute: ChatSettingsKeybindingsRoute,
    ChatSettingsLabsRoute: ChatSettingsLabsRoute,
    ChatSettingsMaintenanceRoute: ChatSettingsMaintenanceRoute,
@@ -95379,7 +98431,7 @@ index b4dea8ca07..b88b9f12a7 100644
    ChatSettingsOpenSourceLicensesRoute: ChatSettingsOpenSourceLicensesRoute,
    ChatSettingsProjectsRoute: ChatSettingsProjectsRoute,
    ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
-@@ -1028,10 +1182,17 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
+@@ -1028,10 +1201,18 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
  )
  
  interface ChatRouteChildren {
@@ -95387,6 +98439,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +  ChatCalendarRoute: typeof ChatCalendarRoute
 +  ChatDevicesRoute: typeof ChatDevicesRoute
 +  ChatEnvironmentsRoute: typeof ChatEnvironmentsRoute
++  ChatGithubRoute: typeof ChatGithubRoute
    ChatIssuesRoute: typeof ChatIssuesRoute
    ChatNewRoute: typeof ChatNewRoute
 +  ChatNotesRoute: typeof ChatNotesRoute
@@ -95397,7 +98450,7 @@ index b4dea8ca07..b88b9f12a7 100644
    ChatUsageRoute: typeof ChatUsageRoute
    ChatWorkflowsRoute: typeof ChatWorkflowsRoute
    ChatIndexRoute: typeof ChatIndexRoute
-@@ -1041,10 +1202,17 @@ interface ChatRouteChildren {
+@@ -1041,10 +1222,18 @@ interface ChatRouteChildren {
  }
  
  const ChatRouteChildren: ChatRouteChildren = {
@@ -95405,6 +98458,7 @@ index b4dea8ca07..b88b9f12a7 100644
 +  ChatCalendarRoute: ChatCalendarRoute,
 +  ChatDevicesRoute: ChatDevicesRoute,
 +  ChatEnvironmentsRoute: ChatEnvironmentsRoute,
++  ChatGithubRoute: ChatGithubRoute,
    ChatIssuesRoute: ChatIssuesRoute,
    ChatNewRoute: ChatNewRoute,
 +  ChatNotesRoute: ChatNotesRoute,
@@ -95466,6 +98520,19 @@ index 0000000000..59a85092f1
 +
 +export const Route = createFileRoute("/_chat/environments")({
 +  component: EnvironmentsPage,
++});
+diff --git a/apps/web/src/routes/_chat.github.tsx b/apps/web/src/routes/_chat.github.tsx
+new file mode 100644
+index 0000000000..17cc1ce2b8
+--- /dev/null
++++ b/apps/web/src/routes/_chat.github.tsx
+@@ -0,0 +1,7 @@
++import { createFileRoute } from "@tanstack/react-router";
++
++import { GitHubPage } from "../mods/builtin/github/GitHubPage";
++
++export const Route = createFileRoute("/_chat/github")({
++  component: GitHubPage,
 +});
 diff --git a/apps/web/src/routes/_chat.notes.tsx b/apps/web/src/routes/_chat.notes.tsx
 new file mode 100644
