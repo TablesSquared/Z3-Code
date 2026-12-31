@@ -2,6 +2,28 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.5.0, 2027-01-01 (T3 Code 0.1.18)
+
+- **Agents page:** a new page (`Alt+B`, in the Pages menu under Work) shows every agent in three columns: Needs you, Working and Done. Each card has the title, project, provider, what the agent does now, its step bar when it keeps a to-do list, and how long it has run. Tags say starting, waiting, offline, failed or limited until a time. Search and one filter menu for project and captain. `J` and `K` move through Needs you and `Enter` opens the thread. It adds no prompt, tool or model call: it reads what T3 already has.
+- **Live view:** click a card to watch that one agent beside the board: its latest edit as a real diff with the changed files as tabs, the command it runs with the last 200 lines of output, a live slide preview when it edits a `.pptx` and OfficeCLI is installed, and T3's own buttons when it waits for you. **Follow** scrolls with new work. Stop sits in a menu. Edits arrive one finished edit at a time; nothing is faked.
+- **Needs-you badge:** the Agents button and the window title show how many agents need you. System notices are off until you switch them on with the bell.
+- **Device map:** the Devices page opens on a map with this computer in the centre and an arrow to each device it controls. Dashed means offline, and the status is always written. One **Add device** button covers all link types. Click a device for its details; the list stays under **List**.
+- **Agents outside Zenith:** off by default (Agents filter menu). Shows the Claude Code hook settings to add yourself; Zenith never writes Claude settings. The hook keeps only the event, time, project folder and tool name, under 64 KB.
+- **Repository map:** the map is rebuilt when the checked-out commit changes, not on a timer. Two switches on the Map tab, both off: keep `.zenith/repo-map.md` fresh, and add one line to `AGENTS.md` or `CLAUDE.md` that points agents to it. The line is shown before you switch it on.
+- **Agent tools per project:** the map and Studio tools can be limited to the projects you pick. Every project stays the default, so nothing changes on update.
+- **Quiet errors:** background jobs that fail without a word are listed under Settings, Diagnostics (the last 200, until reload). Only the job and the error type are kept, never messages, file text or keys.
+- **Under the hood:** Studio, GitHub, Devices and Agents share one page frame and one set of parts; the space keys go through Zenith's one key listener; the pictures and `doom.wasm` are plain files in `t3-build/files/` and `zenith-files.patch` is gone.
+
+Fixes found by running device links, SSH, Studio and the repository map on Windows:
+
+- **Agents switch:** switching agents off for a linked device or an SSH host now also stops sessions that are already running.
+- **Device links:** the hub uses port 27291 (or 17291, 22291, 47291), because WSL's mirrored network can block higher ports on Windows, and says why when it cannot start. It recovers after a restart, and two copies of the script on one device no longer cut each other off. Windows devices return UTF-8 text and the real exit code, a command that takes too long ends with everything it started, and `service` works without administrator rights.
+- **SSH:** files on Windows hosts are read and written byte for byte. A file over 200 KB or that isn't UTF-8 is refused instead of coming back damaged. Only Zenith's own key is offered, and no agent or port is forwarded.
+- **Studio:** a dropped or reopened video can't be approved, and a package that changed after approval is not handed off or uploaded again. A program that takes too long ends with everything it started. Quoted paths, a `config.json` with a BOM and a PC with only the `py` launcher work.
+- **Repository diagram:** the Map tab draws the open folder as boxes, with an arrow to whatever each one imports. Click a folder to go inside or a file for its details. The earlier view is under **Cards**.
+- **Mods page:** the additions are grouped into Pages and tools, Appearance, and Games and music. A mod's settings wait behind **Options**, and adding a mod is one button that opens a small window.
+- **Repository map:** repositories inside a project are listed too, by name first, and **Map** on the Repositories tab finds them. A project folder that holds other repositories shows their files, and a folder inside a bigger repository maps by itself instead of staying blank. Agents of the outer project show on the inner repository's map.
+
 ## v1.4.0, 2026-12-29 (T3 Code 0.1.18)
 
 - **A calmer sidebar:** the row of page buttons keeps Inbox, Calendar, Tasks and Notes. Environments, Devices, Accounts, Studio and GitHub move into one **Pages** menu at the end of the row (`Alt+M`), grouped as Plan, Work and Make. **Pin to sidebar** puts any page back in the row. While a page from the menu is open, the menu button shows its icon.

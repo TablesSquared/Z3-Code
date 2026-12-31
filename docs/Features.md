@@ -16,6 +16,7 @@ What each part of Z3 Code does and how to use it. The [README](../README.md) has
 | [SSH hosts](#ssh-hosts) | | |
 | [Studio](#studio) | | |
 | [Pages and shortcuts](#pages-and-shortcuts) | | |
+| [Agents](#agents) | | |
 
 ## Pages and shortcuts
 
@@ -105,9 +106,23 @@ Off by default. Switch it on under Settings, Mods, and two more views appear in 
 
 **What it costs:** on an i9-14900HX with an RTX 4070 Laptop, all four views live and both simulations running, the whole PC was at 15% CPU, 6% of it from other programs. Minimized with a pop-out, Zenith used about 0.4%.
 
+## Agents
+
+A page with every agent at work (`Alt+B`, in the Pages menu under Work). It reads only what T3 Code already knows, so it adds no prompt, tool or model call.
+
+- **Columns:** Needs you, Working and Done. Done shows the newest 5, then **Show all**. A failure you have opened leaves Needs you.
+- **Cards:** title, project, provider, a line on what the agent does now, a step bar (`3 of 7`) when it keeps a to-do list, and how long it has run. Tags say starting, waiting, offline, failed, or limited until a time.
+- **Header:** how many work and how many need you, search, and one filter menu for project and captain.
+- **Keys:** `J` and `K` move through Needs you, `Enter` opens the thread, when you are not typing.
+- **Live view:** click a card to watch one agent beside the board (below it on narrow windows): its latest edit as a diff with the changed files as tabs, the command it runs with the last 200 lines of output, and T3's own buttons when it waits for you. **Follow** scrolls with new work and stops when you scroll up. **Stop agent** sits in the menu. Edits appear one finished edit at a time, since T3 Code never sends text that is still being written.
+- **Slides:** when the agent edits a `.pptx` and [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) is installed, the view runs `officecli watch` on this computer only while it is open and shows the slide that changed last. Zenith never installs it.
+- **Badge:** the Agents button and the window title, as in `(2) Zenith`, count the agents that need you. The bell switches on a system notice for each new one; it is off until you switch it on.
+- **Cost:** detail loads only for cards on screen in Needs you or Working, at most 12, and nothing while the window is hidden.
+- **Agents outside Zenith:** off by default; switch it on in the filter menu. It shows the hook settings to add to Claude Code's `settings.json` yourself, and lists each project folder where a Claude Code session works, waits or went idle in the last hour. Zenith never writes Claude's settings. The hook keeps only the event, time, project folder and tool name, never prompts, commands or file contents, and stays under 64 KB. It is read when the section opens and when the window comes back, never on a timer.
+
 ## Devices
 
-A page for every computer this app is linked to (`Alt+D`). Link one with **Link a device**; T3 Code's own linked environments do the work underneath.
+A page for every computer this app is linked to (`Alt+D`). It opens on a **Map**: this computer in the centre and an arrow to each device it controls, dashed when offline, with the status written beside the colour. Zoom with the buttons or `Ctrl` and the wheel, drag to move, and use the arrow keys to go from device to device. **Add device** covers a linked computer, a Raspberry Pi and an SSH host. Click a device for its details; **List** keeps the earlier view. T3 Code's own linked environments do the work underneath.
 
 - **Agents:** a switch per computer says whether agents here may use it. Off cuts the link; on makes it again. A link to a computer that is off waits until it comes back.
 - **Chats:** how many run on each computer, with **Stop all**, and a load preference per computer.
@@ -121,7 +136,7 @@ Zenith can show another computer's desktop and let agents work on it, over a lin
 
 1. In Environments, press **+**, then **Link a device**, and **Make link**.
 2. Pick the device's system. Run its setup line once (Node; on Linux also the desktop viewer: `sudo apt install -y nodejs novnc websockify x11vnc`), then its link line. The link line downloads `z3-link.mjs` from this computer, checks its hash, and joins.
-3. `node z3-link.mjs service` keeps the device linked after a restart (systemd on Linux, launchd on macOS, a sign-in task on Windows).
+3. `node z3-link.mjs service` keeps the device linked after a restart (systemd on Linux, launchd on macOS, a sign-in entry on Windows).
 
 - **One way:** the device dials this computer; nothing on it listens on the network. On Linux its own VNC server and viewer listen on `127.0.0.1` only, and Zenith can reach nothing else there.
 - **Keys:** the link works once and for ten minutes. The device trades it for a key of its own, kept in its config folder (`~/.config/z3-link/link.json`). The connection is TLS with that shared key (ECDHE-PSK, so each session has fresh keys). **Unlink this device** stops the key at once; `node z3-link.mjs leave` makes the device forget it.
@@ -190,13 +205,13 @@ Off by default. Switch it on under Settings, Mods, and a GitHub page appears in 
 
 | Tab | What it holds |
 |---|---|
-| Repositories | Every repository you own: public or private, language, stars, forks, open issues, last push. **Map** opens the map of one that is also a project on this computer |
+| Repositories | Every repository you own: public or private, language, stars, forks, open issues, last push. **Map** opens the map of one that is a project on this computer or sits inside one |
 | Traffic | Views, viewers and clones per day for all your repositories, kept past GitHub's 14 days, with each CV or portfolio you sent marked on the chart and the week after it compared with the week before |
-| Map | A local repository as folders and files: what each file exports and imports, which files import it, **Open in VS Code** for one file, and the agents working there on the file they read or edit |
+| Map | A local repository as a **Diagram** (boxes, with arrows for imports) or as **Cards**: what each file exports and imports, which files import it, **Open in VS Code** for one file, and the agents working there on the file they read or edit |
 
 **What the traffic can and cannot show.** GitHub gives repository owners counts only: views and unique visitors per day, clones, the top 10 referring sites and the top 10 pages, for the last 14 days. It never says who looked, and it says nothing about your profile page. Zenith keeps every sync, so open the page or press **Sync** at least once every two weeks to keep the history whole. A rise after a send fits someone looking; it does not prove who.
 
-**A map for agents.** Switch on **Agents read the map first** and agents get three tools that only read: `repo_map` (the whole repository in a few thousand tokens: each file with its line count, exports and in-repo imports; a large repository comes as a folder outline, and `folder` opens one), `repo_find` and `repo_file`. On Zenith's own Studio folder the map is about 2,500 tokens against about 112,000 to read every file. **Save map in the repo** writes it to `.zenith/repo-map.md`, for agents in other tools. Imports are found by pattern for TypeScript, JavaScript, Python, Rust and C, not by a compiler, so an unusual import can be missed.
+**A map for agents.** Switch on **Agents read the map first** and agents get three tools that only read: `repo_map` (the whole repository in a few thousand tokens: each file with its line count, exports and in-repo imports; a large repository comes as a folder outline, and `folder` opens one), `repo_find` and `repo_file`. On Zenith's own Studio folder the map is about 2,500 tokens against about 112,000 to read every file. **Save map in the repo** writes it to `.zenith/repo-map.md`, for agents in other tools. Under **Map in the repo**, two switches, both off: **Keep the saved map fresh** rewrites that file when the checked-out commit changes (checked when you open the GitHub page or a thread of that project, never on a timer), and **Point agents to the map** adds one line, shown first, to `AGENTS.md` (or `CLAUDE.md` when only that exists). The map tools can be limited to some projects with the menu beside **Agents read the map first**; every project is the default. The map itself is rebuilt only when the commit changes. Imports are found by pattern for TypeScript, JavaScript, Python, Rust and C, not by a compiler, so an unusual import can be missed.
 
 ## Captains
 
@@ -297,11 +312,13 @@ For Japanese voices, install and open [VOICEVOX](https://voicevox.hiroshiba.jp/)
 
 ## Mods
 
-**Settings, Mods** lists everything Z3 Code adds to T3 Code, each with a switch and its own options: the mods, and the built-in additions such as the music player, Doom, wallpapers and the calendar. Switched off means gone: no command, no button, nothing loaded.
+**Settings, Mods** lists everything Z3 Code adds to T3 Code, each with a switch and its own options: the mods, and the built-in additions such as the music player, Doom, wallpapers and the calendar. Switched off means gone: no command, no button, nothing loaded. An addition's own settings wait behind **Options** in its row, and **Add a mod** at the top opens the window for adding one.
 
 A mod is a folder with a `plugin.json` and one script. It gets a command with a popup in the chat window, a place in a corner of the window, or both, and runs in a sealed frame without network, files or accounts. Add one from a GitHub address, from a zip file, or by putting its folder in the mods folder. It starts switched off, and asks before it may use anything of yours.
 
 The **Koi companion** is a corner mod that comes with the app, off by default: it swims while agents work, comes up when one waits for you, and grows with every finished reply. How to make one: [mods/README.md](../mods/README.md).
+
+**Quiet errors.** Background jobs that fail without a word, such as a scan or a helper file that could not be written, are listed under **Settings, Diagnostics**: the last 200 since the app opened, with the job, the error type and the time. Messages are never kept, since they can hold paths, file text or keys.
 
 ## Games
 

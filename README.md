@@ -57,7 +57,7 @@ A music player for Spotify, drawn in characters, and games to play while agents 
 | [Sidekick](docs/Features.md#sidekick) | `/sidekick`: a character who explains each reply out loud, with a local model |
 | [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
 
-Games, the player, the environment, Studio, GitHub and Devices load only when you open them.
+Games, the player, the environment, Studio, GitHub, Devices and Agents load only when you open them.
 
 Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch of teixeirabrunovmt-a11y/t3code](https://github.com/teixeirabrunovmt-a11y/t3code/tree/spaces), moved onto T3 Code 0.1.18. The calendar, plan icons, wallpapers, captain pictures and moods are ours.
 
@@ -65,7 +65,7 @@ Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch 
 
 | Folder | What it is |
 |---|---|
-| [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface (`zenith-files.patch`: its pictures and programs), and the scripts that build it: `build.ps1` for Windows, `build.sh` for Linux |
+| [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface (`files/`: its pictures and programs), and the scripts that build it: `build.ps1` for Windows, `build.sh` for Linux |
 | [`mods/`](mods) | The mods that come with the app, and [how to make one](mods/README.md) |
 | [`theme/`](theme) | The Cloudbreaker Evening theme |
 | [`stems/`](stems) | The stem mixer: a program in Rust for Windows and Linux that turns vocals or instruments of the playing song down |

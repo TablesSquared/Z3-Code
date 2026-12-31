@@ -22,7 +22,7 @@ On Linux:
 bash t3-build/build.sh
 ```
 
-It downloads the base version, applies `zenith.patch` and `zenith-files.patch`, installs packages without running their install scripts, and builds. The result is `t3code-zenith\apps\web\dist`, beside this folder. Then, in T3 Code:
+It downloads the base version, applies `zenith.patch`, copies the pictures and programs from `t3-build/files/`, installs packages without running their install scripts, and builds. The result is `t3code-zenith\apps\web\dist`, beside this folder. Then, in T3 Code:
 
 1. Press **Alt** to show the menu.
 2. Choose **View → Use Custom Frontend…** and pick that `dist` folder.
