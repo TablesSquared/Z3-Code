@@ -5852,13 +5852,14 @@ index 2c3f671ec0..ab76597adf 100644
          <QuitHoldOverlay />
 diff --git a/apps/web/src/agents/AgentCard.tsx b/apps/web/src/agents/AgentCard.tsx
 new file mode 100644
-index 0000000000..e4199c4c9f
+index 0000000000..a4bb0a6f33
 --- /dev/null
 +++ b/apps/web/src/agents/AgentCard.tsx
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,341 @@
 +// [cheesecake] one card: mascot at work, title, tags, live line, progress with a finish estimate
 +import { useAtomValue } from "@effect/atom-react";
 +import { useGT } from "gt-react";
++import { CoffeeIcon, PauseIcon } from "lucide-react";
 +import { useEffect, useRef, useState } from "react";
 +
 +import { sidebarProviderEntriesAtom } from "../components/Sidebar";
@@ -5871,7 +5872,10 @@ index 0000000000..e4199c4c9f
 +  type Kind,
 +  type Line,
 +} from "./board.logic";
++import { Button } from "../components/ui/button";
 +import { Mascot, type MascotState } from "./Mascot";
++import { usePaused } from "./paused";
++import { usePauseTask } from "./usePauseTask";
 +import { mascotOf } from "./mascots";
 +import { markOnScreen, useWindowHidden } from "./useCardDetail";
 +
@@ -5974,8 +5978,19 @@ index 0000000000..e4199c4c9f
 +}
 +
 +// [cheesecake] which picture the mascot shows for this card
-+export function mascotStateOf(card: Card, detail: CardDetail | undefined): MascotState {
-+  if (card.tag === "paused") return "paused";
++// [cheesecake] a paused task takes a coffee break, then after ten minutes falls asleep
++export const NAP_AFTER_MS = 10 * 60_000;
++
++export function mascotStateOf(
++  card: Card,
++  detail: CardDetail | undefined,
++  pausedAt?: number,
++  now = Date.now(),
++): MascotState {
++  if (card.tag === "paused")
++    return pausedAt !== undefined && now - pausedAt > NAP_AFTER_MS ? "sleep" : "paused";
++  if (card.tag === "failed") return "error";
++  if (card.tag === "limited") return "surprise";
 +  if (card.column === "needs") return "waiting";
 +  if (card.column === "done") return "done";
 +  if (card.tag === "offline") return "idle";
@@ -5992,8 +6007,11 @@ index 0000000000..e4199c4c9f
 +      wrench: gt`building with a wrench`,
 +      thinking: gt`thinking`,
 +      waiting: gt`waiting for you`,
-+      paused: gt`paused`,
++      paused: gt`on a coffee break`,
++      sleep: gt`asleep`,
 +      done: gt`done`,
++      error: gt`upset, it failed`,
++      surprise: gt`surprised, it hit a limit`,
 +      idle: gt`resting`,
 +    })[state];
 +}
@@ -6106,69 +6124,85 @@ index 0000000000..e4199c4c9f
 +    };
 +  }, [key]);
 +  const quiet = isQuiet(card, detail, now);
-+  const state = mascotStateOf(card, detail);
-+  const running = (card.column === "working" || card.column === "testing") && card.tag === null;
++  const pausedAt = usePaused((store) => store.keys.get(key));
++  const state = mascotStateOf(card, detail, pausedAt, now);
++  const control = usePauseTask(card);
 +  const line =
 +    card.error ??
 +    (detail?.line ? lineText(detail.line) : null) ??
 +    (quiet ? gt`Quiet for a few minutes` : card.column === "done" ? gt`Done` : null);
 +  return (
-+    <button
-+      ref={ref}
-+      type="button"
-+      data-agent-card={key}
-+      aria-pressed={selected}
-+      onClick={() => onSelect(key)}
-+      className={cn(
-+        "flex w-full min-w-0 gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none transition-[scale,border-color] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-+        selected && "border-primary ring-1 ring-inset ring-primary",
-+      )}
-+    >
-+      <Mascot
-+        id={mascotOf(card.thread.modelSelection?.model, provider?.driverKind)}
-+        state={state}
-+        live={running && visible && !hidden && !quiet}
-+        size={36}
-+        label={mascotLabel(state)}
-+      />
-+      <span className="flex min-w-0 flex-1 flex-col gap-1">
-+        <span className="flex min-w-0 items-center gap-2">
-+          <span className="min-w-0 flex-1 truncate font-medium">{card.thread.title}</span>
-+          <Tag card={card} />
++    <div data-agent-card={key} className="group/card relative min-w-0">
++      <button
++        ref={ref}
++        type="button"
++        data-agent-card-open={key}
++        aria-pressed={selected}
++        onClick={() => onSelect(key)}
++        className={cn(
++          "flex w-full min-w-0 gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none transition-[scale,border-color] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
++          selected && "border-primary ring-1 ring-inset ring-primary",
++        )}
++      >
++        <Mascot
++          id={mascotOf(card.thread.modelSelection?.model, provider?.driverKind)}
++          state={state}
++          live={visible && !hidden && !quiet}
++          size={36}
++          label={mascotLabel(state)}
++        />
++        <span className="flex min-w-0 flex-1 flex-col gap-1">
++          <span className="flex min-w-0 items-center gap-2">
++            <span className="min-w-0 flex-1 truncate font-medium">{card.thread.title}</span>
++            <Tag card={card} />
++          </span>
++          {project !== null || captain !== null ? (
++            <span className="truncate text-xs text-muted-foreground">
++              {[project, captain === null ? null : gt`crew of ${{ captain }}`]
++                .filter((part) => part !== null)
++                .join(" · ")}
++            </span>
++          ) : null}
++          {line !== null ? (
++            <span
++              className={cn(
++                "truncate text-xs",
++                card.error !== null
++                  ? "text-destructive"
++                  : quiet
++                    ? "text-warning"
++                    : "text-foreground/80",
++              )}
++            >
++              {line}
++            </span>
++          ) : null}
++          <Kinds kinds={detail?.kinds ?? []} testing={card.column === "testing"} />
++          <ProgressLine card={card} detail={detail} now={now} />
 +        </span>
-+        {project !== null || captain !== null ? (
-+          <span className="truncate text-xs text-muted-foreground">
-+            {[project, captain === null ? null : gt`crew of ${{ captain }}`]
-+              .filter((part) => part !== null)
-+              .join(" · ")}
-+          </span>
-+        ) : null}
-+        {line !== null ? (
-+          <span
-+            className={cn(
-+              "truncate text-xs",
-+              card.error !== null
-+                ? "text-destructive"
-+                : quiet
-+                  ? "text-warning"
-+                  : "text-foreground/80",
-+            )}
-+          >
-+            {line}
-+          </span>
-+        ) : null}
-+        <Kinds kinds={detail?.kinds ?? []} testing={card.column === "testing"} />
-+        <ProgressLine card={card} detail={detail} now={now} />
-+      </span>
-+    </button>
++      </button>
++      {control.running || control.paused ? (
++        <Button
++          size="icon-xs"
++          variant="ghost-muted"
++          className="absolute right-2 bottom-2"
++          disabled={control.busy || control.paused}
++          aria-label={control.paused ? gt`Paused` : gt`Pause ${{ title: card.thread.title }}`}
++          title={control.paused ? gt`Paused; resume it from the thread` : gt`Pause`}
++          onClick={() => void control.pause()}
++        >
++          {control.paused ? <CoffeeIcon aria-hidden /> : <PauseIcon aria-hidden />}
++        </Button>
++      ) : null}
++    </div>
 +  );
 +}
 diff --git a/apps/web/src/agents/AgentLive.tsx b/apps/web/src/agents/AgentLive.tsx
 new file mode 100644
-index 0000000000..371127ca87
+index 0000000000..4959dcdf9a
 --- /dev/null
 +++ b/apps/web/src/agents/AgentLive.tsx
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,432 @@
 +// [cheesecake] the chosen agent's work as it happens, with its controls: diff, command output, slides or its question
 +import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 +import {
@@ -6221,7 +6255,8 @@ index 0000000000..371127ca87
 +import type { Card, CardDetail } from "./board.logic";
 +import { Mascot } from "./Mascot";
 +import { mascotOf } from "./mascots";
-+import { setPaused } from "./paused";
++import { usePaused } from "./paused";
++import { usePauseTask } from "./usePauseTask";
 +import { useWindowHidden } from "./useCardDetail";
 +import { focusOf, nameOf, patchOf, recentEdits, tail, type LiveItem } from "./live.logic";
 +import { SlidePreview } from "./SlidePreview";
@@ -6375,26 +6410,11 @@ index 0000000000..371127ca87
 +  readonly onOpen: () => void;
 +}) {
 +  const gt = useGT();
-+  const { environmentId, id: threadId } = card.thread;
-+  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-+  const stopSession = useAtomCommand(threadEnvironment.stopSession, { reportFailure: false });
 +  const [asking, setAsking] = useState(false);
-+  const [busy, setBusy] = useState(false);
-+  const running = (card.column === "working" || card.column === "testing") && card.tag !== "paused";
-+  const paused = card.tag === "paused";
-+  const pause = async () => {
-+    setBusy(true);
-+    const result = await interrupt({ environmentId, input: { threadId } });
-+    if (result._tag !== "Failure") setPaused(card.key, true);
-+    setBusy(false);
-+  };
++  const { running, paused, busy, pause, terminate: stop } = usePauseTask(card);
 +  const terminate = async () => {
 +    setAsking(false);
-+    setBusy(true);
-+    await interrupt({ environmentId, input: { threadId } });
-+    await stopSession({ environmentId, input: { threadId } });
-+    setPaused(card.key, false);
-+    setBusy(false);
++    await stop();
 +  };
 +  return (
 +    <div
@@ -6514,9 +6534,9 @@ index 0000000000..371127ca87
 +  );
 +  const cwd = card.thread.worktreePath ?? project?.workspaceRoot ?? null;
 +  const waiting = pending.approvals.length > 0 || pending.userInputs.length > 0;
-+  const state = mascotStateOf(card, detail);
++  const pausedAt = usePaused((store) => store.keys.get(card.key));
++  const state = mascotStateOf(card, detail, pausedAt);
 +  const model = card.thread.modelSelection?.model ?? provider?.displayName ?? null;
-+  const running = (card.column === "working" || card.column === "testing") && card.tag === null;
 +  return (
 +    <section
 +      data-agent-live
@@ -6528,7 +6548,7 @@ index 0000000000..371127ca87
 +          <Mascot
 +            id={mascotOf(card.thread.modelSelection?.model, provider?.driverKind)}
 +            state={state}
-+            live={running && !hidden}
++            live={!hidden}
 +            size={48}
 +            label={mascotLabel(state)}
 +          />
@@ -6805,10 +6825,10 @@ index 0000000000..bc4d248f8d
 +}
 diff --git a/apps/web/src/agents/AgentsPage.tsx b/apps/web/src/agents/AgentsPage.tsx
 new file mode 100644
-index 0000000000..cfc0737c4d
+index 0000000000..031ba9d372
 --- /dev/null
 +++ b/apps/web/src/agents/AgentsPage.tsx
-@@ -0,0 +1,462 @@
+@@ -0,0 +1,464 @@
 +// [cheesecake] every agent by what it needs, as a zoomable map or columns; a live view beside it
 +import { useNavigate } from "@tanstack/react-router";
 +import { T, useGT } from "gt-react";
@@ -7042,7 +7062,9 @@ index 0000000000..cfc0737c4d
 +        if (card === undefined) return;
 +        event.preventDefault();
 +        setSelected(card.key);
-+        document.querySelector<HTMLElement>(`[data-agent-card="${CSS.escape(card.key)}"]`)?.focus();
++        document
++          .querySelector<HTMLElement>(`[data-agent-card-open="${CSS.escape(card.key)}"]`)
++          ?.focus();
 +      } else if (
 +        event.key === "Enter" &&
 +        chosen !== null &&
@@ -7273,143 +7295,288 @@ index 0000000000..cfc0737c4d
 +}
 diff --git a/apps/web/src/agents/Mascot.tsx b/apps/web/src/agents/Mascot.tsx
 new file mode 100644
-index 0000000000..6ddca22325
+index 0000000000..402760e26b
 --- /dev/null
 +++ b/apps/web/src/agents/Mascot.tsx
-@@ -0,0 +1,173 @@
-+// [cheesecake] a model's mascot at work: pixels in one SVG, moved by CSS only while the agent runs on screen
-+import type { Activity } from "./board.logic";
-+import { MASCOTS, pixelsOf, type MascotId } from "./mascots";
+@@ -0,0 +1,344 @@
++// [cheesecake] a model's mascot at work: four redrawn frames a loop, flipped by one CSS keyframe while on screen
++import type { CSSProperties } from "react";
++
++import { FRAMES, KEYS, SPEED, frameOf, padOf, posesOf, type Motion, type Pose } from "./frames";
++import { MASCOTS, pathsOf, type MascotId } from "./mascots";
 +import "./agents.css";
 +
-+export type MascotState = Activity | "waiting" | "paused" | "done" | "idle";
++export type MascotState = Motion | "sleep";
 +
 +const W = 36;
 +const H = 24;
 +const K = "#23202e";
 +const S = "#cfd4e0";
++const G = "#9a98a8";
 +const Y = "#ffd95a";
 +const N = "#8a5230";
 +const P = "#fbf8ff";
++const W1 = "#ffffff";
++const R = "#ff5a6e";
++const C = "#6b3f22";
 +
 +type Box = readonly [x: number, y: number, w: number, h: number, color: string];
 +
-+const boxes = (list: readonly Box[], className?: string) =>
++const boxes = (list: readonly Box[]) =>
 +  list.map(([x, y, w, h, color]) => (
-+    <rect
-+      key={`${x}:${y}:${w}:${h}`}
-+      x={x}
-+      y={y}
-+      width={w}
-+      height={h}
-+      fill={color}
-+      className={className}
-+    />
++    <rect key={`${x}:${y}:${w}:${h}:${color}`} x={x} y={y} width={w} height={h} fill={color} />
 +  ));
 +
-+// [cheesecake] each prop is a few boxes; the moving part has its own group for the animation
-+function Prop({ state }: { state: MascotState }) {
++// [cheesecake] a pixel letter Z, s tall
++const zed = (x: number, y: number, s: number, color: string): Box[] => [
++  [x, y, s, 1, color],
++  ...Array.from({ length: Math.max(0, s - 2) }, (_, i): Box => [
++    x + s - 2 - i,
++    y + 1 + i,
++    1,
++    1,
++    color,
++  ]),
++  [x, y + s - 1, s, 1, color],
++];
++
++const bang = (x: number, y: number, tall: number): Box[] => [
++  [x, y, 2, tall, R],
++  [x, y + tall + 1, 2, 2, R],
++];
++
++// [cheesecake] the props for one frame; each frame is drawn whole, nothing moves between frames
++function propsOf(state: MascotState, hand: string, f: number): Box[] {
 +  switch (state) {
-+    case "typing":
-+      return (
-+        <g>
-+          {boxes([
-+            [22, 11, 11, 8, K],
-+            [20, 19, 15, 2, S],
-+          ])}
-+          <g data-m="keys">
-+            {boxes([
-+              [23, 13, 5, 1, "#8df0ff"],
-+              [23, 15, 7, 1, Y],
-+              [23, 17, 4, 1, "#8df0ff"],
-+            ])}
-+          </g>
-+        </g>
-+      );
++    case "typing": {
++      const lit = [6, 13, 21, 9][f]!;
++      return [
++        [0, 3, 3, 15, K],
++        [0, 4, 2, 13, "#1b2140"],
++        [0, 6 + (f % 2) * 3, 2, 1, "#8df0ff"],
++        [0, 12, 2, 1, Y],
++        [3, 18, 30, 6, "#2b2e3a"],
++        [3, 18, 30, 1, "#4a4e5e"],
++        [6, 20, 5, 1, "#5a5f73"],
++        [13, 20, 6, 1, "#5a5f73"],
++        [21, 20, 5, 1, "#5a5f73"],
++        [8, 22, 20, 1, "#5a5f73"],
++        [lit, f === 3 ? 22 : 20, 5, 1, "#8df0ff"],
++        [10, 17 + (f % 2 === 0 ? 1 : 0), 4, 2, hand],
++        [22, 17 + (f % 2 === 1 ? 1 : 0), 4, 2, hand],
++        ...(f === 3
++          ? ([
++              [30, 4, 3, 2, W1],
++              [33, 3, 2, 2, W1],
++            ] as Box[])
++          : []),
++      ];
++    }
 +    case "hammer":
-+      return (
-+        <g data-m="swing">
-+          {boxes([
-+            [27, 9, 2, 12, N],
-+            [23, 6, 10, 4, S],
-+            [23, 6, 2, 4, "#9a98a8"],
-+          ])}
-+        </g>
-+      );
-+    case "notes":
-+      return (
-+        <g>
-+          {boxes([
-+            [22, 8, 10, 14, N],
-+            [23, 10, 8, 11, P],
-+            [25, 7, 4, 2, S],
-+            [24, 12, 6, 1, K],
-+            [24, 15, 5, 1, K],
-+            [24, 18, 6, 1, K],
-+          ])}
-+          <g data-m="scribble">
-+            {boxes([
-+              [31, 9, 2, 8, Y],
-+              [31, 17, 2, 2, N],
-+            ])}
-+          </g>
-+        </g>
-+      );
++      return HAMMER(hand)[f]!;
++    case "notes": {
++      const tips: [number, number][] = [
++        [29, 12],
++        [28, 15],
++        [29, 18],
++        [32, 13],
++      ];
++      const [px, py] = tips[f]!;
++      return [
++        [22, 8, 10, 14, N],
++        [23, 10, 8, 11, P],
++        [25, 7, 4, 2, S],
++        [24, 12, f === 0 ? 4 : 6, 1, K],
++        ...(f >= 1 ? ([[24, 15, f === 1 ? 3 : 5, 1, K]] as Box[]) : []),
++        ...(f >= 2 ? ([[24, 18, 6, 1, K]] as Box[]) : []),
++        [px + 1, py - 5, 2, 5, Y],
++        [px + 1, py, 1, 1, K],
++        [px + 2, py - 2, 3, 3, hand],
++        ...(f === 3 ? bang(33, 2, 4) : []),
++      ];
++    }
 +    case "wrench":
-+      return (
-+        <g data-m="turn">
-+          {boxes([
-+            [27, 10, 2, 11, S],
-+            [25, 6, 6, 3, S],
-+            [25, 9, 2, 2, S],
-+            [29, 9, 2, 2, S],
-+          ])}
-+        </g>
-+      );
++      return WRENCH(hand)[f]!;
 +    case "thinking":
-+      return (
-+        <g>
-+          {boxes([[23, 9, 2, 2, P]], undefined)}
-+          <g data-m="dot2">{boxes([[27, 6, 2, 2, P]])}</g>
-+          <g data-m="dot3">{boxes([[31, 3, 3, 3, Y]])}</g>
-+        </g>
-+      );
-+    case "waiting":
-+      return (
-+        <g data-m="ask">
-+          {boxes([
-+            [23, 2, 11, 11, P],
-+            [26, 4, 5, 2, K],
-+            [29, 6, 2, 2, K],
-+            [27, 8, 2, 2, K],
-+            [27, 11, 2, 1, K],
-+            [22, 12, 3, 2, P],
-+          ])}
-+        </g>
-+      );
-+    case "paused":
-+      return (
-+        <g>
-+          {boxes([
-+            [25, 6, 3, 10, S],
-+            [30, 6, 3, 10, S],
-+          ])}
-+        </g>
-+      );
-+    case "done":
-+      return (
-+        <g>
-+          {boxes([
-+            [27, 4, 3, 11, Y],
-+            [23, 8, 11, 3, Y],
-+            [25, 6, 7, 7, Y],
-+          ])}
-+        </g>
-+      );
++      return [
++        [19, 15 + (f % 2), 3, 2, hand],
++        [23, 9, 2, 2, P],
++        ...(f >= 1 ? ([[27, 6, 2, 2, P]] as Box[]) : []),
++        ...(f >= 2 ? ([[31, 3, 3, 3, f === 3 ? Y : P]] as Box[]) : []),
++      ];
++    case "waiting": {
++      // [cheesecake] the megaphone rides the hop; the sound lines ring out one by one
++      const dy = [1, -2, -1, 1][f]!;
++      const waves: Box[] = [
++        [31, 9, 1, 7, P],
++        [33, 7, 1, 11, P],
++        [35, 5, 1, 15, P],
++      ];
++      const on = [[0], [0, 1], [0, 1, 2], [1, 2]][f]!;
++      return [
++        [21, 11 + dy, 3, 3, hand],
++        [23, 10 + dy, 3, 5, W1],
++        [26, 8 + dy, 2, 9, R],
++        [28, 7 + dy, 1, 11, R],
++        ...on.map((i) => waves[i]!),
++      ];
++    }
++    case "done": {
++      const big: Box[] = [
++        [27, 3, 3, 11, Y],
++        [23, 7, 11, 3, Y],
++        [25, 5, 7, 7, Y],
++      ];
++      const small: Box[] = [
++        [27, 6, 3, 5, Y],
++        [26, 7, 5, 3, Y],
++      ];
++      const bits: Box[] = [
++        [22, 2, 1, 1, "#8df0ff"],
++        [34, 4, 1, 1, R],
++        [33, 14, 1, 1, "#9ef07a"],
++        [21, 12, 1, 1, Y],
++      ];
++      return [small, big, [...big, ...bits], small][f]!;
++    }
++    case "error": {
++      // [cheesecake] an angry mark throbbing by its head, a puff of steam now and then
++      const vein = (s: number): Box[] => {
++        const d = s + 1;
++        const cx = 28;
++        const cy = 4;
++        return [
++          [cx - d, cy - d, 1, d, R],
++          [cx - d, cy - 1, d, 1, R],
++          [cx + d, cy - d, 1, d, R],
++          [cx + 1, cy - 1, d, 1, R],
++          [cx - d, cy + 1, 1, d, R],
++          [cx - d, cy + 1, d, 1, R],
++          [cx + d, cy + 1, 1, d, R],
++          [cx + 1, cy + 1, d, 1, R],
++        ];
++      };
++      const steam: Box[] = [
++        [31, 8, 2, 2, G],
++        [33, 6, 2, 2, G],
++      ];
++      return [vein(0), [...vein(1), ...steam], vein(0), vein(1)][f]!;
++    }
++    case "surprise":
++      return f === 0 ? [] : [...bang(27, f === 2 ? 2 : 3, 7), [24, 4, 1, 2, W1], [31, 4, 1, 2, W1]];
++    case "paused": {
++      // [cheesecake] a coffee break: it lifts the mug, sips with its eyes shut, steam curling up
++      const up = f === 1 || f === 2;
++      const [mx, my] = up ? [19, 10] : [22, 15];
++      const curl = f % 2 === 0 ? 0 : 1;
++      return [
++        [mx - 2, my + 2, 3, 3, hand],
++        [mx, my, 6, 6, W1],
++        [mx, my, 6, 2, C],
++        [mx + 6, my + 2, 2, 3, W1],
++        [mx + 1 + curl, my - 3, 1, 2, G],
++        [mx + 3 - curl, my - 5, 1, 2, G],
++        [mx + 4 + curl, my - 2, 1, 1, G],
++      ];
++    }
++    case "sleep":
++      return [
++        zed(23, 9, 4, P),
++        [...zed(23, 9, 4, P), ...zed(27, 4, 5, P)],
++        [...zed(27, 4, 5, P), ...zed(30, 0, 6, P)],
++        zed(30, 0, 6, P),
++      ][f]!;
 +    case "idle":
-+      return null;
++      return [];
 +  }
 +}
++
++const diag = (x: number, y: number, n: number, dx: number, size: number, color: string): Box[] =>
++  Array.from({ length: n }, (_, i): Box => [x + i * dx, y - i, size, size, color]);
++
++const HAMMER = (hand: string): Box[][] => [
++  [
++    [25, 4, 2, 9, N],
++    [21, 1, 10, 3, S],
++    [21, 1, 2, 3, G],
++    [24, 12, 4, 3, hand],
++  ],
++  [
++    ...diag(25, 11, 6, 1, 2, N),
++    ...diag(27, 7, 5, -1, 3, S),
++    ...diag(31, 9, 3, -1, 3, S),
++    [24, 12, 4, 3, hand],
++  ],
++  [
++    [22, 14, 4, 3, hand],
++    [25, 15, 7, 2, N],
++    [31, 11, 4, 10, S],
++    [31, 11, 4, 2, G],
++    [28, 21, 2, 1, Y],
++    [34, 22, 2, 1, Y],
++    [29, 19, 1, 1, Y],
++    [35, 19, 1, 1, Y],
++  ],
++  [
++    ...diag(25, 12, 6, 1, 2, N),
++    ...diag(28, 8, 5, -1, 3, S),
++    ...diag(32, 10, 3, -1, 3, S),
++    [24, 13, 4, 3, hand],
++  ],
++];
++
++const WRENCH = (hand: string): Box[][] => [
++  [
++    [27, 9, 2, 10, S],
++    [25, 5, 6, 3, S],
++    [25, 8, 2, 2, S],
++    [29, 8, 2, 2, S],
++    [26, 16, 4, 3, hand],
++  ],
++  [
++    [25, 12, 2, 5, S],
++    [27, 9, 2, 4, S],
++    [28, 5, 5, 3, S],
++    [31, 8, 2, 2, S],
++    [24, 16, 4, 3, hand],
++  ],
++  [
++    [22, 13, 10, 2, S],
++    [31, 10, 3, 2, S],
++    [31, 15, 3, 2, S],
++    [33, 10, 2, 7, S],
++    [19, 12, 4, 3, hand],
++    [30, 3, 2, 2, W1],
++    [33, 2, 1, 1, W1],
++  ],
++  [
++    [25, 12, 2, 5, S],
++    [27, 9, 2, 4, S],
++    [28, 5, 5, 3, S],
++    [31, 8, 2, 2, S],
++    [24, 16, 4, 3, hand],
++  ],
++];
++
++// [cheesecake] props for an in-between frame: halfway between two keys when both keys have the same boxes, else the earlier key held
++function propsAt(state: MascotState, hand: string, f: number): Box[] {
++  const step = FRAMES / KEYS;
++  const key = Math.floor(f / step);
++  const a = propsOf(state, hand, key);
++  const t = (f % step) / step;
++  if (t === 0) return a;
++  const b = propsOf(state, hand, (key + 1) % KEYS);
++  if (a.length !== b.length) return a;
++  const half = (p: number, q: number) => Math.round((p + (q - p) * t) * 2) / 2;
++  return a.map(([x, y, w, h, color], i): Box => {
++    const [x2, y2, w2, h2, color2] = b[i]!;
++    return color === color2
++      ? [half(x, x2), half(y, y2), half(w, w2), half(h, h2), color]
++      : [x, y, w, h, color];
++  });
++}
++
++const motionOf = (state: MascotState): Motion => (state === "sleep" ? "paused" : state);
 +
 +export function Mascot({
 +  id,
@@ -7425,10 +7592,17 @@ index 0000000000..6ddca22325
 +  label: string;
 +}) {
 +  const art = MASCOTS[id];
-+  const wide = art.rows[0]?.length ?? 0;
-+  const tall = art.rows.length;
-+  const left = Math.max(0, Math.floor((20 - wide) / 2));
-+  const top = H - 1 - tall;
++  // [cheesecake] a close-up like a sticker: the mascot big, its lower part cropped; at the desk it sits behind the keyboard
++  const desk = state === "typing";
++  const across = art.rows[0]?.length ?? 1;
++  const scale = (desk ? 22 : 18) / across;
++  const tall = art.rows.length * scale;
++  const pad = padOf(art);
++  const left = (desk ? 7 : 1) - pad * scale;
++  const top = (desk ? 18 - tall * 0.62 : H - tall * 0.8) - pad * scale;
++  const hand = art.hand ?? Object.values(art.ink)[0] ?? S;
++  const poses = posesOf(state === "sleep" ? SLEEP : motionOf(state));
++  const frames = live ? FRAMES : 1;
 +  return (
 +    <svg
 +      viewBox={`0 0 ${W} ${H}`}
@@ -7440,16 +7614,35 @@ index 0000000000..6ddca22325
 +      data-mascot={state}
 +      data-live={live ? "" : undefined}
 +      className="shrink-0"
++      style={
++        { "--mascot-loop": `${state === "sleep" ? 3.2 : SPEED[motionOf(state)]}s` } as CSSProperties
++      }
 +    >
-+      <g data-m="body" transform={`translate(${left} ${top})`}>
-+        {pixelsOf(art).map(([x, y, color]) => (
-+          <rect key={`${x}:${y}`} x={x} y={y} width={1} height={1} fill={color} />
-+        ))}
-+      </g>
-+      <Prop state={state} />
++      {Array.from({ length: frames }, (_, f) => (
++        <g key={f} data-f={f}>
++          <g
++            transform={`translate(${left.toFixed(2)} ${top.toFixed(2)}) scale(${scale.toFixed(3)})`}
++          >
++            {pathsOf(frameOf(art, poses[f] ?? {}, poses[(f + FRAMES - 1) % FRAMES])).map(
++              ([color, d]) => (
++                <path key={color} d={d} fill={color} />
++              ),
++            )}
++          </g>
++          {boxes(propsAt(state, hand, f))}
++        </g>
++      ))}
 +    </svg>
 +  );
 +}
++
++// [cheesecake] asleep: slow breaths, eyes shut, the head dropping a little
++const SLEEP: readonly Pose[] = [
++  { eyes: "shut" },
++  { eyes: "shut", squash: 1 },
++  { eyes: "shut" },
++  { eyes: "shut", head: [0, 1] },
++];
 diff --git a/apps/web/src/agents/SlidePreview.tsx b/apps/web/src/agents/SlidePreview.tsx
 new file mode 100644
 index 0000000000..fb827dbab3
@@ -7538,40 +7731,11 @@ index 0000000000..fb827dbab3
 +}
 diff --git a/apps/web/src/agents/agents.css b/apps/web/src/agents/agents.css
 new file mode 100644
-index 0000000000..d169c8d778
+index 0000000000..19896393fd
 --- /dev/null
 +++ b/apps/web/src/agents/agents.css
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,118 @@
 +/* [cheesecake] Agents page motion: transform and opacity only, off with Small animations and reduced motion */
-+@keyframes agents-bob {
-+  50% {
-+    translate: 0 -1px;
-+  }
-+}
-+@keyframes agents-blink {
-+  50% {
-+    opacity: 0.2;
-+  }
-+}
-+@keyframes agents-swing {
-+  0%,
-+  100% {
-+    rotate: -40deg;
-+  }
-+  45% {
-+    rotate: 12deg;
-+  }
-+}
-+@keyframes agents-scribble {
-+  50% {
-+    translate: -4px 2px;
-+  }
-+}
-+@keyframes agents-turn {
-+  50% {
-+    rotate: 35deg;
-+  }
-+}
 +@keyframes agents-pop {
 +  from {
 +    scale: 0.94;
@@ -7602,38 +7766,50 @@ index 0000000000..d169c8d778
 +  }
 +}
 +
++/* [cheesecake] mascot frames: frame 0 alone when still; while live each of the eight frames shows for an eighth of the loop */
++@keyframes agents-frame {
++  0% {
++    opacity: 1;
++  }
++  12.5%,
++  100% {
++    opacity: 0;
++  }
++}
++
++[data-mascot] [data-f]:not([data-f="0"]) {
++  opacity: 0;
++}
++
 +@media (prefers-reduced-motion: no-preference) {
 +  [data-motion="true"] {
-+    & [data-mascot][data-live] [data-m="body"] {
-+      animation: agents-bob 0.6s steps(2) infinite;
++    & [data-mascot][data-live] [data-f] {
++      opacity: 0;
++      animation: agents-frame var(--mascot-loop, 1s) steps(1, end) infinite;
 +    }
-+    & [data-mascot="typing"][data-live] [data-m="keys"] > rect {
-+      animation: agents-blink 0.9s steps(2) infinite;
++    & [data-mascot][data-live] [data-f="0"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -1);
 +    }
-+    & [data-mascot="typing"][data-live] [data-m="keys"] > rect:nth-child(2) {
-+      animation-delay: 0.3s;
++    & [data-mascot][data-live] [data-f="1"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.875);
 +    }
-+    & [data-mascot="typing"][data-live] [data-m="keys"] > rect:nth-child(3) {
-+      animation-delay: 0.6s;
++    & [data-mascot][data-live] [data-f="2"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.75);
 +    }
-+    & [data-mascot="hammer"][data-live] [data-m="swing"] {
-+      transform-box: fill-box;
-+      transform-origin: 50% 100%;
-+      animation: agents-swing 0.8s cubic-bezier(0.5, 0, 0.75, 0) infinite;
++    & [data-mascot][data-live] [data-f="3"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.625);
 +    }
-+    & [data-mascot="notes"][data-live] [data-m="scribble"] {
-+      animation: agents-scribble 0.7s steps(3) infinite;
++    & [data-mascot][data-live] [data-f="4"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.5);
 +    }
-+    & [data-mascot="wrench"][data-live] [data-m="turn"] {
-+      transform-box: fill-box;
-+      transform-origin: 50% 80%;
-+      animation: agents-turn 1s ease-in-out infinite;
++    & [data-mascot][data-live] [data-f="5"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.375);
 +    }
-+    & [data-mascot="thinking"][data-live] [data-m="dot2"] {
-+      animation: agents-blink 1.2s steps(2) infinite 0.2s;
++    & [data-mascot][data-live] [data-f="6"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.25);
 +    }
-+    & [data-mascot="thinking"][data-live] [data-m="dot3"] {
-+      animation: agents-blink 1.2s steps(2) infinite 0.5s;
++    & [data-mascot][data-live] [data-f="7"] {
++      animation-delay: calc(var(--mascot-loop, 1s) * -0.125);
 +    }
 +    /* [cheesecake] a card pops in once; at most the first five, 30 ms apart */
 +    & [data-agent-card] {
@@ -8445,6 +8621,273 @@ index 0000000000..01022f3766
 +    places.current = next;
 +  });
 +}
+diff --git a/apps/web/src/agents/frames.ts b/apps/web/src/agents/frames.ts
+new file mode 100644
+index 0000000000..bcab8a4630
+--- /dev/null
++++ b/apps/web/src/agents/frames.ts
+@@ -0,0 +1,261 @@
++// [cheesecake] frame-by-frame mascot animation: each frame redraws the sprite with its head, body and eyes posed
++import type { MascotArt } from "./mascots";
++
++export type Eyes = "open" | "shut" | "happy" | "angry" | "wide";
++
++export interface Pose {
++  /** Head offset in sprite pixels. */
++  readonly head?: readonly [number, number];
++  /** Whole sprite offset, for hops and shakes. */
++  readonly all?: readonly [number, number];
++  /** Body squash (below 0) or stretch (above 0). */
++  readonly squash?: number;
++  readonly eyes?: Eyes;
++}
++
++export type Motion =
++  | "idle"
++  | "typing"
++  | "hammer"
++  | "notes"
++  | "wrench"
++  | "thinking"
++  | "waiting"
++  | "done"
++  | "error"
++  | "surprise"
++  | "paused";
++
++// [cheesecake] four key poses a loop, eased in-betweens make eight frames; one CSS keyframe drives them all
++export const KEYS = 4;
++export const FRAMES = 8;
++
++const P: Record<Motion, readonly Pose[]> = {
++  idle: [{}, { head: [0, -1], squash: 1 }, {}, { eyes: "shut" }],
++  typing: [{}, { head: [0, 1] }, { head: [1, 0] }, { head: [1, 1] }],
++  hammer: [
++    { head: [-1, -1], all: [-1, 0], squash: 1 },
++    { head: [0, -1] },
++    { head: [1, 1], all: [1, 0], squash: -1, eyes: "shut" },
++    { head: [1, 0] },
++  ],
++  notes: [{}, { head: [1, 0] }, { head: [1, 1] }, { head: [0, 1], eyes: "shut" }],
++  wrench: [{}, { head: [1, 0], all: [1, 0] }, { head: [1, 1], squash: -1 }, { head: [0, 0] }],
++  thinking: [
++    { head: [-1, 0] },
++    { head: [-1, -1] },
++    { head: [1, -1] },
++    { head: [1, 0], eyes: "shut" },
++  ],
++  waiting: [
++    { squash: -1 },
++    { all: [0, -3], eyes: "wide" },
++    { all: [0, -1], eyes: "wide" },
++    { squash: -1 },
++  ],
++  done: [
++    { squash: -1, eyes: "happy" },
++    { all: [0, -3], head: [0, -1], eyes: "happy" },
++    { all: [0, -2], eyes: "happy" },
++    { eyes: "happy" },
++  ],
++  error: [
++    { all: [-1, 0], eyes: "angry" },
++    { all: [1, 0], eyes: "angry", squash: -1 },
++    { all: [-1, 0], eyes: "angry" },
++    { eyes: "angry", head: [0, 1] },
++  ],
++  surprise: [
++    {},
++    { all: [0, -2], eyes: "wide", squash: 1 },
++    { all: [0, -1], eyes: "wide" },
++    { eyes: "wide" },
++  ],
++  paused: [{ eyes: "shut" }, { eyes: "shut" }, { eyes: "shut", head: [0, 1] }, { eyes: "shut" }],
++};
++
++// [cheesecake] seconds per loop
++export const SPEED: Record<Motion, number> = {
++  idle: 2.4,
++  typing: 0.6,
++  hammer: 0.8,
++  notes: 1,
++  wrench: 1,
++  thinking: 2,
++  waiting: 0.7,
++  done: 1,
++  error: 0.6,
++  surprise: 1.2,
++  paused: 3,
++};
++
++export const keysOf = (motion: Motion): readonly Pose[] => P[motion];
++
++const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
++const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
++const pair = (
++  a: readonly [number, number] | undefined,
++  b: readonly [number, number] | undefined,
++  t: number,
++) => [lerp(a?.[0] ?? 0, b?.[0] ?? 0, t), lerp(a?.[1] ?? 0, b?.[1] ?? 0, t)] as const;
++
++/** Key poses eased into FRAMES poses; eyes change at the halfway point. */
++export function tween(keys: readonly Pose[]): Pose[] {
++  return Array.from({ length: FRAMES }, (_, f) => {
++    const at = (f * keys.length) / FRAMES;
++    const i = Math.floor(at);
++    const a = keys[i % keys.length]!;
++    const b = keys[(i + 1) % keys.length]!;
++    const t = ease(at - i);
++    return {
++      head: pair(a.head, b.head, t),
++      all: pair(a.all, b.all, t),
++      squash: lerp(a.squash ?? 0, b.squash ?? 0, t),
++      eyes: (t < 0.5 ? a.eyes : b.eyes) ?? "open",
++    };
++  });
++}
++
++const tweened = new Map<readonly Pose[], Pose[]>();
++export function posesOf(motion: Motion | readonly Pose[]): readonly Pose[] {
++  const keys = typeof motion === "string" ? P[motion] : motion;
++  let hit = tweened.get(keys);
++  if (!hit) tweened.set(keys, (hit = tween(keys)));
++  return hit;
++}
++
++// [cheesecake] room around the sprite so hops and leans never clip
++export const PAD = 4;
++
++// [cheesecake] poses are in steps of a Claude-sized pixel; finer art moves more of its own pixels per step
++export const unitOf = (art: MascotArt): number =>
++  Math.max(1, Math.round((art.rows[0]?.length ?? 16) / 16));
++export const padOf = (art: MascotArt): number => PAD * unitOf(art);
++
++function eyesOn(rows: string[][], art: MascotArt, eyes: Eyes): void {
++  const rig = art.rig;
++  if (!rig || eyes === "open") return;
++  const list = [...rig.eyes].sort((a, b) => a.x - b.x);
++  list.forEach((eye, i) => {
++    const lid = eye.lid ?? rig.lid;
++    const lash = rig.lash;
++    const set = (x: number, y: number, key: string) => {
++      const row = rows[y];
++      if (row && x >= 0 && x < row.length && row[x] !== ".") row[x] = key;
++    };
++    const fill = () => {
++      for (let y = eye.y; y < eye.y + eye.h; y++)
++        for (let x = eye.x; x < eye.x + eye.w; x++) set(x, y, lid);
++    };
++    const mid = (from: number, to: number) =>
++      eye.w <= 2 ? [eye.x, eye.x + eye.w - 1] : [from, to];
++    if (eyes === "shut") {
++      fill();
++      if (eye.h === 1) return;
++      const y = eye.y + Math.round(eye.h * 0.6);
++      const [a, b] = mid(eye.x + 1, eye.x + eye.w - 2);
++      for (let x = a!; x <= b!; x++) set(x, Math.min(y, eye.y + eye.h - 1), lash);
++    } else if (eyes === "happy") {
++      fill();
++      const top = eye.y + Math.floor(eye.h / 3);
++      const [a, b] = mid(eye.x + 1, eye.x + eye.w - 2);
++      for (let x = a!; x <= b!; x++) set(x, top, lash);
++      if (eye.w >= 3 && eye.h >= 2) {
++        set(eye.x, top + 1, lash);
++        set(eye.x + eye.w - 1, top + 1, lash);
++      }
++    } else if (eyes === "angry") {
++      // [cheesecake] a brow slanting down to the inside of each eye
++      const left = i === 0 && list.length > 1;
++      const len = Math.max(2, Math.ceil(eye.w / 2));
++      for (let k = 0; k < len; k++) {
++        const x = left ? eye.x + eye.w - k : eye.x - 1 + k;
++        set(x, eye.y - 1 - Math.floor((k * 2) / len), lash);
++      }
++    } else if (eyes === "wide") {
++      const top = rows[eye.y];
++      if (!top || eye.y === 0) return;
++      for (let x = eye.x; x < eye.x + eye.w; x++) if (top[x] === lash) set(x, eye.y - 1, lash);
++    }
++  });
++}
++
++const cache = new WeakMap<MascotArt, Map<string, MascotArt>>();
++
++function place(
++  art: MascotArt,
++  pose: Pose,
++  u: number,
++  pad: number,
++  out: string[][],
++  keep: (x: number) => boolean,
++): void {
++  const src = art.rows.map((row) => [...row].map((key, x) => (keep(x) ? key : ".")));
++  eyesOn(src, art, pose.eyes ?? "open");
++  const split = Math.min(art.rig?.split ?? src.length, src.length);
++  let body = src.slice(split);
++  const head = src.slice(0, split);
++  // [cheesecake] squash drops rows from the body's middle, stretch repeats its middle row
++  const sq = Math.round((pose.squash ?? 0) * u);
++  const target = body.length >= 3 ? body : head;
++  const m = Math.floor(target.length / 2);
++  if (sq !== 0 && target.length >= 3) {
++    const cut = Math.min(Math.abs(sq), target.length - 2);
++    const next =
++      sq < 0
++        ? [...target.slice(0, m), ...target.slice(m + cut)]
++        : [
++            ...target.slice(0, m),
++            ...Array.from({ length: cut }, () => target[m]!),
++            ...target.slice(m),
++          ];
++    if (target === body) body = next;
++    else head.splice(0, head.length, ...next);
++  }
++  const hx = Math.round((pose.head?.[0] ?? 0) * u);
++  const hy = Math.round((pose.head?.[1] ?? 0) * u);
++  const ax = Math.round((pose.all?.[0] ?? 0) * u);
++  const ay = Math.round((pose.all?.[1] ?? 0) * u);
++  const H = out.length;
++  const W = out[0]?.length ?? 0;
++  const put = (rows: string[][], x0: number, y0: number) =>
++    rows.forEach((row, y) =>
++      row.forEach((key, x) => {
++        const yy = y0 + y;
++        const xx = x0 + x;
++        if (key !== "." && yy >= 0 && yy < H && xx >= 0 && xx < W) out[yy]![xx] = key;
++      }),
++    );
++  const bottom = pad + art.rows.length - 1 + ay;
++  const bodyTop = bottom - body.length + 1;
++  put(body, pad + ax, bodyTop);
++  const headTop = bodyTop - head.length + hy;
++  // [cheesecake] a lifted head leaves a gap: its bottom row stretches down to fill it
++  const base = head[head.length - 1];
++  if (base) for (let y = headTop + head.length; y < bodyTop; y++) put([base], pad + ax + hx, y);
++  put(head, pad + ax + hx, headTop);
++}
++
++/** One frame of the sprite, padded by padOf(art) on every side; the same ink. */
++export function frameOf(art: MascotArt, pose: Pose, lag?: Pose): MascotArt {
++  const key = JSON.stringify([pose, lag]);
++  let byPose = cache.get(art);
++  if (!byPose) cache.set(art, (byPose = new Map()));
++  const hit = byPose.get(key);
++  if (hit) return hit;
++  const u = unitOf(art);
++  const pad = PAD * u;
++  const W = (art.rows[0]?.length ?? 0) + pad * 2;
++  const H = art.rows.length + pad * 2;
++  const out = Array.from({ length: H }, () => Array.from({ length: W }, () => "."));
++  const trail = art.rig?.trail;
++  // [cheesecake] hair and tail follow a frame behind: the whole pose first so no seam opens, the trailing part from the last pose over it, the rest on top
++  place(art, pose, u, pad, out, () => true);
++  if (trail && lag) {
++    place(art, lag, u, pad, out, (x) => x >= trail[0] && x < trail[1]);
++    place(art, pose, u, pad, out, (x) => x < trail[0] || x >= trail[1]);
++  }
++  const frame: MascotArt = { ...art, rows: out.map((row) => row.join("")) };
++  byPose.set(key, frame);
++  return frame;
++}
 diff --git a/apps/web/src/agents/live.logic.test.ts b/apps/web/src/agents/live.logic.test.ts
 new file mode 100644
 index 0000000000..f2d5baba93
@@ -8616,15 +9059,81 @@ index 0000000000..7d76eccdb8
 +}
 +
 +export const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
-diff --git a/apps/web/src/agents/mascots.test.ts b/apps/web/src/agents/mascots.test.ts
+diff --git a/apps/web/src/agents/mascotFrames.test.ts b/apps/web/src/agents/mascotFrames.test.ts
 new file mode 100644
-index 0000000000..e1e26fffe6
+index 0000000000..ed7cbf50d4
 --- /dev/null
-+++ b/apps/web/src/agents/mascots.test.ts
-@@ -0,0 +1,23 @@
++++ b/apps/web/src/agents/mascotFrames.test.ts
+@@ -0,0 +1,60 @@
 +import { describe, expect, it } from "vite-plus/test";
 +
-+import { MASCOTS, mascotOf, pixelsOf } from "./mascots";
++import { FRAMES, KEYS, PAD, frameOf, keysOf, posesOf, type Motion } from "./frames";
++import { MASCOTS } from "./mascots";
++
++const MOTIONS: Motion[] = [
++  "idle",
++  "typing",
++  "hammer",
++  "notes",
++  "wrench",
++  "thinking",
++  "waiting",
++  "done",
++  "error",
++  "surprise",
++  "paused",
++];
++
++describe("mascot frames", () => {
++  it("gives every motion four key poses eased into eight frames", () => {
++    for (const motion of MOTIONS) {
++      expect(keysOf(motion)).toHaveLength(KEYS);
++      const poses = posesOf(motion);
++      expect(poses).toHaveLength(FRAMES);
++      expect(new Set(poses.map((pose) => JSON.stringify(pose))).size).toBeGreaterThan(1);
++    }
++  });
++
++  it("redraws each mascot differently from frame to frame", () => {
++    for (const art of Object.values(MASCOTS)) {
++      for (const motion of MOTIONS) {
++        const drawn = posesOf(motion).map((pose) => frameOf(art, pose).rows.join("\n"));
++        expect(new Set(drawn).size).toBeGreaterThan(1);
++      }
++    }
++  });
++
++  it("pads frames so hops stay in frame, keeping the same ink", () => {
++    const art = MASCOTS.claude;
++    const frame = frameOf(art, { all: [0, -3] });
++    expect(frame.rows).toHaveLength(art.rows.length + PAD * 2);
++    expect(frame.rows[0]).toHaveLength(art.rows[0]!.length + PAD * 2);
++    expect(frame.ink).toBe(art.ink);
++  });
++
++  it("lets the maid's hair trail a frame behind", () => {
++    const art = MASCOTS.opencode;
++    const now = frameOf(art, { head: [0, -2] }).rows.join("");
++    const trailing = frameOf(art, { head: [0, -2] }, {}).rows.join("");
++    expect(trailing).not.toBe(now);
++  });
++
++  it("closes the eyes on a blink", () => {
++    const open = frameOf(MASCOTS.claude, {}).rows.join("");
++    const shut = frameOf(MASCOTS.claude, { eyes: "shut" }).rows.join("");
++    const count = (text: string) => [...text].filter((key) => key === "e").length;
++    expect(count(shut)).toBeLessThan(count(open));
++  });
++});
+diff --git a/apps/web/src/agents/mascots.test.ts b/apps/web/src/agents/mascots.test.ts
+new file mode 100644
+index 0000000000..47e9040a52
+--- /dev/null
++++ b/apps/web/src/agents/mascots.test.ts
+@@ -0,0 +1,34 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { MASCOTS, mascotOf, pixelsOf, runsOf } from "./mascots";
 +
 +describe("mascots", () => {
 +  it("picks the mascot from the model, then the provider", () => {
@@ -8644,20 +9153,56 @@ index 0000000000..e1e26fffe6
 +      expect(pixelsOf(art).length).toBeGreaterThan(40);
 +    }
 +  });
++
++  it("draws the OpenCode maid finer than the others", () => {
++    expect(MASCOTS.opencode.rows.length).toBeGreaterThan(MASCOTS.claude.rows.length);
++  });
++
++  it("joins runs without losing a pixel", () => {
++    for (const art of Object.values(MASCOTS)) {
++      const joined = runsOf(art).reduce((n, [, , w]) => n + w, 0);
++      expect(joined).toBe(pixelsOf(art).length);
++    }
++  });
 +});
 diff --git a/apps/web/src/agents/mascots.ts b/apps/web/src/agents/mascots.ts
 new file mode 100644
-index 0000000000..6a24dc8e32
+index 0000000000..c2b24fa35b
 --- /dev/null
 +++ b/apps/web/src/agents/mascots.ts
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,335 @@
 +// [cheesecake] the model mascots from Context Storm, without their costumes: pixel rows, one letter an ink
 +export type MascotId = "claude" | "chatgpt" | "gemini" | "opencode" | "other";
 +
 +export interface MascotArt {
 +  readonly ink: Readonly<Record<string, string>>;
 +  readonly rows: readonly string[];
++  /** Pixels per grid square when drawn at its own size; below 1 for art drawn finer than the others. */
++  readonly scale?: number;
++  /** The colour of its hands on the props; its first ink when left out. */
++  readonly hand?: string;
++  /** How its frames are posed: rows above split are the head; eyes close with lid and lash inks. */
++  readonly rig?: Rig;
 +}
++
++export interface Rig {
++  readonly split: number;
++  readonly eyes: readonly { x: number; y: number; w: number; h: number; lid?: string }[];
++  readonly lid: string;
++  readonly lash: string;
++  /** Columns [from, to) that trail a frame behind, like hair and a tail. */
++  readonly trail?: readonly [number, number];
++}
++
++const CLAUDE_RIG: Rig = {
++  split: 8,
++  eyes: [
++    { x: 4, y: 2, w: 1, h: 2 },
++    { x: 11, y: 2, w: 1, h: 2 },
++  ],
++  lid: "O",
++  lash: "e",
++};
 +
 +const CLAUDE_ROWS = [
 +  "..OOOOOOOOOOOO..",
@@ -8673,9 +9218,12 @@ index 0000000000..6a24dc8e32
 +];
 +
 +export const MASCOTS: Record<MascotId, MascotArt> = {
-+  claude: { ink: { O: "#d97757", e: "#2a130c" }, rows: CLAUDE_ROWS },
++  claude: { ink: { O: "#d97757", e: "#2a130c" }, rows: CLAUDE_ROWS, rig: CLAUDE_RIG },
 +  // [cheesecake] the cloud with a terminal for a face
 +  chatgpt: {
++    hand: "#8fb4ff",
++    // [cheesecake] its eye is the terminal cursor, which blinks off
++    rig: { split: 9, eyes: [{ x: 10, y: 7, w: 4, h: 1 }], lid: "S", lash: "E" },
 +    ink: { B: "#3f78ee", S: "#1f2558", H: "#8fb4ff", D: "#2c55b8", E: "#8df0ff" },
 +    rows: [
 +      "....BBBBBBBBBBB....",
@@ -8692,6 +9240,16 @@ index 0000000000..6a24dc8e32
 +  },
 +  // [cheesecake] the smiling rainbow drop
 +  gemini: {
++    hand: "#547efc",
++    rig: {
++      split: 12,
++      eyes: [
++        { x: 2, y: 6, w: 4, h: 2, lid: "I" },
++        { x: 7, y: 6, w: 4, h: 2, lid: "L" },
++      ],
++      lid: "I",
++      lash: "e",
++    },
 +    ink: {
 +      A: "#fc2a2a",
 +      B: "#d22a54",
@@ -8747,44 +9305,146 @@ index 0000000000..6a24dc8e32
 +      ".000652221YNN.",
 +    ],
 +  },
-+  // [cheesecake] OpenCode: a blue whale maid, our own pixel drawing at Claude's width
++  // [cheesecake] OpenCode: Q's own whale maid sprite, used with their OK
 +  opencode: {
++    hand: "#f9e6d2",
++    rig: {
++      split: 50,
++      eyes: [
++        { x: 37, y: 38, w: 9, h: 7 },
++        { x: 53, y: 38, w: 6, h: 6 },
++      ],
++      lid: "Q",
++      lash: "Z",
++      trail: [0, 30],
++    },
 +    ink: {
-+      W: "#fbf8ff",
-+      H: "#2f4aa8",
-+      h: "#4f6fd6",
-+      f: "#5c7fd8",
-+      F: "#ffe3d6",
-+      E: "#1f2b6e",
-+      e: "#8fd0ff",
-+      P: "#ff9fb4",
-+      M: "#c0605a",
-+      D: "#27336e",
-+      B: "#6fb8ff",
-+      A: "#fbf8ff",
-+      T: "#3b5fc4",
++      A: "#2d3250",
++      B: "#1a1d33",
++      C: "#1d2137",
++      D: "#16192b",
++      E: "#252639",
++      F: "#0c0f26",
++      G: "#3b446e",
++      H: "#515e95",
++      I: "#556399",
++      J: "#697098",
++      K: "#4c588d",
++      L: "#353c65",
++      M: "#3b415a",
++      N: "#54546c",
++      O: "#473c45",
++      P: "#f3dbc8",
++      Q: "#f9e6d2",
++      R: "#f8f4f1",
++      S: "#d2b5a9",
++      T: "#b0a7af",
++      U: "#9b9197",
++      V: "#a49ca9",
++      W: "#d4cbcd",
++      X: "#ebcdb7",
++      Y: "#9e7d66",
++      Z: "#0a0a14",
++      a: "#182857",
++      b: "#6e9bca",
++      c: "#8fb5de",
++      d: "#afc2da",
++      e: "#335893",
 +    },
 +    rows: [
-+      "....WWWWWWWW....",
-+      "...HWWWWWWWWH...",
-+      "..HHHHHHHHHHHH..",
-+      ".fHHhHHHHHHhHHf.",
-+      "ffHHFFFFFFFFHHff",
-+      ".fHFhFFFFFFhFHf.",
-+      "..HFEeFFFFEeFH..",
-+      "..HFEEFFFFEEFH..",
-+      "..HFPFFMMFFPFH..",
-+      "..HHFFFFFFFFHH..",
-+      ".HHDDDWBBWDDDHH.",
-+      ".HHDDWWWWWWDDHH.",
-+      "HH.DDAAAAAADD.HH",
-+      "H..DAAAAAAAAD.TT",
-+      "...DDAAAAAADDTT.",
-+      "....DD....DD....",
++      "..........................ABBBBCCBDE................................",
++      "..........................EDDDDDDDFA................................",
++      ".......................DBBGHIHHHJJJBBB..............................",
++      "......................ECCAKHHIIIJJJJJBA.............................",
++      ".....................CBKHIIIIIIIIIIIIBEBC...........................",
++      "....................EAAIIIIIHHHHHHHHHHADB...........................",
++      "...................ACLHIIHHHHHHHHHHHHHABC...........................",
++      "...................AELHHHHKKKKKKHHHHHILBC...........................",
++      ".................CCLHHHHKABBAGGGLLLGLIADB.MAAAAEE...................",
++      ".................BCAIIIGECCBAGGACCCCBHADBMEBBBCBD...................",
++      ".................BCLHIFBEAAABBBCNNNNNCBDDDONNNNODEE.................",
++      ".................CCAGKBEA...BDDNPQQQRCBBDDSQQQQTFDC.................",
++      "...................EBB.....MCDRQQQQQQRNBMRRQQQQQROCNEBBBB...........",
++      "...................EBD.AEEEECDRQQQQQQQNBOQQQQQQQQABDBCCCB...........",
++      "......................ABCEEECDQQQQQQQQUUVQQQQQQQQNCCUTTVBEE.........",
++      "......................DFTQQQFFQQQQQQQPVUTPPPPPPPWNNQQQQQFDB.........",
++      "....................AAEEWQQQQPXQQQQPSVUUUUTPPWWWSNUQQQQPWUCMN.......",
++      "....................CCSQQQQQQQPXWQPJTWWSWRQQQQQPSPPPQQQQPTECE.......",
++      "...................NCESQQQQQQQWUUUVTWPPPBEEEEEECCBEYPQQQTUCCC.......",
++      "..................BCCESQQQQQQQMNWQQQQQQPFBBCCCBDDDCYQQQQUUDFB.......",
++      "...............BBBBZFFUPPQQQPWBNPPQWBBEDAAAAAAAAAAAaFAMNSSQQNBD.....",
++      "...............BBBBRQQQSSQQPUMPXPPWUBCEMKHHHKHHHHHHGCBBNPQQQPFFC....",
++      ".............CDBBEERQQQQWSSUUTPPSFFDLKHIHHHHHHHHHIIIJJIaBNPPUDDB....",
++      ".............ECCCQQQQQQQQXSCQQQQXDDAKHIHHHHHHHHHHHHHIIIABAXPNBBC....",
++      ".............ACCCQQQQQQQQTEQQQQEBBIIIIIHHHHHHHHHHHHIIIIJJIDFDDDE....",
++      ".............EBBEQQQQQQQQSDQPQQEDKIIIIIIHIIIIIHHHHJJIIJJJIGNKKDAA...",
++      "...........DBLIBERRQQQQQJNXPPSOFBHIIIJJIIIIIIIIIIIJJJIIJJJJIIICCDB..",
++      "...........BDGHAADEQQQPPUOPPPXCBKHHIJJJHIIIJJJJJJJJJJHIJJJJJIIIGDB..",
++      "...........BDNKKKCDDDNXSUASQQXEAIIIJJIIHIIIJJJJJJJJJJIHHIIJJJHIHMBB.",
++      "...........BDGKKKBDDFEPSUEFDXXCaIIIJJIIHIIHJJJIJJJJJJIIHIIJJJHHHKABC",
++      "...........BDGKKKDDbbbAFBGccCDAIIIHHHHHHIILHHHIIIIIIIIIAHHKHHHHHHGBC",
++      "...........BDGKNLFcbbbcBIccccDCHHHHHHHHHHNYKHHIIHIIIIIIUGGKHIIIIIGCC",
++      "...........BDKKGAFbbbbbDJccccDBHHHHHHHHKKAPKHHHHHHIIIIIXaAKIIIIIINBC",
++      "...........BBKKABFGbbJHBJbccbBBHHHHHHHHKKNPNKKHHHHHHIKLPUALIIIIIHGBD",
++      "...........BBCEAAECAGAAAAGIbDBAHHHIIIIIGNPPXLKHHHHHHHGaPQAaIIIIHKGB.",
++      "...........BBDBIHKADBCAABIJGCCLHHHHHIIINNPPXAGKHHHHHKNMPQOAKIIHMDE..",
++      ".......CBCCDAKKHHHKKHHGaDGJIBAKHHHHHHHKXPXXXXSHHHHHHHYQRRQDCKIHGCE..",
++      "......ABDGNIHKHHHHIIHHKKGCBBEKIIHHHHIAANOOOOOONHIIIIKEZZZZFZKHHGCE..",
++      ".....CDKNIIIIHJVVVJIIHHKKABBEIIIIIIIIZZZZZZZZZTXIIIHPEZZZZZZNHHGCE..",
++      ".....CDNKWWWWRRRRRRTVTWWWWFBBIIIIIIIIZZDDZZZFFTSIJIKPAFFFSOZGHHGCE..",
++      "......ADDWRRRRRRRRRRRRRRRRFBIHHHHHHHHZZRRWaaaaSQQPPPPGLLaXOFGHHGCE..",
++      ".......DDFFVRRRRRRRRRRRRRRFBIHHHHHHHIZZRRRaLLaWQQPPPPGLLaXEFGIIGCE..",
++      ".........DBNVdWRRRRRRRRRRABBIIIIIHHHIZZRRRaeeLWQPPPPPJeeePADGHHGEE..",
++      "..........NDDBFRRRRRRRWDDBDDIHIIIIIIJZZRRReeeeWPPPPPPcbbbPODGKKGCE..",
++      "...........DBBBDFFZZFFFBBLDDIHHIIIIIGXXRRRbbbbWPPPPQQQcbWPB.........",
++      "...........BBKKBDDDDDDDLLGBBJIIIIIIKaPPRRRWbbbPPPPQQQQQQQQOB........",
++      ".........BBDKKKKLALLLGGGGGBCAGIIIIHHHLSPPPPPPPQQQQQQPPPPOE..........",
++      ".........DDDKKKKLLLLGKKGGLBBBGIIHHHHHLNQQPQQQQQQQQQQPPPUED..........",
++      ".......CDCBKKKKKLLLGKHHKLLLLBEHHHIHHHIILGQQQPPQQQQQPPNDDB...........",
++      ".......CBKKKKKKLLLGGHHKKLLLLCAHKKHIIHHHANPQQPPPPPPPXUOC.............",
++      ".....CBEHHHHHHGLLLHHKKKKGGGGKABCAKIIHHGBBFQRQQQQQQPUCB..............",
++      ".....BBLKKKHHLLLGIHHHKKKLLLGKLLCCBCBBDFPXSBCECBDDDDDF...............",
++      ".....BBGHHHGGGKIHHHHHKGGLLKHIGLAADAccJFNXPWNECNYNOBB................",
++      ".....BBGHHHGKIIIHHHHHKGGGLIIIGAAABAcccFBSQQNEEPXMNBC................",
++      ".....BBGHKKKIIIJcKHHGGGGGJbIKLLAABNcccCBBSQPCBDDDBF.................",
++      ".....BCGHKGIIIHccKIILGGGGbbJLLLABIcccABDDXQRFFZFFDZ.................",
++      ".....CCGIKHIIIbcccJGGGGccccLGLLABNccaDELBFFFFPQQPEZ.................",
++      ".......BBIIIIIccccIGGGLcccbLGGGACBDBBLGGGGADQPPPPYOZ................",
++      ".......CDIIILLcccccGGGLccccLGGGGGEBAGGGGGGaQQQQPPSNF................",
++      ".......BDIIILLcccccGGGLccccJGGGGAABAGGGGGGCQQQQQQSNF................",
++      ".....CBAHHHHLLccccccGKGKcccccBBBCCGCaGGGLLBPPPQQQSOD................",
++      ".....EBLHHHILGJcccccIKGLGJcbACENSSSNFMMGGGARPPPPXSOB................",
++      ".....ECLHIIIIGLbcccccccGALMGEAAUQQPYOFAGGGCEPPPXXBD.................",
++      ".....CBBGIIIHKGAGccccccccCCBAGGNRQPSVJFDDBBCNOOOOD..................",
++      ".....CBBBIIIKKGLABddcccccBBMGGGGAUPXPSWZZZZFFDBBBB..................",
++      "BBBBBBBCCBDDAGGGGGACddcHDALLLMGMMTQQQQPPPPXWSMAAAC..................",
++      "DDBBBBBCCBBDELGGGGAAKKLADALLLLMGTQQQQQQPQQQQWWWNAC..................",
++      "DCcccdddddddcZBCAGKKGGDDLGGGGGGRQQQPQRWWWPWTSSTTJC..................",
++      "BCcccccccccccGGEAGGGGGZZAGGGGGGRQSSPPQQWWTTTTSSSND..................",
++      "CCAEcccccccccccCEAGGABSQNGGGGGGNNAYPPQQQWTTWSSPXUD..................",
++      "..DDccccccccccccGDLLAFQPQNGGGGGMMBPPPQQQQQQQQQPPUD..................",
++      "..CEBEcccccccccccBLCNQPQQQRaGMLLLAFQQRCTQQQQQQQQUC..................",
++      "...ACCcccccccccccBABNPQQQQQWNLLLLLLBEDBUQQQQQPaAAC..................",
++      "....CBZZZZGccccccDABNQQQQQQXPQQAAAGGGGGLAAAAACAAAB..................",
++      "......DDDFcccccccBLLAAPQQQPPQQQPPXGMLLLAAAAAAAMNVB..................",
++      "......DDGdcccccNGAGGGGUTSPPQQQXPQPUUVVUUUUUUUUXPPB..................",
++      "......DDcccccccBCALGGGBDNPPQQQQQQQQQQQXSSXXPXXQQQB..................",
++      ".....DCccccccCDCCCCCBBDDFZZZFFFSQQQRQQPPQQQQPWDSRB..................",
++      ".....BAccccccBBBA.NCCBDDDDDDBBBSRQQRQQQQQQQQWSCDBD..................",
++      ".....BAccccFFBA.........MEBDXPPYZZZZZZZZZZZZFFSSSSSSXOD.............",
++      ".....BBCBFBBCB...........CCBXXXYDDBDDDBBCCBBDCSSSSXXXOB.............",
++      ".....ECCCCCB.............BDWQQQPPXXSDBMN..NBDSXXQQQQQTADD...........",
++      "........................EDFWQQQQPPPECC.....BDDXQRRRRRRNCB...........",
++      ".......................BBALGGGNNNGLBB.......BDAANKKKKHKGACE.........",
++      ".......................BBALGGNNGNGLBB.......CBALNKKKKKKGABE.........",
++      ".......................BBALLLLLLLLLDD.......CCLLLGGGGGGGABE.........",
++      ".......................BBALLLLLLLLMBB.......CCALLLLLLLMLEDC.........",
++      ".......................BBBCEEEAaECCBB.......CBBCCBCBBBBBDDE.........",
++      "........................CBBBBBBBBBBB..........BBDDDDDDDDD...........",
 +    ],
 +  },
 +  // [cheesecake] any other model: Claude's shape in grey
-+  other: { ink: { O: "#9a98a8", e: "#23202e" }, rows: CLAUDE_ROWS },
++  other: { ink: { O: "#9a98a8", e: "#23202e" }, rows: CLAUDE_ROWS, rig: CLAUDE_RIG },
 +};
 +
 +// [cheesecake] by the model name, then by the provider it runs on
@@ -8802,6 +9462,42 @@ index 0000000000..6a24dc8e32
 +}
 +
 +// [cheesecake] every painted square as [x, y, color]
++// [cheesecake] same-colour pixels in a row joined into one run, so big art stays a few hundred rects
++const runCache = new WeakMap<MascotArt, [number, number, number, string][]>();
++export function runsOf(art: MascotArt): [number, number, number, string][] {
++  const hit = runCache.get(art);
++  if (hit) return hit;
++  const out: [number, number, number, string][] = [];
++  art.rows.forEach((row, y) => {
++    let x = 0;
++    while (x < row.length) {
++      const color = art.ink[row[x]!];
++      let end = x + 1;
++      while (end < row.length && row[end] === row[x]) end++;
++      if (color) out.push([x, y, end - x, color]);
++      x = end;
++    }
++  });
++  runCache.set(art, out);
++  return out;
++}
++
++// [cheesecake] one path per colour, so even the big sprite is a few dozen SVG nodes
++const pathCache = new WeakMap<MascotArt, [string, string][]>();
++export function pathsOf(art: MascotArt): [string, string][] {
++  const hit = pathCache.get(art);
++  if (hit) return hit;
++  const byColor = new Map<string, string[]>();
++  for (const [x, y, w, color] of runsOf(art)) {
++    const list = byColor.get(color) ?? [];
++    list.push(`M${x} ${y}h${w}v1h-${w}z`);
++    byColor.set(color, list);
++  }
++  const out = [...byColor].map(([color, parts]): [string, string] => [color, parts.join("")]);
++  pathCache.set(art, out);
++  return out;
++}
++
 +export function pixelsOf(art: MascotArt): [number, number, string][] {
 +  return art.rows.flatMap((row, y) =>
 +    [...row].flatMap((key, x): [number, number, string][] => {
@@ -9287,6 +9983,42 @@ index 0000000000..1ae08d80c5
 +    null,
 +    keys.map((key) => createElement(Watcher, { key, cardKey: key })),
 +  );
++}
+diff --git a/apps/web/src/agents/usePauseTask.ts b/apps/web/src/agents/usePauseTask.ts
+new file mode 100644
+index 0000000000..a3b4668e82
+--- /dev/null
++++ b/apps/web/src/agents/usePauseTask.ts
+@@ -0,0 +1,30 @@
++// [cheesecake] pause and terminate a task, shared by the live view and the cards
++import { useState } from "react";
++
++import { threadEnvironment } from "../state/threads";
++import { useAtomCommand } from "../state/use-atom-command";
++import type { Card } from "./board.logic";
++import { setPaused } from "./paused";
++
++export function usePauseTask(card: Card) {
++  const { environmentId, id: threadId } = card.thread;
++  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
++  const stopSession = useAtomCommand(threadEnvironment.stopSession, { reportFailure: false });
++  const [busy, setBusy] = useState(false);
++  const running = (card.column === "working" || card.column === "testing") && card.tag !== "paused";
++  const paused = card.tag === "paused";
++  const pause = async () => {
++    setBusy(true);
++    const result = await interrupt({ environmentId, input: { threadId } });
++    if (result._tag !== "Failure") setPaused(card.key, true);
++    setBusy(false);
++  };
++  const terminate = async () => {
++    setBusy(true);
++    await interrupt({ environmentId, input: { threadId } });
++    await stopSession({ environmentId, input: { threadId } });
++    setPaused(card.key, false);
++    setBusy(false);
++  };
++  return { running, paused, busy, pause, terminate };
 +}
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
 index 7d073b30d9..30e514e089 100644
@@ -92763,14 +93495,39 @@ index 0000000000..9ebbedb0eb
 +}
 diff --git a/apps/web/src/mods/builtin/takeover/TakeoverOptions.tsx b/apps/web/src/mods/builtin/takeover/TakeoverOptions.tsx
 new file mode 100644
-index 0000000000..6b08218bd1
+index 0000000000..533658ffa9
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/takeover/TakeoverOptions.tsx
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,213 @@
 +// [cheesecake] the shortcut and the cursor's colour; runs always go to the Take over folder
++import { useAtomValue } from "@effect/atom-react";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 +import { useGT } from "gt-react";
++import { ChevronDownIcon } from "lucide-react";
++import { useState } from "react";
 +
 +import { Button } from "../../../components/ui/button";
++import { Input } from "../../../components/ui/input";
++import { Switch } from "../../../components/ui/switch";
++import {
++  Menu,
++  MenuGroup,
++  MenuGroupLabel,
++  MenuPopup,
++  MenuRadioGroup,
++  MenuRadioItem,
++  MenuRadioItemIndicator,
++  MenuTrigger,
++} from "../../../components/ui/menu";
++import { useEnvironmentSettings } from "../../../hooks/useSettings";
++import {
++  isProviderInstancePickerReady,
++  providerInstanceEntriesFor,
++} from "../../../providerInstances";
++import { providersIgnoringCheckedAtAtom } from "../../../state/server";
++import { useFolders } from "../wallpaper/folderWallpapers";
++import { modelChoices, modelKey, pickModel } from "./model";
++import { LOCAL_URL, MODEL_NAME } from "./store";
 +import { HOTKEYS, TINTS, setTakeover, useTakeover, useTakeoverStatus } from "./store";
 +
 +const keyName = (hotkey: string) =>
@@ -92781,15 +93538,128 @@ index 0000000000..6b08218bd1
 +    )
 +    .join(" + ");
 +
++const DEFAULT = "default";
++
++// [cheesecake] every ready provider's models, and the project's default first
++function ModelPick({ environmentId }: { environmentId: EnvironmentId }) {
++  const gt = useGT();
++  const saved = useTakeover((state) => state.model);
++  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
++  const settings = useEnvironmentSettings(environmentId, (all) => all);
++  const choices = modelChoices(
++    providerInstanceEntriesFor(providers, settings, null).filter(isProviderInstancePickerReady),
++  );
++  const picked = pickModel(saved, choices);
++  const current = picked === null ? null : choices.find((each) => each.key === modelKey(picked));
++  const providerNames = [...new Set(choices.map((each) => each.provider))];
++  return (
++    <Menu>
++      <MenuTrigger render={<Button size="xs" variant="ghost" />}>
++        {current ? `${current.provider} · ${current.label}` : gt`Project default`}
++        <ChevronDownIcon />
++      </MenuTrigger>
++      <MenuPopup align="start" className="max-h-80 min-w-56 overflow-y-auto">
++        <MenuRadioGroup
++          value={picked === null ? DEFAULT : modelKey(picked)}
++          onValueChange={(value: string) => {
++            const choice = choices.find((each) => each.key === value);
++            setTakeover({
++              model: choice ? { instanceId: choice.instanceId, model: choice.model } : null,
++            });
++          }}
++        >
++          <MenuRadioItem value={DEFAULT} closeOnClick>
++            <span className="flex items-center justify-between gap-3">
++              {gt`Project default`}
++              <MenuRadioItemIndicator />
++            </span>
++          </MenuRadioItem>
++          {providerNames.map((provider) => (
++            <MenuGroup key={provider}>
++              <MenuGroupLabel>{provider}</MenuGroupLabel>
++              {choices
++                .filter((each) => each.provider === provider)
++                .map((each) => (
++                  <MenuRadioItem key={each.key} value={each.key} closeOnClick>
++                    <span className="flex items-center justify-between gap-3">
++                      {each.label}
++                      <MenuRadioItemIndicator />
++                    </span>
++                  </MenuRadioItem>
++                ))}
++            </MenuGroup>
++          ))}
++        </MenuRadioGroup>
++      </MenuPopup>
++    </Menu>
++  );
++}
++
++// [cheesecake] read the agent's updates aloud; an RVC server on this computer gives them your own voice
++function VoiceOverOptions() {
++  const gt = useGT();
++  const { voiceOver, rvcUrl, rvcModel } = useTakeover();
++  const [url, setUrl] = useState(rvcUrl);
++  const [model, setModel] = useState(rvcModel);
++  const urlOk = url === "" || LOCAL_URL.test(url);
++  const modelOk = model === "" || MODEL_NAME.test(model);
++  return (
++    <>
++      <div className="flex flex-wrap items-center gap-2">
++        <span className="w-28 text-muted-foreground">{gt`Voice-over`}</span>
++        <Switch
++          aria-label={gt`Read the agent's updates aloud`}
++          checked={voiceOver}
++          onCheckedChange={(on: boolean) => setTakeover({ voiceOver: on })}
++        />
++      </div>
++      {voiceOver ? (
++        <>
++          <div className="flex flex-wrap items-center gap-2">
++            <span className="w-28 text-muted-foreground">{gt`RVC server`}</span>
++            <Input
++              size="compact"
++              className="w-56"
++              placeholder="http://127.0.0.1:5050"
++              aria-invalid={!urlOk}
++              value={url}
++              onChange={(event) => setUrl(event.target.value.trim())}
++              onBlur={() => urlOk && setTakeover({ rvcUrl: url })}
++            />
++          </div>
++          <div className="flex flex-wrap items-center gap-2">
++            <span className="w-28 text-muted-foreground">{gt`RVC model`}</span>
++            <Input
++              size="compact"
++              className="w-56"
++              placeholder={gt`Optional`}
++              aria-invalid={!modelOk}
++              value={model}
++              onChange={(event) => setModel(event.target.value.trim())}
++              onBlur={() => modelOk && setTakeover({ rvcModel: model })}
++            />
++          </div>
++          <p className="text-xs text-muted-foreground" role={urlOk ? undefined : "alert"}>
++            {urlOk
++              ? gt`Leave the server empty for the Windows voice. With a local rvc-python API server, the agent speaks in your RVC voice. Only servers on this computer are used.`
++              : gt`Use a server on this computer, such as http://127.0.0.1:5050.`}
++          </p>
++        </>
++      ) : null}
++    </>
++  );
++}
++
 +export function TakeoverOptions() {
 +  const gt = useGT();
 +  const { hotkey, tint } = useTakeover();
 +  const status = useTakeoverStatus();
++  const environmentId = useFolders((state) => state.target?.environmentId ?? null);
 +  return (
 +    <div className="flex flex-col gap-3 text-sm">
 +      <p className="text-muted-foreground" role={status.state === "error" ? "alert" : "status"}>
 +        {status.state === "on"
-+          ? gt`Press ${{ keys: keyName(hotkey) }} in any window. Esc or the shortcut stops a run.`
++          ? gt`Press ${{ keys: keyName(hotkey) }} in any window. F2 in the bar lets you speak instead of typing. Esc or the shortcut stops a run.`
 +          : status.state === "starting"
 +            ? gt`Starting…`
 +            : status.state === "error"
@@ -92829,6 +93699,13 @@ index 0000000000..6b08218bd1
 +          ))}
 +        </div>
 +      </div>
++      {environmentId === null ? null : (
++        <div className="flex flex-wrap items-center gap-2">
++          <span className="w-28 text-muted-foreground">{gt`Model`}</span>
++          <ModelPick environmentId={environmentId} />
++        </div>
++      )}
++      <VoiceOverOptions />
 +      <p className="text-xs text-muted-foreground">
 +        {gt`Runs happen in the Take over project, in Supervised mode: anything beyond looking and clicking asks you in the thread first.`}
 +      </p>
@@ -92837,13 +93714,14 @@ index 0000000000..6b08218bd1
 +}
 diff --git a/apps/web/src/mods/builtin/takeover/TakeoverRunning.tsx b/apps/web/src/mods/builtin/takeover/TakeoverRunning.tsx
 new file mode 100644
-index 0000000000..0a919999bb
+index 0000000000..9cc6c84684
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/takeover/TakeoverRunning.tsx
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,145 @@
 +// [cheesecake] loaded only once Take over is on: starts the helper and turns each shortcut into a thread
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 +import { useNavigate } from "@tanstack/react-router";
 +import { useEffect, useEffectEvent, useState } from "react";
 +
@@ -92891,6 +93769,10 @@ index 0000000000..0a919999bb
 +export default function Running({ target }: { target: FolderTarget }) {
 +  const hotkey = useTakeover((state) => state.hotkey);
 +  const tint = useTakeover((state) => state.tint);
++  const model = useTakeover((state) => state.model);
++  const voiceOver = useTakeover((state) => state.voiceOver);
++  const rvcUrl = useTakeover((state) => state.rvcUrl);
++  const rvcModel = useTakeover((state) => state.rvcModel);
 +  const navigate = useNavigate();
 +  const startThread = useStartThread();
 +  const interrupt = useOrchestrationCommand(threadEnvironment.interruptTurn, {
@@ -92909,6 +93791,7 @@ index 0000000000..0a919999bb
 +      title,
 +      briefOf(task, new Date()),
 +      "approval-required",
++      model === null ? null : (model as ModelSelection),
 +    );
 +    if (threadId === null) return;
 +    await post(host, "/started", [task.id, threadId, title].join("\t"));
@@ -92943,7 +93826,11 @@ index 0000000000..0a919999bb
 +        const folderProject = await ensureRunFolder(target, readProjects());
 +        if (!stopped) setRunProject(folderProject);
 +        await setTools(environmentId, toolServer(target), true, [folderProject]);
-+        await runHidden(target, `takeover/takeover.mjs start ${tint.replace("#", "")} ${hotkey}`);
++        const voice = `${voiceOver ? 1 : 0} ${rvcUrl || "-"} ${rvcModel || "-"}`;
++        await runHidden(
++          target,
++          `takeover/takeover.mjs start ${tint.replace("#", "")} ${hotkey} ${voice}`,
++        );
 +      } catch (error) {
 +        const text = error instanceof Error ? error.message : String(error);
 +        if (!stopped) useTakeoverStatus.setState({ state: "error", error: text });
@@ -92973,7 +93860,7 @@ index 0000000000..0a919999bb
 +      stopped = true;
 +      controller.abort();
 +    };
-+  }, [target, environmentId, hotkey, tint]);
++  }, [target, environmentId, hotkey, tint, voiceOver, rvcUrl, rvcModel]);
 +  return null;
 +}
 diff --git a/apps/web/src/mods/builtin/takeover/files/rules.cs b/apps/web/src/mods/builtin/takeover/files/rules.cs
@@ -93106,10 +93993,10 @@ index 0000000000..fae4c96d85
 +}
 diff --git a/apps/web/src/mods/builtin/takeover/files/takeover.cs b/apps/web/src/mods/builtin/takeover/files/takeover.cs
 new file mode 100644
-index 0000000000..b6e58c26ea
+index 0000000000..9ea19691e3
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/takeover/files/takeover.cs
-@@ -0,0 +1,1359 @@
+@@ -0,0 +1,1674 @@
 +// [cheesecake] Take over: a hotkey bar, a status pill and a coloured cursor; an agent acts on the window you were in
 +// [cheesecake] built by takeover.mjs with the compiler that comes with Windows, so C# 5
 +using System;
@@ -93166,6 +94053,9 @@ index 0000000000..b6e58c26ea
 +        ProgramTint.Value = ColorTranslator.FromHtml("#" + args[3].TrimStart('#'));
 +        uint mods, key;
 +        if (!ParseHotkey(args[4], out mods, out key)) return 3;
++        VoiceOver.On = args.Length > 5 && args[5] == "1";
++        VoiceOver.Rvc = args.Length > 6 ? VoiceOver.Local(args[6]) : null;
++        VoiceOver.Model = args.Length > 7 && Regex.IsMatch(args[7], @"^[\w.-]{1,80}$") ? args[7] : null;
 +        Application.EnableVisualStyles();
 +        bar = new Bar();
 +        pill = new Pill();
@@ -93344,7 +94234,7 @@ index 0000000000..b6e58c26ea
 +        if (path == "/read") return Read(current, head.Length > 1 ? int.Parse(head[1]) : 0);
 +        if (path == "/act") return Act(current, lines);
 +        if (path == "/ask") return Ask(current, head.Length > 1 ? head[1] : "Go ahead?");
-+        if (path == "/say") { var what = head.Length > 1 ? head[1] : ""; OnUi(() => pill.Show(what, current.Title, false)); return "{\"ok\":true}"; }
++        if (path == "/say") { var what = head.Length > 1 ? head[1] : ""; OnUi(() => pill.Show(what, current.Title, false)); VoiceOver.Say(what); return "{\"ok\":true}"; }
 +        if (path == "/done") return Done(current, head.Length > 1 ? head[1] : "Done");
 +        return "{\"error\":\"unknown\"}";
 +    }
@@ -93363,6 +94253,7 @@ index 0000000000..b6e58c26ea
 +    {
 +        current.Finished = true;
 +        OnUi(() => { ghost.Hide(); pill.Show("Done", summary, true); });
++        VoiceOver.Say(summary);
 +        return "{\"ok\":true}";
 +    }
 +
@@ -94086,35 +94977,249 @@ index 0000000000..b6e58c26ea
 +    }
 +
 +    // [cheesecake] 8 px up into place in 220 ms, the page-arrival curve; no fade
-+    public static void Arrive(Form form, Point place)
++    static readonly Dictionary<Form, System.Windows.Forms.Timer> moving = new Dictionary<Form, System.Windows.Forms.Timer>();
++
++    static void Still(Form form)
 +    {
-+        if (!Moves()) { form.Location = place; return; }
-+        var from = place.Y + Scale(form, 8);
++        System.Windows.Forms.Timer old;
++        if (!moving.TryGetValue(form, out old)) return;
++        old.Stop();
++        old.Dispose();
++        moving.Remove(form);
++    }
++
++    // [cheesecake] one timer per window, only while it moves
++    static void Animate(Form form, int ms, Action<double> step, Action done)
++    {
++        Still(form);
 +        var start = Environment.TickCount;
-+        form.Location = new Point(place.X, from);
 +        var tick = new System.Windows.Forms.Timer { Interval = 15 };
++        moving[form] = tick;
 +        tick.Tick += (_, __) =>
 +        {
-+            var t = Math.Min(1.0, (Environment.TickCount - start) / 220.0);
-+            var e = 1 - Math.Pow(1 - t, 4);
-+            form.Location = new Point(place.X, (int)Math.Round(from + (place.Y - from) * e));
-+            if (t >= 1) { tick.Stop(); tick.Dispose(); }
++            var t = Math.Min(1.0, (Environment.TickCount - start) / (double)ms);
++            step(t);
++            if (t < 1) return;
++            Still(form);
++            if (done != null) done();
 +        };
++        step(0);
 +        tick.Start();
++    }
++
++    // [cheesecake] rises 12 px and fades in, a little past its place, then settles: 260 ms
++    public static void Arrive(Form form, Point place)
++    {
++        if (!Moves()) { Still(form); form.Opacity = 1; form.Location = place; return; }
++        var from = place.Y + Scale(form, 12);
++        Animate(form, 260, t =>
++        {
++            const double c = 1.4;
++            var e = 1 + (c + 1) * Math.Pow(t - 1, 3) + c * Math.Pow(t - 1, 2);
++            form.Location = new Point(place.X, (int)Math.Round(from + (place.Y - from) * e));
++            form.Opacity = Math.Min(1.0, t * 2.2);
++        }, null);
++    }
++
++    // [cheesecake] sinks 6 px and fades out quicker than it came: 140 ms
++    public static void Leave(Form form)
++    {
++        if (!form.Visible) return;
++        if (!Moves()) { Still(form); form.Hide(); return; }
++        var start = form.Location;
++        var down = Scale(form, 6);
++        Animate(form, 140, t =>
++        {
++            var e = t * t;
++            form.Location = new Point(start.X, start.Y + (int)Math.Round(down * e));
++            form.Opacity = 1 - e;
++        }, () => { form.Hide(); form.Opacity = 1; form.Location = start; });
 +    }
 +
 +    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
 +    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint ini);
 +}
 +
-+// [cheesecake] the bar: one text box; Enter starts, Tab switches to read only, Esc closes
++// [cheesecake] speech to text with Windows' own offline recognizer, loaded only when asked; the mic is open only while you asked
++static class Voice
++{
++    static object engine;
++    static Type engineType;
++
++    public static bool On { get { return engine != null; } }
++
++    /** null when listening; else why it could not. heard gets whole phrases, hearing the guess so far. */
++    public static string Start(Action<string> heard, Action<string> hearing, Action<int> level)
++    {
++        if (engine != null) return null;
++        object made = null;
++        try
++        {
++            var speech = System.Reflection.Assembly.Load("System.Speech, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
++            engineType = speech.GetType("System.Speech.Recognition.SpeechRecognitionEngine");
++            made = Activator.CreateInstance(engineType);
++            var grammar = Activator.CreateInstance(speech.GetType("System.Speech.Recognition.DictationGrammar"));
++            engineType.GetMethod("LoadGrammar").Invoke(made, new[] { grammar });
++            engineType.GetMethod("SetInputToDefaultAudioDevice").Invoke(made, null);
++            Hook(made, "SpeechRecognized", args => { var text = TextOf(args); if (text != "") heard(text); });
++            Hook(made, "SpeechHypothesized", args => { var text = TextOf(args); if (text != "") hearing(text); });
++            Hook(made, "AudioLevelUpdated", args => level((int)args.GetType().GetProperty("AudioLevel").GetValue(args, null)));
++            var mode = speech.GetType("System.Speech.Recognition.RecognizeMode");
++            engineType.GetMethod("RecognizeAsync", new[] { mode }).Invoke(made, new[] { Enum.Parse(mode, "Multiple") });
++            engine = made;
++            return null;
++        }
++        catch (Exception failure)
++        {
++            var disposable = made as IDisposable;
++            if (disposable != null) try { disposable.Dispose(); } catch { }
++            var inner = failure.InnerException ?? failure;
++            return "Voice needs Windows speech recognition and a microphone (" + inner.Message + ")";
++        }
++    }
++
++    public static void Stop()
++    {
++        var was = engine;
++        engine = null;
++        if (was == null) return;
++        try { engineType.GetMethod("RecognizeAsyncCancel").Invoke(was, null); } catch { }
++        try { ((IDisposable)was).Dispose(); } catch { }
++    }
++
++    static string TextOf(EventArgs args)
++    {
++        var result = args.GetType().GetProperty("Result").GetValue(args, null);
++        return (string)result.GetType().GetProperty("Text").GetValue(result, null) ?? "";
++    }
++
++    static void Hook(object source, string name, Action<EventArgs> run)
++    {
++        var info = engineType.GetEvent(name);
++        var relay = new Relay(run);
++        info.AddEventHandler(source, Delegate.CreateDelegate(info.EventHandlerType, relay, typeof(Relay).GetMethod("On")));
++    }
++
++    class Relay
++    {
++        readonly Action<EventArgs> run;
++        public Relay(Action<EventArgs> run) { this.run = run; }
++        public void On(object sender, EventArgs args)
++        {
++            try { run(args); } catch { }
++        }
++    }
++}
++
++// [cheesecake] voice-over: the agent's updates read out with Windows' voice, through your own RVC server when one is set; nothing leaves this computer
++static class VoiceOver
++{
++    public static bool On;
++    /** http on this computer only, or null for the plain voice. */
++    public static string Rvc;
++    public static string Model;
++    static readonly object gate = new object();
++    static string pending;
++    static bool busy, loaded;
++
++    /** Reads the newest line; one still waiting is replaced, so it never falls behind. */
++    public static void Say(string text)
++    {
++        if (!On || string.IsNullOrWhiteSpace(text)) return;
++        lock (gate)
++        {
++            pending = text.Length > 400 ? text.Substring(0, 400) : text;
++            if (busy) return;
++            busy = true;
++        }
++        ThreadPool.QueueUserWorkItem(_ => Run());
++    }
++
++    static void Run()
++    {
++        while (true)
++        {
++            string text;
++            lock (gate)
++            {
++                text = pending;
++                pending = null;
++                if (text == null) { busy = false; return; }
++            }
++            try { Play(Through(Speak(text))); } catch { }
++        }
++    }
++
++    static byte[] Speak(string text)
++    {
++        var speech = System.Reflection.Assembly.Load("System.Speech, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
++        var type = speech.GetType("System.Speech.Synthesis.SpeechSynthesizer");
++        var voice = Activator.CreateInstance(type);
++        try
++        {
++            using (var wave = new MemoryStream())
++            {
++                type.GetMethod("SetOutputToWaveStream").Invoke(voice, new object[] { wave });
++                type.GetMethod("Speak", new[] { typeof(string) }).Invoke(voice, new object[] { text });
++                type.GetMethod("SetOutputToNull").Invoke(voice, null);
++                return wave.ToArray();
++            }
++        }
++        finally { ((IDisposable)voice).Dispose(); }
++    }
++
++    // [cheesecake] the rvc-python API: POST /models/<name> once, then POST /convert with the wave in base64; the plain voice if it fails
++    static byte[] Through(byte[] wave)
++    {
++        if (Rvc == null) return wave;
++        try
++        {
++            using (var web = new WebClient())
++            {
++                web.Proxy = null;
++                if (!loaded && !string.IsNullOrEmpty(Model))
++                {
++                    web.UploadString(Rvc + "/models/" + Uri.EscapeDataString(Model), "POST", "");
++                    loaded = true;
++                }
++                web.Headers[HttpRequestHeader.ContentType] = "application/json";
++                var body = Encoding.UTF8.GetBytes("{\"audio_data\":\"" + Convert.ToBase64String(wave) + "\"}");
++                var reply = web.UploadData(Rvc + "/convert", "POST", body);
++                return reply.Length > 44 && reply[0] == 'R' && reply[1] == 'I' ? reply : wave;
++            }
++        }
++        catch { return wave; }
++    }
++
++    static void Play(byte[] wave)
++    {
++        using (var stream = new MemoryStream(wave))
++        using (var player = new System.Media.SoundPlayer(stream))
++            player.PlaySync();
++    }
++
++    /** Only http on this computer, so the voice never goes to another machine. */
++    public static string Local(string address)
++    {
++        Uri uri;
++        if (string.IsNullOrEmpty(address) || address == "-") return null;
++        if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.Scheme != "http" || !uri.IsLoopback) return null;
++        return address.TrimEnd('/');
++    }
++}
++
++// [cheesecake] the bar: one text box; Enter starts, Tab switches to read only, F2 speaks, Esc closes
 +class Bar : Form
 +{
 +    readonly TextBox input = new TextBox();
-+    readonly Label context = new Label(), mode = new Label();
++    readonly Label context = new Label(), mode = new Label(), mic = new Label();
++    readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer { Interval = 30 };
 +    IntPtr target;
 +    string title;
 +    bool readOnly;
++    string voiceNote;
++    // [cheesecake] pulse: each key gives the dot a small beat; level: how loud the mic hears you, smoothed
++    double pulse, level, heard;
 +
 +    public Bar()
 +    {
@@ -94134,10 +95239,20 @@ index 0000000000..b6e58c26ea
 +        context.Font = Look.Small;
 +        context.ForeColor = Look.Soft;
 +        context.AutoEllipsis = true;
++        mic.Font = new Font("Segoe UI Emoji", Look.Big.Size, FontStyle.Regular);
++        mic.Text = "\U0001F3A4";
++        mic.ForeColor = Look.Soft;
++        mic.TextAlign = ContentAlignment.MiddleCenter;
++        mic.Cursor = Cursors.Hand;
++        mic.Click += (_, __) => ToggleVoice();
 +        Controls.Add(input);
++        Controls.Add(mic);
 +        Controls.Add(mode);
 +        Controls.Add(context);
-+        Deactivate += (_, __) => Hide();
++        Deactivate += (_, __) => { StopVoice(); Look.Leave(this); };
++        VisibleChanged += (_, __) => { if (!Visible) { StopVoice(); beat.Stop(); } };
++        input.TextChanged += (_, __) => { if (Look.Moves()) { pulse = 1; beat.Start(); } };
++        beat.Tick += (_, __) => Beat();
 +        HandleCreated += (_, __) => Lay();
 +    }
 +
@@ -94146,7 +95261,8 @@ index 0000000000..b6e58c26ea
 +    {
 +        Func<int, int> px = n => Look.Scale(this, n);
 +        Size = new Size(px(600), px(76));
-+        input.SetBounds(px(40), px(14), px(440), px(26));
++        input.SetBounds(px(40), px(14), px(404), px(26));
++        mic.SetBounds(px(452), px(12), px(28), px(28));
 +        mode.SetBounds(px(488), px(16), px(96), px(22));
 +        context.SetBounds(px(40), px(46), px(544), px(18));
 +        Region = new Region(Look.Round(new Rectangle(0, 0, Width, Height), px(Look.Radius)));
@@ -94165,13 +95281,39 @@ index 0000000000..b6e58c26ea
 +        base.WndProc(ref message);
 +    }
 +
++    void Beat()
++    {
++        pulse = Math.Max(0, pulse - 0.18);
++        level += (heard - level) * 0.35;
++        if (pulse == 0 && !Voice.On) { beat.Stop(); level = heard = 0; }
++        Invalidate(new Rectangle(0, 0, Look.Scale(this, 40), Height));
++    }
++
 +    protected override void OnPaint(PaintEventArgs e)
 +    {
 +        var g = e.Graphics;
 +        g.SmoothingMode = SmoothingMode.AntiAlias;
 +        var dot = Look.Scale(this, 10);
-+        using (var fill = new SolidBrush(readOnly ? Look.Soft : ProgramTint.Value))
-+            g.FillEllipse(fill, Look.Scale(this, 20), Look.Scale(this, 22), dot, dot);
++        if (Voice.On)
++        {
++            // [cheesecake] listening: five bars that follow your voice; still bars with reduced motion
++            var wave = Look.Moves() ? Environment.TickCount / 140.0 : 0;
++            var shape = new[] { 0.5, 0.8, 1.0, 0.8, 0.5 };
++            using (var fill = new SolidBrush(ProgramTint.Value))
++                for (var i = 0; i < 5; i += 1)
++                {
++                    var loud = Math.Max(0.18, Math.Min(1, level / 60.0)) * shape[i] * (0.8 + 0.2 * Math.Sin(wave + i));
++                    var h = Math.Max(Look.Scale(this, 3), (int)(Look.Scale(this, 18) * loud));
++                    var x = Look.Scale(this, 15) + i * Look.Scale(this, 4);
++                    g.FillRectangle(fill, x, Look.Scale(this, 27) - h / 2, Look.Scale(this, 2), h);
++                }
++        }
++        else
++        {
++            var grow = (int)(dot * 0.4 * pulse);
++            using (var fill = new SolidBrush(readOnly ? Look.Soft : ProgramTint.Value))
++                g.FillEllipse(fill, Look.Scale(this, 20) - grow / 2, Look.Scale(this, 22) - grow / 2, dot + grow, dot + grow);
++        }
 +        using (var edge = new Pen(Look.Line))
 +            g.DrawPath(edge, Look.Round(new Rectangle(0, 0, Width - 1, Height - 1), Look.Scale(this, Look.Radius)));
 +    }
@@ -94181,6 +95323,7 @@ index 0000000000..b6e58c26ea
 +        target = window;
 +        title = windowTitle;
 +        readOnly = false;
++        voiceNote = null;
 +        input.Text = "";
 +        Lay();
 +        var screen = Screen.FromHandle(window == IntPtr.Zero ? Handle : window).WorkingArea;
@@ -94196,19 +95339,55 @@ index 0000000000..b6e58c26ea
 +    void ShowMode()
 +    {
 +        mode.Text = readOnly ? "Read only" : "Do it";
-+        context.Text = (string.IsNullOrEmpty(title) ? "This window" : title) + "   ·   Enter to start   ·   Tab: " + (readOnly ? "do it" : "read only") + "   ·   Esc to close";
++        mic.ForeColor = Voice.On ? ProgramTint.Value : Look.Soft;
++        context.Text = voiceNote ?? (Voice.On
++            ? "Listening   ·   F2 to stop   ·   check the words, then Enter"
++            : (string.IsNullOrEmpty(title) ? "This window" : title) + "   ·   Enter to start   ·   Tab: " + (readOnly ? "do it" : "read only") + "   ·   F2: speak   ·   Esc");
 +        Invalidate();
++    }
++
++    // [cheesecake] voice only fills the box: you read and edit it, and Enter still starts it
++    void ToggleVoice()
++    {
++        if (Voice.On) { StopVoice(); return; }
++        voiceNote = null;
++        var problem = Voice.Start(
++            text => BeginInvoke((Action)(() => Heard(text))),
++            guess => BeginInvoke((Action)(() => { if (Voice.On) context.Text = "Hearing: " + guess; })),
++            loud => heard = loud);
++        if (problem != null) voiceNote = problem;
++        else beat.Start();
++        ShowMode();
++        input.Focus();
++    }
++
++    void StopVoice()
++    {
++        if (!Voice.On) return;
++        Voice.Stop();
++        if (!IsDisposed) ShowMode();
++    }
++
++    void Heard(string text)
++    {
++        if (!Voice.On) return;
++        var before = input.Text.TrimEnd();
++        input.Text = before == "" ? text : before + " " + text;
++        input.SelectionStart = input.Text.Length;
++        ShowMode();
 +    }
 +
 +    protected override bool ProcessCmdKey(ref Message message, System.Windows.Forms.Keys key)
 +    {
-+        if (key == System.Windows.Forms.Keys.Escape) { Hide(); return true; }
++        if (key == System.Windows.Forms.Keys.Escape) { StopVoice(); Look.Leave(this); return true; }
 +        if (key == System.Windows.Forms.Keys.Tab) { readOnly = !readOnly; ShowMode(); return true; }
++        if (key == System.Windows.Forms.Keys.F2) { ToggleVoice(); return true; }
 +        if (key == System.Windows.Forms.Keys.Enter)
 +        {
++            StopVoice();
 +            var text = input.Text.Trim();
 +            if (text == "") return true;
-+            Hide();
++            Look.Leave(this);
 +            Program.Front(target);
 +            Program.Submit(target, title, text, readOnly);
 +            return true;
@@ -94230,7 +95409,8 @@ index 0000000000..b6e58c26ea
 +    readonly Label status = new Label(), detail = new Label();
 +    readonly LinkLabel open = new LinkLabel(), stop = new LinkLabel(), yes = new LinkLabel(), no = new LinkLabel();
 +    readonly System.Windows.Forms.Timer hide = new System.Windows.Forms.Timer();
-+    bool asking;
++    readonly System.Windows.Forms.Timer working = new System.Windows.Forms.Timer { Interval = 30 };
++    bool asking, ending;
 +
 +    public Pill()
 +    {
@@ -94266,7 +95446,9 @@ index 0000000000..b6e58c26ea
 +        Controls.Add(status);
 +        Controls.Add(detail);
 +        hide.Interval = 9000;
-+        hide.Tick += (_, __) => { hide.Stop(); Hide(); };
++        hide.Tick += (_, __) => { hide.Stop(); Look.Leave(this); };
++        working.Tick += (_, __) => Invalidate(new Rectangle(0, 0, Look.Scale(this, 34), Height));
++        VisibleChanged += (_, __) => Work();
 +        HandleCreated += (_, __) => { Program.SetWindowDisplayAffinity(Handle, 0x11); Lay(); };
 +    }
 +
@@ -94302,6 +95484,15 @@ index 0000000000..b6e58c26ea
 +        var g = e.Graphics;
 +        g.SmoothingMode = SmoothingMode.AntiAlias;
 +        var dot = Look.Scale(this, 8);
++        var centre = new PointF(Look.Scale(this, 16) + dot / 2f, Look.Scale(this, 16) + dot / 2f);
++        if (working.Enabled)
++        {
++            // [cheesecake] working: a ring leaves the dot every 1.2 s and fades as it grows
++            var t = Environment.TickCount % 1200 / 1200.0;
++            var r = dot / 2f * (float)(1 + 1.4 * t);
++            using (var ring = new Pen(Color.FromArgb((int)(150 * (1 - t)), ProgramTint.Value), Look.Scale(this, 2)))
++                g.DrawEllipse(ring, centre.X - r, centre.Y - r, r * 2, r * 2);
++        }
 +        using (var fill = new SolidBrush(asking ? Color.FromArgb(255, 176, 32) : ProgramTint.Value))
 +            g.FillEllipse(fill, Look.Scale(this, 16), Look.Scale(this, 16), dot, dot);
 +        using (var edge = new Pen(Look.Line))
@@ -94313,14 +95504,23 @@ index 0000000000..b6e58c26ea
 +        var screen = Screen.PrimaryScreen.WorkingArea;
 +        var gap = Look.Scale(this, 16);
 +        var place = new Point(screen.Right - Width - gap, screen.Bottom - Height - gap);
-+        if (Visible) { Location = place; return; }
++        if (Visible && Opacity >= 1) { Location = place; return; }
 +        Look.Arrive(this, place);
 +        Show();
++    }
++
++    // [cheesecake] the ring runs only while the agent works and you can see it, and never with reduced motion
++    void Work()
++    {
++        var on = Visible && !asking && !ending && Look.Moves();
++        if (on && !working.Enabled) working.Start();
++        if (!on && working.Enabled) { working.Stop(); Invalidate(); }
 +    }
 +
 +    public void Show(string what, string about, bool ending)
 +    {
 +        asking = false;
++        this.ending = ending;
 +        status.Text = what;
 +        detail.Text = about;
 +        yes.Visible = no.Visible = false;
@@ -94329,6 +95529,7 @@ index 0000000000..b6e58c26ea
 +        hide.Stop();
 +        if (ending) hide.Start();
 +        Appear();
++        Work();
 +        Invalidate();
 +    }
 +
@@ -94341,6 +95542,7 @@ index 0000000000..b6e58c26ea
 +        yes.Visible = no.Visible = true;
 +        hide.Stop();
 +        Appear();
++        Work();
 +        Invalidate();
 +        System.Media.SystemSounds.Asterisk.Play();
 +    }
@@ -94471,10 +95673,10 @@ index 0000000000..b6e58c26ea
 +}
 diff --git a/apps/web/src/mods/builtin/takeover/files/takeover.mjs b/apps/web/src/mods/builtin/takeover/files/takeover.mjs
 new file mode 100644
-index 0000000000..43eb4e363a
+index 0000000000..79fd38e122
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/takeover/files/takeover.mjs
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,335 @@
 +/* oxlint-disable t3code/namespace-node-imports, t3code/no-untranslated-copy -- runs alone under plain Node; its text is for agents */
 +// [cheesecake] Take over: starts the Windows helper, and is the agent's tools for the run that the shortcut opened
 +import { spawn } from "node:child_process";
@@ -94567,11 +95769,22 @@ index 0000000000..43eb4e363a
 +  return program;
 +}
 +
-+async function start(tint, hotkey) {
++// [cheesecake] voice-over goes only to a server on this computer
++const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}(\/[\w./-]*)?$/;
++
++async function start(tint, hotkey, voice = "0", rvc = "-", model = "-") {
++  const rvcUrl = LOCAL.test(rvc) ? rvc : "-";
++  const rvcModel = /^[\w.-]{1,80}$/.test(model) ? model : "-";
 +  if (!ON_WINDOWS) throw new Error("Take over works on Windows for now.");
 +  await lockedIn(HERE, "start", async () => {
 +    const state = readJson(STATE, null);
-+    if (state?.hotkey === hotkey && state?.tint === tint && (await alive())) return;
++    const same =
++      state?.hotkey === hotkey &&
++      state?.tint === tint &&
++      state?.voice === voice &&
++      state?.rvc === rvcUrl &&
++      state?.model === rvcModel;
++    if (same && (await alive())) return;
 +    if (state?.port) await ask("/quit", "", 1500).catch(() => {});
 +    const program = await compile();
 +    const port = await freePort(47_100, 48_000);
@@ -94581,13 +95794,17 @@ index 0000000000..43eb4e363a
 +    const webSecret = path.join(SHARED, "web-token");
 +    fs.writeFileSync(secret, token);
 +    fs.writeFileSync(webSecret, webToken);
-+    const child = spawn(program, [String(port), secret, webSecret, tint, hotkey], {
-+      detached: true,
-+      stdio: "ignore",
-+      windowsHide: true,
-+      cwd: SHARED,
-+      env: cleanEnv(),
-+    });
++    const child = spawn(
++      program,
++      [String(port), secret, webSecret, tint, hotkey, voice === "1" ? "1" : "0", rvcUrl, rvcModel],
++      {
++        detached: true,
++        stdio: "ignore",
++        windowsHide: true,
++        cwd: SHARED,
++        env: cleanEnv(),
++      },
++    );
 +    let failed = null;
 +    child.on("error", (error) => (failed = error.message));
 +    child.on(
@@ -94597,7 +95814,10 @@ index 0000000000..43eb4e363a
 +    );
 +    child.unref();
 +    fs.writeFileSync(AGENT, JSON.stringify({ port, token }));
-+    fs.writeFileSync(STATE, JSON.stringify({ port, token: webToken, hotkey, tint }));
++    fs.writeFileSync(
++      STATE,
++      JSON.stringify({ port, token: webToken, hotkey, tint, voice, rvc: rvcUrl, model: rvcModel }),
++    );
 +    for (let i = 0; !(await alive()); i += 1) {
 +      if (failed !== null || i === 60) throw new Error(`Take over did not start. ${failed ?? ""}`);
 +      await sleep(50);
@@ -94781,10 +96001,155 @@ index 0000000000..43eb4e363a
 +} else if (command === "start") {
 +  // [cheesecake] the colour comes without its # : a shell reads # as the start of a comment
 +  await answerApp(() =>
-+    start(`#${(words[0] ?? "0a84ff").replace(/^#/, "")}`, words[1] ?? "ctrl+alt+space"),
++    start(
++      `#${(words[0] ?? "0a84ff").replace(/^#/, "")}`,
++      words[1] ?? "ctrl+alt+space",
++      words[2],
++      words[3],
++      words[4],
++    ),
 +  );
 +} else if (command === "stop") {
 +  await answerApp(() => stop());
++}
+diff --git a/apps/web/src/mods/builtin/takeover/model.test.ts b/apps/web/src/mods/builtin/takeover/model.test.ts
+new file mode 100644
+index 0000000000..38bf69a509
+--- /dev/null
++++ b/apps/web/src/mods/builtin/takeover/model.test.ts
+@@ -0,0 +1,70 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { modelChoices, modelKey, parsePicked, pickModel } from "./model";
++import { parseSettings } from "./store";
++
++const model = (slug: string, extra = {}) => ({
++  slug,
++  name: slug,
++  isCustom: false,
++  capabilities: null,
++  ...extra,
++});
++const entries = [
++  {
++    instanceId: "claude",
++    displayName: "Claude",
++    models: [model("opus"), model("old", { isLegacy: true })],
++  },
++  { instanceId: "codex", displayName: "Codex", models: [model("gpt-5", { shortName: "GPT-5" })] },
++];
++
++describe("Take over's model", () => {
++  it("offers every ready provider's models, without legacy ones", () => {
++    expect(modelChoices(entries).map((each) => `${each.provider} ${each.label}`)).toEqual([
++      "Claude opus",
++      "Codex GPT-5",
++    ]);
++  });
++
++  it("keeps a pick only while it is still offered, else uses the project's default", () => {
++    const choices = modelChoices(entries);
++    expect(pickModel({ instanceId: "codex", model: "gpt-5" }, choices)).toEqual({
++      instanceId: "codex",
++      model: "gpt-5",
++    });
++    expect(pickModel({ instanceId: "gone", model: "x" }, choices)).toBeNull();
++    expect(pickModel(null, choices)).toBeNull();
++    expect(modelKey({ instanceId: "a", model: "b" })).toBe("a\nb");
++  });
++
++  it("reads a saved pick, and nothing odd", () => {
++    expect(parsePicked({ instanceId: "claude", model: "opus" })).toEqual({
++      instanceId: "claude",
++      model: "opus",
++    });
++    expect(parsePicked({ instanceId: "", model: "opus" })).toBeNull();
++    expect(parseSettings('{"model":{"instanceId":"claude","model":"opus"}}').model).toEqual({
++      instanceId: "claude",
++      model: "opus",
++    });
++    expect(parseSettings("{}").model).toBeNull();
++  });
++});
++
++describe("voice-over settings", () => {
++  it("are off by default and keep only a server on this computer", () => {
++    expect(parseSettings("{}").voiceOver).toBe(false);
++    const saved = parseSettings(
++      '{"voiceOver":true,"rvcUrl":"http://127.0.0.1:5050","rvcModel":"my-voice"}',
++    );
++    expect(saved).toMatchObject({
++      voiceOver: true,
++      rvcUrl: "http://127.0.0.1:5050",
++      rvcModel: "my-voice",
++    });
++    expect(parseSettings('{"rvcUrl":"https://example.com/convert"}').rvcUrl).toBe("");
++    expect(parseSettings('{"rvcUrl":"http://127.0.0.1.evil.com:80"}').rvcUrl).toBe("");
++    expect(parseSettings('{"rvcModel":"a b; calc"}').rvcModel).toBe("");
++  });
++});
+diff --git a/apps/web/src/mods/builtin/takeover/model.ts b/apps/web/src/mods/builtin/takeover/model.ts
+new file mode 100644
+index 0000000000..63bdbe722f
+--- /dev/null
++++ b/apps/web/src/mods/builtin/takeover/model.ts
+@@ -0,0 +1,57 @@
++// [cheesecake] which model Take over runs on: one you picked while it is still offered, else the project's default
++import type { ServerProviderModel } from "@t3tools/contracts/server";
++
++export interface PickedModel {
++  readonly instanceId: string;
++  readonly model: string;
++}
++
++export interface ModelChoice extends PickedModel {
++  readonly key: string;
++  readonly provider: string;
++  readonly label: string;
++}
++
++interface Entry {
++  readonly instanceId: string;
++  readonly displayName: string;
++  readonly models: ReadonlyArray<ServerProviderModel>;
++}
++
++export const modelKey = ({ instanceId, model }: PickedModel) => `${instanceId}\n${model}`;
++
++/** Every model of the providers that are ready, newest list order, legacy ones left out. */
++export function modelChoices(entries: ReadonlyArray<Entry>): ModelChoice[] {
++  return entries.flatMap((entry) =>
++    entry.models
++      .filter((model) => model.isLegacy !== true)
++      .map((model) => ({
++        key: modelKey({ instanceId: entry.instanceId, model: model.slug }),
++        instanceId: entry.instanceId,
++        model: model.slug,
++        provider: entry.displayName,
++        label: model.shortName ?? model.name,
++      })),
++  );
++}
++
++/** The pick when it is still offered; null means the project's default. */
++export function pickModel(
++  saved: PickedModel | null,
++  choices: ReadonlyArray<ModelChoice>,
++): PickedModel | null {
++  if (saved === null) return null;
++  const found = choices.find((choice) => choice.key === modelKey(saved));
++  return found ? { instanceId: found.instanceId, model: found.model } : null;
++}
++
++export function parsePicked(value: unknown): PickedModel | null {
++  if (typeof value !== "object" || value === null) return null;
++  const { instanceId, model } = value as Record<string, unknown>;
++  return typeof instanceId === "string" &&
++    instanceId !== "" &&
++    typeof model === "string" &&
++    model !== ""
++    ? { instanceId, model }
++    : null;
 +}
 diff --git a/apps/web/src/mods/builtin/takeover/plugin.json b/apps/web/src/mods/builtin/takeover/plugin.json
 new file mode 100644
@@ -94852,12 +96217,14 @@ index 0000000000..e8ad7b62f5
 +): Promise<ProjectId> => ensureOwnFolder(target, projects, RUNS);
 diff --git a/apps/web/src/mods/builtin/takeover/store.ts b/apps/web/src/mods/builtin/takeover/store.ts
 new file mode 100644
-index 0000000000..1bf8149731
+index 0000000000..2eabe501e1
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/takeover/store.ts
-@@ -0,0 +1,43 @@
-+// [cheesecake] the shortcut and the cursor's colour; kept in this browser
+@@ -0,0 +1,67 @@
++// [cheesecake] the shortcut, the cursor's colour and the model; kept in this browser
 +import { create } from "zustand";
++
++import { parsePicked, type PickedModel } from "./model";
 +
 +export const HOTKEYS = ["ctrl+alt+space", "ctrl+shift+space", "alt+shift+z", "ctrl+alt+z"] as const;
 +// [cheesecake] system blue first: one calm accent, as the design standard asks
@@ -94867,9 +96234,27 @@ index 0000000000..1bf8149731
 +export interface TakeoverSettings {
 +  readonly hotkey: string;
 +  readonly tint: string;
++  /** null: the project's default model. */
++  readonly model: PickedModel | null;
++  /** Reads the agent's updates out loud. */
++  readonly voiceOver: boolean;
++  /** An RVC server on this computer for voice-over; "" for the plain Windows voice. */
++  readonly rvcUrl: string;
++  readonly rvcModel: string;
 +}
 +
-+const DEFAULTS: TakeoverSettings = { hotkey: HOTKEYS[0], tint: TINTS[0] };
++// [cheesecake] only a server on this computer, so the voice never leaves it
++export const LOCAL_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}(\/[\w./-]*)?$/;
++export const MODEL_NAME = /^[\w.-]{1,80}$/;
++
++const DEFAULTS: TakeoverSettings = {
++  hotkey: HOTKEYS[0],
++  tint: TINTS[0],
++  model: null,
++  voiceOver: false,
++  rvcUrl: "",
++  rvcModel: "",
++};
 +
 +export function parseSettings(text: string | null): TakeoverSettings {
 +  try {
@@ -94879,6 +96264,10 @@ index 0000000000..1bf8149731
 +    return {
 +      hotkey: HOTKEYS.find((each) => each === s.hotkey) ?? DEFAULTS.hotkey,
 +      tint: TINTS.find((each) => each === s.tint) ?? DEFAULTS.tint,
++      model: parsePicked(s.model),
++      voiceOver: s.voiceOver === true,
++      rvcUrl: typeof s.rvcUrl === "string" && LOCAL_URL.test(s.rvcUrl) ? s.rvcUrl : "",
++      rvcModel: typeof s.rvcModel === "string" && MODEL_NAME.test(s.rvcModel) ? s.rvcModel : "",
 +    };
 +  } catch {
 +    return DEFAULTS;
@@ -94901,10 +96290,10 @@ index 0000000000..1bf8149731
 +export const useTakeoverStatus = create<TakeoverStatus>(() => ({ state: "off" }));
 diff --git a/apps/web/src/mods/builtin/takeover/takeover.guard.test.ts b/apps/web/src/mods/builtin/takeover/takeover.guard.test.ts
 new file mode 100644
-index 0000000000..2f8a2eed50
+index 0000000000..21759884cc
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/takeover/takeover.guard.test.ts
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,92 @@
 +// [cheesecake] guards on the Windows helper's source: the app's test runner cannot run Windows code
 +import { describe, expect, it } from "vite-plus/test";
 +
@@ -94964,6 +96353,37 @@ index 0000000000..2f8a2eed50
 +    expect(running).toContain('"approval-required"');
 +    expect(running).toContain("ensureRunFolder(");
 +    expect(running).not.toContain("projectFor(");
++  });
++});
++
++describe("Take over's voice", () => {
++  it("listens only while you asked, and only fills the box", () => {
++    expect(helper).toContain(
++      "if (key == System.Windows.Forms.Keys.F2) { ToggleVoice(); return true; }",
++    );
++    expect(helper).toContain("VisibleChanged += (_, __) => { if (!Visible) { StopVoice(); beat.Stop(); } };");
++    expect(helper).toMatch(/Keys\.Enter\)\n\s+\{\n\s+StopVoice\(\);/);
++    const heard = body("void Heard(string text)");
++    expect(heard).toContain("input.Text =");
++    expect(heard).not.toContain("Submit");
++    // [cheesecake] offline Windows speech, loaded by name so the helper still builds without it
++    expect(helper).toContain('Assembly.Load("System.Speech, Version=4.0.0.0');
++  });
++});
++
++describe("Take over's motion and voice-over", () => {
++  it("comes in and goes out with motion, and stays still with reduced motion", () => {
++    expect(body("public static void Arrive(")).toContain("if (!Moves())");
++    expect(body("public static void Leave(")).toContain("if (!Moves())");
++    expect(body("void Work()")).toContain("Look.Moves()");
++    expect(helper).toContain("loud => heard = loud");
++  });
++
++  it("speaks only through a server on this computer", () => {
++    const local = body("public static string Local(");
++    expect(local).toContain('uri.Scheme != "http" || !uri.IsLoopback');
++    expect(helper).toContain("VoiceOver.Rvc = args.Length > 6 ? VoiceOver.Local(args[6]) : null;");
++    expect(helper).toContain('VoiceOver.On = args.Length > 5 && args[5] == "1";');
 +  });
 +});
 diff --git a/apps/web/src/mods/builtin/takeover/takeover.logic.test.ts b/apps/web/src/mods/builtin/takeover/takeover.logic.test.ts
@@ -107041,17 +108461,21 @@ index 0000000000..54779f574d
 +});
 diff --git a/apps/web/src/mods/kit/startThread.ts b/apps/web/src/mods/kit/startThread.ts
 new file mode 100644
-index 0000000000..5123e9ce43
+index 0000000000..a9d11163c1
 --- /dev/null
 +++ b/apps/web/src/mods/kit/startThread.ts
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,85 @@
 +// [cheesecake] starts a thread with one message, as if typed, in a project; used by Take over and training reports
 +import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 +import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 +
 +import { newMessageId, newThreadId } from "../../lib/utils";
-+import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import {
++  resolveProjectDefaultProviderModelSelection,
++  resolveSelectableProviderInstance,
++} from "../../providerInstances";
 +import { appAtomRegistry } from "../../rpc/atomRegistry";
 +import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 +import { threadEnvironment } from "../../state/threads";
@@ -107082,12 +108506,18 @@ index 0000000000..5123e9ce43
 +    title: string,
 +    text: string,
 +    runtimeMode: RuntimeMode = "auto",
++    /** A model picked for this kind of thread; the project's default when it is not offered now. */
++    picked: ModelSelection | null = null,
 +  ): Promise<ThreadId | null> => {
 +    const { environmentId } = project;
 +    const settings = appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId));
 +    const providers = appAtomRegistry.get(providersIgnoringCheckedAtAtom(environmentId));
-+    const modelSelection =
-+      settings === null
++    const usable =
++      picked !== null &&
++      resolveSelectableProviderInstance(providers, picked.instanceId) === picked.instanceId;
++    const modelSelection = usable
++      ? picked
++      : settings === null
 +        ? null
 +        : resolveProjectDefaultProviderModelSelection(providers, settings, project.id);
 +    if (modelSelection === null) return null;
