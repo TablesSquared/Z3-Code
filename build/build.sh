@@ -17,6 +17,10 @@ git -C "$target" checkout -q -b zenith
 git -C "$target" apply --whitespace=nowarn "$here/zenith.patch"
 # [cheesecake] pictures and doom.wasm are plain files, copied over the patched tree
 cp -R "$here/files/." "$target/"
+# [cheesecake] private patches live only in the private repo; skipped where the folder is missing
+for extra in "$here/../private/patches/"*.patch; do
+  if [ -f "$extra" ]; then git -C "$target" apply --whitespace=nowarn "$extra"; fi
+done
 git -C "$target" add -A
 git -C "$target" -c user.name=Zenith -c user.email=zenith@localhost commit -q --no-verify -m "Zenith on T3 Code $version"
 

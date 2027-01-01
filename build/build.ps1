@@ -14,6 +14,8 @@ git -C $target -c core.autocrlf=false checkout -q -b zenith
 git -C $target apply --whitespace=nowarn (Join-Path $PSScriptRoot 'zenith.patch')
 # [cheesecake] pictures and doom.wasm are plain files, copied over the patched tree (not tested yet)
 Copy-Item -Path (Join-Path $PSScriptRoot 'files\*') -Destination $target -Recurse -Force
+# [cheesecake] private patches live only in the private repo; skipped where the folder is missing
+Get-ChildItem -Path (Join-Path $PSScriptRoot '..\private\patches\*.patch') -ErrorAction SilentlyContinue | ForEach-Object { git -C $target apply --whitespace=nowarn $_.FullName }
 git -C $target add -A
 git -C $target -c user.name=Zenith -c user.email=zenith@localhost commit -q --no-verify -m "Zenith on T3 Code $version"
 

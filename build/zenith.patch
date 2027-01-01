@@ -56924,12 +56924,271 @@ index 0000000000..705f32eeb2
 +  while (index + 1 < times.length && times[index + 1]!.at <= now) index += 1;
 +  return index;
 +}
+diff --git a/apps/web/src/mods/builtin/sidekick/ImportCharacter.tsx b/apps/web/src/mods/builtin/sidekick/ImportCharacter.tsx
+new file mode 100644
+index 0000000000..64e48df79c
+--- /dev/null
++++ b/apps/web/src/mods/builtin/sidekick/ImportCharacter.tsx
+@@ -0,0 +1,253 @@
++// [cheesecake] import a character: a picture or character card fills the form, the personality and speech style shape every line
++import { T, useGT } from "gt-react";
++import { UploadIcon } from "lucide-react";
++import { useRef, useState } from "react";
++
++import { Button } from "../../../components/ui/button";
++import {
++  Dialog,
++  DialogClose,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../../../components/ui/dialog";
++import { Input } from "../../../components/ui/input";
++import { Textarea } from "../../../components/ui/textarea";
++import type { FolderTarget } from "../wallpaper/folderWallpapers";
++import { cardInPng, parseCard, type CardFields } from "./card";
++import { importCharacter, MAX_PICTURE } from "./characters";
++
++const VOICES = [
++  "af_heart",
++  "af_bella",
++  "af_nicole",
++  "af_sarah",
++  "af_sky",
++  "af_nova",
++  "bf_emma",
++  "bf_lily",
++  "am_puck",
++  "am_michael",
++  "bm_george",
++];
++const MOST_FILE = 8_000_000;
++const SIDE = 384;
++
++/** A picture made small: at most 384 px, PNG to keep its see-through parts. */
++async function shrink(file: Blob): Promise<string> {
++  const bitmap = await createImageBitmap(file);
++  const fit = Math.min(1, SIDE / Math.max(bitmap.width, bitmap.height));
++  const canvas = document.createElement("canvas");
++  canvas.width = Math.max(1, Math.round(bitmap.width * fit));
++  canvas.height = Math.max(1, Math.round(bitmap.height * fit));
++  const pen = canvas.getContext("2d")!;
++  pen.imageSmoothingEnabled = fit < 1;
++  pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
++  bitmap.close();
++  const url = canvas.toDataURL("image/png");
++  return url.length <= MAX_PICTURE ? url : canvas.toDataURL("image/jpeg", 0.85);
++}
++
++export function ImportCharacter({
++  target,
++  onClose,
++  onImported,
++}: {
++  target: FolderTarget;
++  onClose: () => void;
++  onImported: (id: string) => void;
++}) {
++  const gt = useGT();
++  const [name, setName] = useState("");
++  const [personality, setPersonality] = useState("");
++  const [style, setStyle] = useState("");
++  const [examples, setExamples] = useState("");
++  const [voice, setVoice] = useState(VOICES[0]!);
++  const [picture, setPicture] = useState<string | null>(null);
++  const [problem, setProblem] = useState<string | null>(null);
++  const [busy, setBusy] = useState(false);
++  const file = useRef<HTMLInputElement>(null);
++
++  const fillFrom = (card: CardFields) => {
++    setName(card.name);
++    setPersonality(card.personality);
++    setStyle(card.style);
++    setExamples(card.examples.join("\n"));
++  };
++  const read = async (picked: File | undefined) => {
++    if (picked === undefined) return;
++    setProblem(null);
++    if (picked.size > MOST_FILE) return setProblem(gt`That file is over 8 MB.`);
++    try {
++      if (picked.type === "application/json" || picked.name.toLowerCase().endsWith(".json")) {
++        const card = parseCard(JSON.parse(await picked.text()));
++        if (card === null) throw new Error(gt`That file has no character in it.`);
++        return fillFrom(card);
++      }
++      if (!picked.type.startsWith("image/"))
++        throw new Error(gt`Pick a picture, a PNG card or a JSON card.`);
++      if (picked.type === "image/png") {
++        const card = cardInPng(new Uint8Array(await picked.arrayBuffer()));
++        if (card !== null) fillFrom(card);
++      }
++      setPicture(await shrink(picked));
++      if (name === "") setName(picked.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 40));
++    } catch (error) {
++      setProblem(error instanceof Error ? error.message : String(error));
++    }
++  };
++  const save = async () => {
++    if (name.trim() === "" || personality.trim() === "") return;
++    setBusy(true);
++    try {
++      const id = await importCharacter(target, {
++        name,
++        personality,
++        style,
++        examples: examples.split(/\r?\n/),
++        voice,
++        picture,
++      });
++      onImported(id);
++      onClose();
++    } catch (error) {
++      setProblem(error instanceof Error ? error.message : String(error));
++      setBusy(false);
++    }
++  };
++
++  return (
++    <Dialog
++      open
++      onOpenChange={(open) => {
++        if (!open) onClose();
++      }}
++    >
++      <DialogPopup className="sm:max-w-lg">
++        <form
++          className="flex min-h-0 flex-col"
++          onSubmit={(event) => {
++            event.preventDefault();
++            void save();
++          }}
++        >
++          <DialogHeader>
++            <DialogTitle>{gt`Import a character`}</DialogTitle>
++            <DialogDescription>
++              <T>
++                A picture or a character card (PNG or JSON) fills this in. The character stays on
++                this computer, in Scratch.
++              </T>
++            </DialogDescription>
++          </DialogHeader>
++          <DialogPanel>
++            <div className="flex flex-col gap-3">
++              <div className="flex items-center gap-3">
++                <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40">
++                  {picture !== null ? (
++                    <img
++                      src={picture}
++                      alt={gt`The character's picture`}
++                      className="size-full object-contain"
++                    />
++                  ) : null}
++                </div>
++                <div className="flex flex-col gap-1">
++                  <input
++                    ref={file}
++                    type="file"
++                    accept=".png,.jpg,.jpeg,.webp,.gif,.json,image/*,application/json"
++                    hidden
++                    onChange={(event) => {
++                      void read(event.target.files?.[0]);
++                      event.target.value = "";
++                    }}
++                  />
++                  <Button
++                    type="button"
++                    size="sm"
++                    variant="outline"
++                    onClick={() => file.current?.click()}
++                  >
++                    <UploadIcon aria-hidden />
++                    {gt`Picture or card`}
++                  </Button>
++                  <span className="text-xs text-muted-foreground">{gt`PNG, JPG, WebP, GIF or JSON`}</span>
++                </div>
++              </div>
++              <label className="flex flex-col gap-1 text-sm">
++                {gt`Name`}
++                <Input
++                  value={name}
++                  onChange={(event) => setName(event.target.value)}
++                  maxLength={40}
++                  required
++                />
++              </label>
++              <label className="flex flex-col gap-1 text-sm">
++                {gt`Personality`}
++                <Textarea
++                  value={personality}
++                  onChange={(event) => setPersonality(event.target.value)}
++                  placeholder={gt`Who they are: cheerful and bossy, a sleepy genius, a strict but kind teacher...`}
++                  rows={3}
++                  required
++                />
++              </label>
++              <label className="flex flex-col gap-1 text-sm">
++                {gt`Speech style`}
++                <Textarea
++                  value={style}
++                  onChange={(event) => setStyle(event.target.value)}
++                  placeholder={gt`How they talk: short bursts, lots of "ehehe", ends lines with "desu", never says sorry...`}
++                  rows={2}
++                />
++              </label>
++              <label className="flex flex-col gap-1 text-sm">
++                {gt`Example lines, one per line (up to 4)`}
++                <Textarea
++                  value={examples}
++                  onChange={(event) => setExamples(event.target.value)}
++                  rows={3}
++                />
++              </label>
++              <label className="flex items-center justify-between gap-2 text-sm">
++                {gt`Voice`}
++                <select
++                  value={voice}
++                  onChange={(event) => setVoice(event.target.value)}
++                  className="h-8 rounded-md border border-input bg-background px-2 text-sm"
++                >
++                  {VOICES.map((each) => (
++                    <option key={each} value={each}>
++                      {each}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              {problem !== null ? (
++                <p role="alert" className="text-sm text-destructive">
++                  {problem}
++                </p>
++              ) : null}
++            </div>
++          </DialogPanel>
++          <DialogFooter>
++            <DialogClose render={<Button type="button" variant="outline" />}>
++              <T>Cancel</T>
++            </DialogClose>
++            <Button
++              type="submit"
++              disabled={busy || name.trim() === "" || personality.trim() === ""}
++            >
++              {busy ? gt`Importing...` : gt`Import`}
++            </Button>
++          </DialogFooter>
++        </form>
++      </DialogPopup>
++    </Dialog>
++  );
++}
 diff --git a/apps/web/src/mods/builtin/sidekick/SidekickWindow.tsx b/apps/web/src/mods/builtin/sidekick/SidekickWindow.tsx
 new file mode 100644
-index 0000000000..bb7f5eabb9
+index 0000000000..3f2439bf21
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/sidekick/SidekickWindow.tsx
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,508 @@
 +/**
 + * /sidekick: a character on top of the message box who explains what the session did so far, and
 + * then each new reply, with a small diagram when there is something to draw. The chat itself goes
@@ -56962,6 +57221,7 @@ index 0000000000..bb7f5eabb9
 +import { GlassPane } from "../wallpaper/GlassPane";
 +import { askModel, readConversation } from "./brain";
 +import { BUILT_IN, openCharacterFolder, scanCharacters, useCharacters } from "./characters";
++import { ImportCharacter } from "./ImportCharacter";
 +import { Portrait } from "./portrait";
 +import { buildPrompt, exchangesOf, parseLine, type Line } from "./script";
 +import { closeSidekick, saveSidekick, useSidekickStore } from "./store";
@@ -57084,6 +57344,7 @@ index 0000000000..bb7f5eabb9
 +  const [turn, setTurn] = useState(0);
 +  const [install, setInstall] = useState<Install>(null);
 +  const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
++  const [importing, setImporting] = useState(false);
 +  const canvas = useRef<HTMLCanvasElement>(null);
 +  const kept = useRef<{
 +    portrait: Portrait | null;
@@ -57365,6 +57626,11 @@ index 0000000000..bb7f5eabb9
 +                <T>RVC voice conversion</T>
 +              </MenuCheckboxItem>
 +              {folderTarget === null ? null : (
++                <MenuItem onClick={() => setImporting(true)}>
++                  <T>Import a character...</T>
++                </MenuItem>
++              )}
++              {folderTarget === null ? null : (
 +                <MenuItem
 +                  onClick={() =>
 +                    void openCharacterFolder(folderTarget, character).catch((error: unknown) =>
@@ -57421,6 +57687,13 @@ index 0000000000..bb7f5eabb9
 +          </div>
 +        )}
 +      </div>
++      {importing && folderTarget !== null ? (
++        <ImportCharacter
++          target={folderTarget}
++          onClose={() => setImporting(false)}
++          onImported={choose}
++        />
++      ) : null}
 +    </section>
 +  );
 +}
@@ -57500,20 +57773,215 @@ index 0000000000..d8e3ff32ea
 +  if (answer?.message?.content) return answer.message.content;
 +  throw new Error(`Ollama did not answer. Is it installed, with the model ${model}?`);
 +}
+diff --git a/apps/web/src/mods/builtin/sidekick/card.test.ts b/apps/web/src/mods/builtin/sidekick/card.test.ts
+new file mode 100644
+index 0000000000..d0ba7bcea6
+--- /dev/null
++++ b/apps/web/src/mods/builtin/sidekick/card.test.ts
+@@ -0,0 +1,70 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { cardInPng, parseCard, pngText } from "./card";
++
++const chunk = (type: string, body: Uint8Array) => {
++  const out = new Uint8Array(12 + body.length);
++  new DataView(out.buffer).setUint32(0, body.length);
++  out.set(
++    [...type].map((c) => c.charCodeAt(0)),
++    4,
++  );
++  out.set(body, 8);
++  return out;
++};
++const png = (...parts: Uint8Array[]) => {
++  const head = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
++  const all = [head, ...parts, chunk("IEND", new Uint8Array())];
++  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
++  let at = 0;
++  for (const part of all) {
++    out.set(part, at);
++    at += part.length;
++  }
++  return out;
++};
++const latin = (value: string) => Uint8Array.from(value, (c) => c.charCodeAt(0));
++
++describe("character import", () => {
++  it("reads our own character.json shape", () => {
++    const card = parseCard({
++      name: "Nami",
++      personality: "Bold navigator",
++      style: "Says 'ahoy'",
++      examples: ["Ahoy!"],
++    });
++    expect(card).toEqual({
++      name: "Nami",
++      personality: "Bold navigator",
++      style: "Says 'ahoy'",
++      examples: ["Ahoy!"],
++    });
++  });
++
++  it("reads a V2 card, filling in names and taking the character's sample lines", () => {
++    const card = parseCard({
++      spec: "chara_card_v2",
++      data: {
++        name: "Rin",
++        description: "{{char}} is a calm librarian.",
++        personality: "quiet, exact",
++        first_mes: "Welcome, {{user}}.",
++        mes_example: "<START>\n{{user}}: hi\n{{char}}: ...Shh. This is a library.",
++      },
++    });
++    expect(card?.personality).toContain("Rin is a calm librarian.");
++    expect(card?.examples).toEqual(["Welcome, you.", "...Shh. This is a library."]);
++    expect(parseCard({ description: "no name" })).toBeNull();
++  });
++
++  it("finds a card inside a PNG", () => {
++    const json = JSON.stringify({
++      spec: "chara_card_v2",
++      data: { name: "Aoi", description: "cheerful" },
++    });
++    const bytes = png(chunk("tEXt", latin(`chara\0${btoa(json)}`)));
++    expect(pngText(bytes).chara).toBeDefined();
++    expect(cardInPng(bytes)?.name).toBe("Aoi");
++    expect(cardInPng(new Uint8Array([1, 2, 3]))).toBeNull();
++  });
++});
+diff --git a/apps/web/src/mods/builtin/sidekick/card.ts b/apps/web/src/mods/builtin/sidekick/card.ts
+new file mode 100644
+index 0000000000..b2115942c6
+--- /dev/null
++++ b/apps/web/src/mods/builtin/sidekick/card.ts
+@@ -0,0 +1,111 @@
++// [cheesecake] reads a character from a file: our own character.json, or a character card (V1, V2, V3) as JSON or inside a PNG
++export interface CardFields {
++  readonly name: string;
++  readonly personality: string;
++  readonly style: string;
++  readonly examples: readonly string[];
++}
++
++const record = (value: unknown): Record<string, unknown> =>
++  typeof value === "object" && value !== null && !Array.isArray(value)
++    ? (value as Record<string, unknown>)
++    : {};
++const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
++
++/** {{char}} and {{user}} as a model reads them in a prompt. */
++const fill = (value: string, name: string) =>
++  value.replace(/\{\{char\}\}|<BOT>/gi, name).replace(/\{\{user\}\}|<USER>/gi, "you");
++
++/** The character's own lines from a card's sample chat, first message included. */
++function linesOf(sample: string, first: string, name: string): string[] {
++  const lines = sample
++    .split(/\r?\n/)
++    .map((line) => line.trim())
++    .filter(
++      (line) =>
++        /^(\{\{char\}\}|<BOT>)\s*:/i.test(line) ||
++        line.toLowerCase().startsWith(`${name.toLowerCase()}:`),
++    )
++    .map((line) => line.slice(line.indexOf(":") + 1).trim());
++  return [first, ...lines]
++    .map((line) => fill(line, name).replace(/\s+/g, " ").trim())
++    .filter((line) => line.length > 0)
++    .map((line) => (line.length > 300 ? `${line.slice(0, 299)}…` : line))
++    .slice(0, 4);
++}
++
++export function parseCard(value: unknown): CardFields | null {
++  const top = record(value);
++  const data =
++    top.data !== undefined && /chara_card_v[23]/.test(text(top.spec)) ? record(top.data) : top;
++  const name = text(data.name).slice(0, 40);
++  if (name === "") return null;
++  const description = fill(text(data.description), name);
++  const personality = fill(text(data.personality), name);
++  const ownStyle = text(data.style);
++  const scenario = fill(text(data.scenario), name);
++  const examples = Array.isArray(data.examples)
++    ? data.examples
++        .map(text)
++        .filter((line) => line !== "")
++        .slice(0, 4)
++    : linesOf(text(data.mes_example), text(data.first_mes), name);
++  return {
++    name,
++    personality: [description, personality, scenario]
++      .filter((part) => part !== "")
++      .join("\n")
++      .slice(0, 1500),
++    style: (ownStyle || (examples.length > 0 ? `Speaks like in the example lines.` : "")).slice(
++      0,
++      800,
++    ),
++    examples,
++  };
++}
++
++const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
++
++/** tEXt chunks of a PNG by keyword; character cards keep their JSON in "chara" or "ccv3", base64. */
++export function pngText(bytes: Uint8Array): Record<string, string> {
++  if (!PNG.every((byte, at) => bytes[at] === byte)) return {};
++  const found: Record<string, string> = {};
++  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++  let at = 8;
++  while (at + 12 <= bytes.length) {
++    const length = view.getUint32(at);
++    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
++    const body = bytes.subarray(at + 8, at + 8 + length);
++    if (type === "tEXt") {
++      const zero = body.indexOf(0);
++      if (zero > 0)
++        found[String.fromCharCode(...body.subarray(0, zero))] = String.fromCharCode(
++          ...body.subarray(zero + 1),
++        );
++    }
++    if (type === "IEND") break;
++    at += 12 + length;
++  }
++  return found;
++}
++
++const fromBase64 = (value: string) => {
++  const raw = atob(value.trim());
++  return new TextDecoder().decode(Uint8Array.from(raw, (char) => char.charCodeAt(0)));
++};
++
++/** A card inside a PNG, or `null` when the picture has none. */
++export function cardInPng(bytes: Uint8Array): CardFields | null {
++  const chunks = pngText(bytes);
++  for (const key of ["ccv3", "chara"]) {
++    const value = chunks[key];
++    if (value === undefined) continue;
++    try {
++      const card = parseCard(JSON.parse(fromBase64(value)));
++      if (card !== null) return card;
++    } catch {
++      // [cheesecake] a broken chunk: try the next one
++    }
++  }
++  return null;
++}
 diff --git a/apps/web/src/mods/builtin/sidekick/characters.ts b/apps/web/src/mods/builtin/sidekick/characters.ts
 new file mode 100644
-index 0000000000..0b400ac7de
+index 0000000000..ac3dd44e27
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/sidekick/characters.ts
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,393 @@
 +/** Who can sit beside the chat: the built-in characters and the user's own from the Scratch folder. */
 +import { create } from "zustand";
 +
 +import {
 +  listFolders,
 +  openFolder,
++  openScratch,
 +  readText,
 +  useFolders,
++  writeText,
 +  type FolderTarget,
 +} from "../wallpaper/folderWallpapers";
 +
@@ -57560,6 +58028,10 @@ index 0000000000..0b400ac7de
 +  readonly pitch: number;
 +  readonly look: Look;
 +  readonly art: Art | null;
++  /** How the character speaks: catchphrases, rhythm, quirks. Written into the prompt beside the personality. */
++  readonly style?: string;
++  /** An imported picture as a data URL, drawn instead of the text art. */
++  readonly picture?: string | null;
 +}
 +
 +export const BUILT_IN: readonly Character[] = [
@@ -57682,7 +58154,12 @@ index 0000000000..0b400ac7de
 +  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 +
 +/** `null` for a file that is no JSON. What is missing or wrong comes from Hikari. */
-+export function parseCharacter(folder: string, raw: string, art: Art | null): Character | null {
++export function parseCharacter(
++  folder: string,
++  raw: string,
++  art: Art | null,
++  picture: string | null = null,
++): Character | null {
 +  let saved: Record<string, unknown>;
 +  try {
 +    saved = record(JSON.parse(raw));
@@ -57713,8 +58190,18 @@ index 0000000000..0b400ac7de
 +      suitColor: typeof look.suitColor === "string" ? color(look.suitColor, "#e01f2d") : null,
 +    },
 +    art,
++    style: text(saved.style, 800) ?? "",
++    picture,
 +  };
 +}
++
++// [cheesecake] only small pictures, as data URLs, so nothing but a picture can come in
++const PICTURE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
++export const MAX_PICTURE = 3_000_000;
++export const safePicture = (raw: string | null): string | null => {
++  const value = raw?.trim() ?? "";
++  return value.length <= MAX_PICTURE && PICTURE.test(value) ? value : null;
++};
 +
 +export const useCharacters = create<{ readonly list: readonly Character[] }>(() => ({
 +  list: BUILT_IN,
@@ -57726,20 +58213,67 @@ index 0000000000..0b400ac7de
 +  const own = await Promise.all(
 +    folders.slice(0, MOST_CHARACTERS).map(async (folder) => {
 +      const read = (file: string) => readText(target, `${CHARACTERS_FOLDER}/${folder}/${file}`);
-+      const [settings, idle, talk, blink] = await Promise.all([
++      const [settings, idle, talk, blink, picture] = await Promise.all([
 +        read("character.json"),
 +        read("idle.txt"),
 +        read("talk.txt"),
 +        read("blink.txt"),
++        read("picture.txt"),
 +      ]);
 +      if (settings === null) return null;
 +      const cut = (art: string | null) => art?.slice(0, MAX_ART) ?? idle!.slice(0, MAX_ART);
 +      const art = idle ? { idle: cut(idle), talk: cut(talk), blink: cut(blink) } : null;
-+      return parseCharacter(folder, settings, art);
++      return parseCharacter(folder, settings, art, safePicture(picture));
 +    }),
 +  );
 +  if (useFolders.getState().target !== target) return;
 +  useCharacters.setState({ list: [...BUILT_IN, ...own.filter((each) => each !== null)] });
++}
++
++export interface Draft {
++  readonly name: string;
++  readonly personality: string;
++  readonly style: string;
++  readonly examples: readonly string[];
++  readonly voice: string;
++  readonly picture: string | null;
++}
++
++const slug = (name: string) =>
++  name
++    .normalize("NFKD")
++    .replace(/[^\w\s-]/g, "")
++    .trim()
++    .replace(/\s+/g, "-")
++    .slice(0, 32) || "character";
++
++/** Saves an imported character in Scratch, beside the others; it stays on this computer. */
++export async function importCharacter(target: FolderTarget, draft: Draft): Promise<string> {
++  await openScratch(target);
++  const taken = new Set((await listFolders(target, CHARACTERS_FOLDER)) ?? []);
++  const base = slug(draft.name);
++  let folder = base;
++  for (let n = 2; taken.has(folder); n++) folder = `${base}-${n}`;
++  const saved = {
++    name: draft.name.trim().slice(0, 40),
++    personality: draft.personality.trim().slice(0, 1500),
++    style: draft.style.trim().slice(0, 800),
++    examples: draft.examples
++      .map((line) => line.trim().slice(0, 300))
++      .filter((line) => line !== "")
++      .slice(0, 4),
++    voice: draft.voice,
++  };
++  await writeText(
++    target,
++    `${CHARACTERS_FOLDER}/${folder}/character.json`,
++    `${JSON.stringify(saved, null, 2)}\n`,
++  );
++  const picture = safePicture(draft.picture);
++  if (picture !== null)
++    await writeText(target, `${CHARACTERS_FOLDER}/${folder}/picture.txt`, picture);
++  await scanCharacters(target);
++  return `folder:${folder}`;
 +}
 +
 +const GUIDE = `# Sidekicks
@@ -57750,7 +58284,8 @@ index 0000000000..0b400ac7de
 +| Setting | Meaning |
 +|---|---|
 +| \`name\` | shown in the window |
-+| \`personality\` | how the character talks, in your own words |
++| \`personality\` | who the character is, in your own words |
++| \`style\` | how the character speaks: catchphrases, rhythm, quirks |
 +| \`examples\` | up to 4 lines the character could say; these shape the style the most |
 +| \`voice\` | a Kokoro voice: \`af_heart\`, \`af_bella\`, \`af_nicole\`, \`af_sarah\`, \`af_sky\`, \`af_nova\`, \`bf_emma\`, \`bf_lily\`, \`am_puck\`, \`am_michael\`, \`bm_george\` and more |
 +| \`voicevox.style\`, \`voicevox.name\` | the VOICEVOX style number and voice name for Japanese; the numbers are at http://127.0.0.1:50021/speakers while VOICEVOX is open |
@@ -57763,7 +58298,8 @@ index 0000000000..0b400ac7de
 +\`model.txt\` names the Ollama model that writes the words. It must be downloaded: \`ollama pull <name>\`.
 +\`ask.json\` and \`answer.json\` hold the last question and answer, and are written again each time.
 +
-+To draw the character yourself, put text art in \`idle.txt\`, and if you like \`talk.txt\` (mouth open)
++Import a character from the character menu with a picture, a character card (PNG or JSON) or just a name
++and a personality; it lands here as a folder with \`picture.txt\`. To draw the character yourself, put text art in \`idle.txt\`, and if you like \`talk.txt\` (mouth open)
 +and \`blink.txt\` (eyes shut) beside \`character.json\`. All three should be the same size.
 +`;
 +
@@ -57843,10 +58379,10 @@ index 0000000000..f8d288d687
 +}
 diff --git a/apps/web/src/mods/builtin/sidekick/portrait.ts b/apps/web/src/mods/builtin/sidekick/portrait.ts
 new file mode 100644
-index 0000000000..5e751a7c0f
+index 0000000000..144c08c7d2
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/sidekick/portrait.ts
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,224 @@
 +/** Draws a character as text: the Claude mascot in large flat pixels, each two characters wide. */
 +import { MONO } from "../taiko/ascii";
 +import type { Character, Look } from "./characters";
@@ -57955,6 +58491,9 @@ index 0000000000..5e751a7c0f
 +  smug: ["=", "="],
 +};
 +
++// [cheesecake] imported pictures, decoded once and kept for every portrait
++const pictures = new Map<string, HTMLImageElement>();
++
 +export class Portrait {
 +  private readonly pen: CanvasRenderingContext2D;
 +  private shown = "";
@@ -57963,12 +58502,44 @@ index 0000000000..5e751a7c0f
 +    this.pen = canvas.getContext("2d")!;
 +  }
 +
++  /** An imported picture: a small bob while talking, a squint on a blink. Draws again once it has loaded. */
++  private picture(url: string, pose: Pose, scale: number, again: () => void): void {
++    let image = pictures.get(url);
++    if (image === undefined) {
++      image = new Image();
++      image.src = url;
++      pictures.set(url, image);
++    }
++    if (!image.complete) {
++      image.addEventListener("load", again, { once: true });
++      return;
++    }
++    const side = 26 * 12 * scale;
++    this.canvas.width = Math.ceil(side);
++    this.canvas.height = Math.ceil(side);
++    const fit = Math.min(side / image.naturalWidth, side / image.naturalHeight);
++    const wide = image.naturalWidth * fit;
++    const tall = image.naturalHeight * fit;
++    const lift = pose.mouth > 0 ? side * 0.015 * (1 + pose.mouth) : 0;
++    const squash = pose.blink ? 0.985 : 1;
++    this.pen.imageSmoothingEnabled = wide <= image.naturalWidth * 2;
++    this.pen.drawImage(image, (side - wide) / 2, side - tall * squash - lift, wide, tall * squash);
++  }
++
 +  /** Draws only when something changed. The mouth has three steps. */
-+  draw({ id, look, art }: Character, pose: Pose, light: boolean, scale: number): void {
++  draw(character: Character, pose: Pose, light: boolean, scale: number): void {
++    const { id, look, art, picture } = character;
 +    const mouth = Math.round(pose.mouth * 2) / 2;
 +    const key = [id, pose.mood, mouth, pose.blink, pose.thinking, light, scale].join();
 +    if (key === this.shown) return;
 +    this.shown = key;
++    if (picture) {
++      this.picture(picture, { ...pose, mouth }, scale, () => {
++        this.shown = "";
++        this.draw(character, pose, light, scale);
++      });
++      return;
++    }
 +    const { pen } = this;
 +    const letter = LETTER_PX * scale;
 +    pen.font = `bold ${letter}px ${MONO}`;
@@ -58486,10 +59057,10 @@ index 0000000000..98a1b7b3f7
 +});
 diff --git a/apps/web/src/mods/builtin/sidekick/script.ts b/apps/web/src/mods/builtin/sidekick/script.ts
 new file mode 100644
-index 0000000000..957d5b2277
+index 0000000000..2116ef478f
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/sidekick/script.ts
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,155 @@
 +/** What the character is asked, and how its answer is read. */
 +import type { Character } from "./characters";
 +
@@ -58543,7 +59114,12 @@ index 0000000000..957d5b2277
 +}
 +
 +export function buildPrompt(
-+  { name, personality, examples }: Pick<Character, "name" | "personality" | "examples">,
++  {
++    name,
++    personality,
++    examples,
++    style,
++  }: Pick<Character, "name" | "personality" | "examples" | "style">,
 +  exchanges: readonly Exchange[],
 +  lastLine: string,
 +  japanese: boolean,
@@ -58563,7 +59139,7 @@ index 0000000000..957d5b2277
 +
 +You are ${name}, a small mascot with an anime personality who stands by this chat and teaches, like a friend who makes hard topics easy.
 +Personality: ${personality}
-+${examples.length === 0 ? "" : `Lines in your manner, about other topics (copy the manner, never the facts):\n${examples.map((line) => `- ${line}`).join("\n")}\n`}
++${style ? `How you speak: ${style}\n` : ""}${examples.length === 0 ? "" : `Lines in your manner, about other topics (copy the manner, never the facts):\n${examples.map((line) => `- ${line}`).join("\n")}\n`}
 +Tell the user in your own voice what is in ${latest}: the main point first, with its reason, and what the user must do next, if anything.
 +- Somebody who only hears you must learn the actual content. Keep every fact, number and warning right, and add none.
 +- Sound like ${name} all the way through: catchwords, exclamations and quirks, never neutral.
