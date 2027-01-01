@@ -8,7 +8,7 @@ Only the desktop shell is Rust. The interface is about 456,000 lines of TypeScri
 
 - Windows 11 with WebView2 (built in)
 - Rust (version in `rust-toolchain.toml`) and Node.js, both on `PATH`
-- the T3 Code checkout in `../../t3code-mata` with its packages installed and the web interface built (`apps/web/dist`)
+- the T3 Code checkout in `../../../t3code-mata` with its packages installed and the web interface built (`apps/web/dist`)
 
 ## Build and start
 

@@ -6,7 +6,7 @@ target=$(dirname "$(dirname "$here")")/t3code-zenith
 version=0.1.18
 
 for tool in git node npx; do
-  command -v "$tool" > /dev/null || { echo "$tool is missing. See docs/Setup.md." >&2; exit 1; }
+  command -v "$tool" > /dev/null || { echo "$tool is missing. See README.md." >&2; exit 1; }
 done
 [ ! -e "$target" ] || { echo "$target already exists. Rename or remove it first." >&2; exit 1; }
 git -c core.autocrlf=false clone --filter=blob:none --single-branch -b "v$version" https://github.com/pingdotgg/t3code.git "$target"

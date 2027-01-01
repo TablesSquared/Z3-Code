@@ -2,6 +2,10 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## Unreleased
+
+- **Repository:** folders regrouped: `t3-build/` is now `build/`; `desktop-rust/` and `native/` are under `apps/`; `doom/` and `stems/` under `engines/`; `ascii-profile/` under `tools/`; `theme/` and the screenshots under `assets/`. Paths in the scripts and the Rust app follow. The detailed docs are no longer in this repository.
+
 ## v1.6.0, 2027-01-01 (T3 Code 0.1.18)
 
 - **Agents page, four columns:** Needs you, Working, Testing and Done. A working agent moves to Testing while its newest step runs tests (vitest, pytest, `cargo test` and the like).

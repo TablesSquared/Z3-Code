@@ -2,11 +2,11 @@
 
 A personal build of [T3 Code](https://github.com/pingdotgg/t3code) and the tools around it. Public, and still being tuned.
 
-![Koi pond behind clear glass panels](docs/images/koi.webp)
+![Koi pond behind clear glass panels](assets/images/koi.webp)
 
 ## Install
 
-For Windows and Linux: [docs/Setup.md](docs/Setup.md) builds it from T3 Code 0.1.18 and `t3-build/zenith.patch`, and lists the parts that only run on Windows. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+For Windows and Linux: `build/build.ps1` (Windows) or `build/build.sh` (Linux) builds it from T3 Code 0.1.18 and `build/zenith.patch`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
@@ -14,48 +14,48 @@ For Windows and Linux: [docs/Setup.md](docs/Setup.md) builds it from T3 Code 0.1
 
 A second desktop for agents, so their tests stay off your screen:
 
-![A Windows program on the hidden desktop, inside the Environment tab](docs/images/environment.webp)
+![A Windows program on the hidden desktop, inside the Environment tab](assets/images/environment.webp)
 
 | Feature | In short |
 |---|---|
-| [Environment](docs/Features.md#environment) | A Linux desktop and, on Windows, a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
-| [Robot simulation](docs/Features.md#robot-simulation) | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
-| [Devices](docs/Features.md#devices) | Every linked computer on one page or beside the sandboxes in Environments: let agents work there, stop its chats, and open its screen over Tailscale |
-| [One-way link](docs/Features.md#one-way-link) | Link any computer, such as a Raspberry Pi, with a ten-minute link it opens itself; see a Linux desktop in Zenith and let agents work there |
-| [SSH hosts](docs/Features.md#ssh-hosts) | Add any SSH host, Linux, macOS or Windows, with a key Zenith makes; run commands there and let agents build and edit files on it |
-| [Studio](docs/Features.md#studio) | Plan, make and post short videos with your agents: one-prompt reels, remixes of winning posts, ideas, mockups, a week plan, results, a local voice with captions, graded Shorts from long footage and a weekly batch; off until switched on |
-| [GitHub](docs/Features.md#github) | Your repositories, their traffic kept past 14 days beside the days you sent your CV, and a map of any local repository with its imports, the files agents work on, and Open in VS Code; off until switched on |
-| [Captains](docs/Features.md#captains) | Long-lived threads with a face, a memory file and a crew |
-| [Calendar](docs/Features.md#calendar) | Your events and deadlines beside the agents' scheduled tasks |
-| [Usage](docs/Features.md#usage) | What is left of each plan, and what each skill, MCP server and subagent spends |
-| [Undo](docs/Features.md#undo-undo-and-redo) | `/undo` takes back the last message and the agent's file edits, not yours; `/redo` brings the files back |
-| [Account switcher](docs/Features.md#account-switcher-account) | A page to sign in several ChatGPT and Antigravity accounts; what is left of each account, and a switch in one click |
-| [Claude plugin bars](docs/Features.md#claude-plugin-bars) | The bars that Claude Code plugins draw, above the message box |
-| [Pages and shortcuts](docs/Features.md#pages-and-shortcuts) | A calm sidebar with the rest of the pages in one menu (`Alt+M`), shortcuts you can change, and the list of them on `Ctrl+/` |
-| [Mods](docs/Features.md#mods) | Your own commands, popups and corner companions in a sealed frame, from a folder, a zip or GitHub; one page switches every mod and addition on or off |
+| Environment | A Linux desktop and, on Windows, a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
+| Robot simulation | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
+| Devices | Every linked computer on one page or beside the sandboxes in Environments: let agents work there, stop its chats, and open its screen over Tailscale |
+| One-way link | Link any computer, such as a Raspberry Pi, with a ten-minute link it opens itself; see a Linux desktop in Zenith and let agents work there |
+| SSH hosts | Add any SSH host, Linux, macOS or Windows, with a key Zenith makes; run commands there and let agents build and edit files on it |
+| Studio | Plan, make and post short videos with your agents: one-prompt reels, remixes of winning posts, ideas, mockups, a week plan, results, a local voice with captions, graded Shorts from long footage and a weekly batch; off until switched on |
+| GitHub | Your repositories, their traffic kept past 14 days beside the days you sent your CV, and a map of any local repository with its imports, the files agents work on, and Open in VS Code; off until switched on |
+| Captains | Long-lived threads with a face, a memory file and a crew |
+| Calendar | Your events and deadlines beside the agents' scheduled tasks |
+| Usage | What is left of each plan, and what each skill, MCP server and subagent spends |
+| Undo | `/undo` takes back the last message and the agent's file edits, not yours; `/redo` brings the files back |
+| Account switcher | A page to sign in several ChatGPT and Antigravity accounts; what is left of each account, and a switch in one click |
+| Claude plugin bars | The bars that Claude Code plugins draw, above the message box |
+| Pages and shortcuts | A calm sidebar with the rest of the pages in one menu (`Alt+M`), shortcuts you can change, and the list of them on `Ctrl+/` |
+| Mods | Your own commands, popups and corner companions in a sealed frame, from a folder, a zip or GitHub; one page switches every mod and addition on or off |
 
 ### Look
 
 | Feature | In short |
 |---|---|
-| [Wallpaper engine](docs/Features.md#wallpaper-engine) | Pictures, glass panels, snow, koi, a black hole and your own scenes |
+| Wallpaper engine | Pictures, glass panels, snow, koi, a black hole and your own scenes |
 
 ### Play and listen
 
 A music player for Spotify, drawn in characters, and games to play while agents work:
 
-![The music player with a made-up song](docs/images/music.webp)
+![The music player with a made-up song](assets/images/music.webp)
 
 | | |
 |---|---|
-| ![Black hole](docs/images/black-hole.webp) Black hole | ![Drum game](docs/images/taiko.webp) `/taiko` |
-| ![Floor game](docs/images/chunithm.webp) `/chunithm` | ![Doom](docs/images/doom.webp) `/doom` |
+| ![Black hole](assets/images/black-hole.webp) Black hole | ![Drum game](assets/images/taiko.webp) `/taiko` |
+| ![Floor game](assets/images/chunithm.webp) `/chunithm` | ![Doom](assets/images/doom.webp) `/doom` |
 
 | Feature | In short |
 |---|---|
-| [Music player](docs/Features.md#music-player) | `/spotify`: controls, search, playlists, lyrics and a stem mixer |
-| [Sidekick](docs/Features.md#sidekick) | `/sidekick`: a character who explains each reply out loud, with a local model |
-| [Games](docs/Features.md#games) | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
+| Music player | `/spotify`: controls, search, playlists, lyrics and a stem mixer |
+| Sidekick | `/sidekick`: a character who explains each reply out loud, with a local model |
+| Games | `/taiko`, `/chunithm`, `/tetris`, `/touhou`, `/doom` and `/bad-apple` |
 
 Games, the player, the environment, Studio, GitHub, Devices and Agents load only when you open them.
 
@@ -65,15 +65,15 @@ Captains, Tasks, Notes and the keep-awake button come from the [`spaces` branch 
 
 | Folder | What it is |
 |---|---|
-| [`t3-build/`](t3-build) | `zenith.patch`: every change to the T3 Code interface (`files/`: its pictures and programs), and the scripts that build it: `build.ps1` for Windows, `build.sh` for Linux |
+| [`build/`](build) | `zenith.patch`: every change to the T3 Code interface (`files/`: its pictures and programs), and the scripts that build it: `build.ps1` for Windows, `build.sh` for Linux, `update.mjs` for a newer T3 Code |
 | [`mods/`](mods) | The mods that come with the app, and [how to make one](mods/README.md) |
-| [`theme/`](theme) | The Cloudbreaker Evening theme |
-| [`stems/`](stems) | The stem mixer: a program in Rust for Windows and Linux that turns vocals or instruments of the playing song down |
-| [`desktop-rust/`](desktop-rust) | Z3 Code, the desktop app with a Rust program in place of Electron (experimental) |
-| [`native/`](native) | A first try at a fully native interface with Rust and GPUI (experimental) |
-| [`doom/`](doom) | The Doom engine for `/doom`, with our changes |
-| [`ascii-profile/`](ascii-profile) | Turns one picture into an animated ASCII profile |
-| [`docs/`](docs) | [Setup](docs/Setup.md), [every feature in detail](docs/Features.md) and [the wallpaper engine](docs/Wallpaper.md) |
+| [`apps/desktop/`](apps/desktop) | Z3 Code, the desktop app with a Rust program in place of Electron (experimental) |
+| [`apps/native/`](apps/native) | A first try at a fully native interface with Rust and GPUI (experimental) |
+| [`engines/doom/`](engines/doom) | The Doom engine for `/doom`, with our changes |
+| [`engines/stems/`](engines/stems) | The stem mixer: a program in Rust for Windows and Linux that turns vocals or instruments of the playing song down |
+| [`tools/ascii-profile/`](tools/ascii-profile) | Turns one picture into an animated ASCII profile |
+| [`assets/`](assets) | The Cloudbreaker Evening theme and the screenshots |
+| [`licenses/`](licenses) | Licence texts of the code and art Z3 Code uses |
 
 The music player also has a repository of its own, [Z3-Music-Player](https://github.com/TablesSquared/Z3-Music-Player).
 
@@ -83,7 +83,7 @@ T3 Code: Electron, React 19, TypeScript, Tailwind 4, Zustand, Vite+, and a Node.
 
 ## Credits
 
-Z3 Code stands on other people's work. Licence texts are in [`licenses/`](licenses), [`doom/LICENSE`](doom/LICENSE) and [`desktop-rust/LICENSES.md`](desktop-rust/LICENSES.md).
+Z3 Code stands on other people's work. Licence texts are in [`licenses/`](licenses), [`engines/doom/LICENSE`](engines/doom/LICENSE) and [`apps/desktop/LICENSES.md`](apps/desktop/LICENSES.md).
 
 **Code in this repository, or that our code is built on**
 

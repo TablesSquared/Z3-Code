@@ -95,7 +95,7 @@ fn options() -> Result<Options, String> {
         .ok()
         .and_then(|exe| Some(exe.parent()?.join("resources")))
         .filter(|folder| folder.is_dir());
-    let source = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../t3code-mata"));
+    let source = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../t3code-mata"));
     // [cheesecake] made by build.ps1; starts much faster than the source
     let bundle = source.join("apps/server/build/rust/bin.mjs");
     let server = if bundle.is_file() {

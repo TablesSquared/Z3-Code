@@ -7,7 +7,7 @@ The engine behind `/doom`: the original Doom source, compiled to WebAssembly. Th
 Needs Python 3 and Zig as a Python package (`pip install ziglang`, built with 0.17.1).
 
 ```
-python build.py ../../t3code-mata/apps/web/src/mods/builtin/doom/doom.wasm
+python build.py ../../../t3code-mata/apps/web/src/mods/builtin/doom/doom.wasm
 ```
 
 ## The game's data

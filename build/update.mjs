@@ -1,4 +1,4 @@
-// [cheesecake] moves Zenith onto a newer T3 Code. See docs/Setup.md, "After a T3 Code update"
+// [cheesecake] moves Zenith onto a newer T3 Code. See README.md
 //   node update.mjs --check      does the newest nightly still fit? Changes nothing
 //   node update.mjs              merge the newest release, test and build it in a separate folder
 //   node update.mjs --continue   after conflicts were solved in that folder
