@@ -71,7 +71,7 @@ function finish(tag) {
   if (left !== "") stop(`Still in conflict:\n${left}\nSolve them, "git add" them, then run --continue.`);
   const web = path.join(WORK, "apps/web");
   const steps = [
-    [WORK, "npx -y pnpm@12.26.0 install --prefer-offline --ignore-scripts"],
+    [WORK, "npx -y pnpm@12.26.0 install --frozen-lockfile --prefer-offline --ignore-scripts"],
     [web, "npx --no-install vp test run src/mods src/zenithVersion.test.ts src/reactCompilerCoverage.test.ts"],
     [web, "npx --no-install vp build"],
   ];
@@ -115,7 +115,7 @@ if (mode === "--check") {
   fs.cpSync(built, LIVE, { recursive: true, filter: (file) => file !== path.join(built, "index.html") });
   fs.copyFileSync(path.join(built, "index.html"), path.join(LIVE, "index.html"));
   git(REPO, "merge", "--ff-only", branch);
-  run(REPO, "npx -y pnpm@12.26.0 install --prefer-offline --ignore-scripts");
+  run(REPO, "npx -y pnpm@12.26.0 install --frozen-lockfile --prefer-offline --ignore-scripts");
   console.log(`Zenith now runs on ${note.tag}. The old build is in ${kept}`);
 } else {
   let tag;

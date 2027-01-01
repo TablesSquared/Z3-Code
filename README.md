@@ -19,7 +19,8 @@ A second desktop for agents, so their tests stay off your screen:
 | Feature | In short |
 |---|---|
 | Environment | A Linux desktop and, on Windows, a hidden Windows desktop for agents: watch side by side, pop out, approve programs |
-| Robot simulation | MuJoCo and Gazebo inside the app, for you and your agents; off until switched on |
+| Zenith Robotics | MuJoCo and Gazebo live views, RL training runs with live curves, and a report from an agent when a run ends; off until switched on |
+| Take over | On Windows, a shortcut opens a small bar: an agent works in the window you were in with a coloured cursor, and asks before anything risky; off until switched on |
 | Devices | Every linked computer on one page or beside the sandboxes in Environments: let agents work there, stop its chats, and open its screen over Tailscale |
 | One-way link | Link any computer, such as a Raspberry Pi, with a ten-minute link it opens itself; see a Linux desktop in Zenith and let agents work there |
 | SSH hosts | Add any SSH host, Linux, macOS or Windows, with a key Zenith makes; run commands there and let agents build and edit files on it |

@@ -29,7 +29,7 @@ Needs Windows, the VS 2022 Build Tools and rustup. `rust-toolchain.toml` pins Ru
 # keep build output out of the source folder
 export CARGO_TARGET_DIR="$LOCALAPPDATA/t3-zenith/native-target"
 cargo test
-cargo build --release -j 16
+cargo build --release --locked -j 16
 "$CARGO_TARGET_DIR/release/t3-zenith-native.exe"
 ```
 

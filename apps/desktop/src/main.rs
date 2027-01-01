@@ -9,6 +9,7 @@ mod frame;
 mod helper;
 mod keys;
 mod menu;
+mod modframes;
 mod picture;
 mod popouts;
 mod server;
@@ -684,6 +685,7 @@ fn open_webview(
     dropped
         .listen(&webview.webview())
         .map_err(|e| e.to_string())?;
+    modframes::guard(&webview.webview()).map_err(|e| e.to_string())?;
     Ok(webview)
 }
 

@@ -12,6 +12,6 @@ try {
   '{"name":"undici","main":"index.cjs"}' | Set-Content "$undici\package.json"
 } finally { Pop-Location }
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\t3-zenith\desktop-rust-target" }
-cargo build --release --manifest-path "$PSScriptRoot\Cargo.toml"
+cargo build --release --locked --manifest-path "$PSScriptRoot\Cargo.toml"
 if ($LASTEXITCODE) { throw 'The app did not build.' }
 "$env:CARGO_TARGET_DIR\release\z3-code.exe"

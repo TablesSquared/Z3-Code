@@ -3,10 +3,13 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $target = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 't3code-zenith'
 $version = '0.1.18'
+# [cheesecake] the tag's commit, so a moved tag can't slip other code into the build
+$commit = '54edf6af83e72fefa86c2977afdd762b9075101c'
 
 if (Test-Path $target) { throw "$target already exists. Rename or remove it first." }
 git -c core.longpaths=true -c core.autocrlf=false clone --filter=blob:none --single-branch -b "v$version" https://github.com/pingdotgg/t3code.git $target
 git -C $target config core.longpaths true
+if ((git -C $target rev-parse HEAD) -ne $commit) { throw "The v$version tag no longer points at $commit. Stopped." }
 git -C $target -c core.autocrlf=false checkout -q -b zenith
 git -C $target apply --whitespace=nowarn (Join-Path $PSScriptRoot 'zenith.patch')
 # [cheesecake] pictures and doom.wasm are plain files, copied over the patched tree (not tested yet)

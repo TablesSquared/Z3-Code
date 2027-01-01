@@ -4,12 +4,15 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 target=$(dirname "$(dirname "$here")")/t3code-zenith
 version=0.1.18
+# [cheesecake] the tag's commit, so a moved tag can't slip other code into the build
+commit=54edf6af83e72fefa86c2977afdd762b9075101c
 
 for tool in git node npx; do
   command -v "$tool" > /dev/null || { echo "$tool is missing. See README.md." >&2; exit 1; }
 done
 [ ! -e "$target" ] || { echo "$target already exists. Rename or remove it first." >&2; exit 1; }
 git -c core.autocrlf=false clone --filter=blob:none --single-branch -b "v$version" https://github.com/pingdotgg/t3code.git "$target"
+[ "$(git -C "$target" rev-parse HEAD)" = "$commit" ] || { echo "The v$version tag no longer points at $commit. Stopped." >&2; exit 1; }
 git -C "$target" checkout -q -b zenith
 git -C "$target" apply --whitespace=nowarn "$here/zenith.patch"
 # [cheesecake] pictures and doom.wasm are plain files, copied over the patched tree
