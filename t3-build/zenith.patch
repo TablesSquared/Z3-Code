@@ -5852,20 +5852,28 @@ index 2c3f671ec0..ab76597adf 100644
          <QuitHoldOverlay />
 diff --git a/apps/web/src/agents/AgentCard.tsx b/apps/web/src/agents/AgentCard.tsx
 new file mode 100644
-index 0000000000..0334b72b46
+index 0000000000..e4199c4c9f
 --- /dev/null
 +++ b/apps/web/src/agents/AgentCard.tsx
-@@ -0,0 +1,188 @@
-+// [cheesecake] one card: title, project, provider, live line, steps, elapsed, tag
+@@ -0,0 +1,307 @@
++// [cheesecake] one card: mascot at work, title, tags, live line, progress with a finish estimate
 +import { useAtomValue } from "@effect/atom-react";
 +import { useGT } from "gt-react";
-+import { useEffect, useRef } from "react";
++import { useEffect, useRef, useState } from "react";
 +
-+import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 +import { sidebarProviderEntriesAtom } from "../components/Sidebar";
 +import { cn } from "../lib/utils";
-+import { isQuiet, type Card, type CardDetail, type Line } from "./board.logic";
-+import { markOnScreen } from "./useCardDetail";
++import {
++  isQuiet,
++  progressOf,
++  type Card,
++  type CardDetail,
++  type Kind,
++  type Line,
++} from "./board.logic";
++import { Mascot, type MascotState } from "./Mascot";
++import { mascotOf } from "./mascots";
++import { markOnScreen, useWindowHidden } from "./useCardDetail";
 +
 +export function elapsedText(from: string | null, now: number): string | null {
 +  if (from === null) return null;
@@ -5902,6 +5910,7 @@ index 0000000000..0334b72b46
 +    waiting: gt`waiting`,
 +    offline: gt`offline`,
 +    failed: gt`failed`,
++    paused: gt`paused`,
 +    limited: until === null ? gt`limited` : gt`limited until ${{ until }}`,
 +  }[card.tag];
 +  return (
@@ -5910,12 +5919,144 @@ index 0000000000..0334b72b46
 +        "shrink-0 rounded-md border px-1.5 text-2xs leading-5",
 +        card.tag === "failed"
 +          ? "border-destructive/40 text-destructive"
-+          : card.tag === "limited"
++          : card.tag === "limited" || card.tag === "paused"
 +            ? "border-warning/40 text-warning"
 +            : "border-border text-muted-foreground",
 +      )}
 +    >
 +      {text}
++    </span>
++  );
++}
++
++// [cheesecake] the kind of work in words, with a dot that is never the only sign
++const KIND_DOT: Record<Kind, string> = {
++  building: "bg-warning",
++  coding: "bg-info",
++  designing: "bg-primary",
++  ideating: "bg-success",
++};
++
++export function useKindText(): (kind: Kind | "testing") => string {
++  const gt = useGT();
++  return (kind) =>
++    ({
++      building: gt`building`,
++      coding: gt`coding`,
++      designing: gt`designing`,
++      ideating: gt`ideating`,
++      testing: gt`testing`,
++    })[kind];
++}
++
++export function Kinds({ kinds, testing }: { kinds: readonly Kind[]; testing: boolean }) {
++  const kindText = useKindText();
++  if (kinds.length === 0 && !testing) return null;
++  return (
++    <span className="flex flex-wrap gap-1">
++      {testing ? (
++        <span className="flex items-center gap-1 rounded-md bg-foreground/6 px-1.5 text-2xs leading-5">
++          <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
++          {kindText("testing")}
++        </span>
++      ) : null}
++      {kinds.map((kind) => (
++        <span
++          key={kind}
++          className="flex items-center gap-1 rounded-md bg-foreground/6 px-1.5 text-2xs leading-5"
++        >
++          <span className={cn("size-1.5 rounded-full", KIND_DOT[kind])} aria-hidden />
++          {kindText(kind)}
++        </span>
++      ))}
++    </span>
++  );
++}
++
++// [cheesecake] which picture the mascot shows for this card
++export function mascotStateOf(card: Card, detail: CardDetail | undefined): MascotState {
++  if (card.tag === "paused") return "paused";
++  if (card.column === "needs") return "waiting";
++  if (card.column === "done") return "done";
++  if (card.tag === "offline") return "idle";
++  return detail?.activity ?? "thinking";
++}
++
++export function useMascotLabel(): (state: MascotState) => string {
++  const gt = useGT();
++  return (state) =>
++    ({
++      typing: gt`typing code`,
++      hammer: gt`designing with a hammer`,
++      notes: gt`taking test notes`,
++      wrench: gt`building with a wrench`,
++      thinking: gt`thinking`,
++      waiting: gt`waiting for you`,
++      paused: gt`paused`,
++      done: gt`done`,
++      idle: gt`resting`,
++    })[state];
++}
++
++// [cheesecake] the agent's own step list drives the bar; the finish time only once a step is done
++export function ProgressLine({
++  card,
++  detail,
++  now,
++}: {
++  card: Card;
++  detail: CardDetail | undefined;
++  now: number;
++}) {
++  const gt = useGT();
++  const progress = progressOf(detail?.steps ?? null, card.startedAt, now);
++  const steps = detail?.steps ?? null;
++  const elapsed = card.column === "done" ? null : elapsedText(card.startedAt, now);
++  const running = card.column === "working" || card.column === "testing";
++  if (progress === null && elapsed === null) return null;
++  const finish =
++    progress?.finishAt == null
++      ? null
++      : new Date(progress.finishAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
++  return (
++    <span className="flex items-center gap-2 text-xs text-muted-foreground">
++      {progress !== null && steps !== null ? (
++        <>
++          <span
++            className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary"
++            role="progressbar"
++            aria-valuemin={0}
++            aria-valuemax={steps.total}
++            aria-valuenow={steps.done}
++            aria-label={gt`Steps done`}
++          >
++            <span
++              data-agent-progress
++              className="block h-full origin-left rounded-full bg-primary"
++              style={{ scale: `${progress.fraction} 1` }}
++            />
++          </span>
++          <span className="tabular-nums">
++            {finish === null
++              ? gt`${{ done: steps.done }} of ${{ total: steps.total }}`
++              : gt`${{ done: steps.done }} of ${{ total: steps.total }}, about ${{ finish }}`}
++          </span>
++        </>
++      ) : running && card.tag === null ? (
++        <span
++          className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-secondary"
++          role="progressbar"
++          aria-label={gt`Working, no step list to measure`}
++        >
++          <span
++            data-agent-indeterminate
++            className="absolute inset-y-0 w-1/3 rounded-full bg-primary/60"
++          />
++        </span>
++      ) : (
++        <span className="flex-1" />
++      )}
++      {elapsed !== null ? <span className="tabular-nums">{elapsed}</span> : null}
 +    </span>
 +  );
 +}
@@ -5939,7 +6080,10 @@ index 0000000000..0334b72b46
 +}) {
 +  const gt = useGT();
 +  const lineText = useLineText();
++  const mascotLabel = useMascotLabel();
 +  const ref = useRef<HTMLButtonElement>(null);
++  const [visible, setVisible] = useState(false);
++  const hidden = useWindowHidden();
 +  const entries = useAtomValue(sidebarProviderEntriesAtom);
 +  const provider = entries.get(card.thread.environmentId)?.get(card.thread.providerInstanceId);
 +  const { key } = card;
@@ -5950,9 +6094,11 @@ index 0000000000..0334b72b46
 +      markOnScreen(key, true);
 +      return () => markOnScreen(key, false);
 +    }
-+    const observer = new IntersectionObserver(([entry]) =>
-+      markOnScreen(key, entry?.isIntersecting ?? false),
-+    );
++    const observer = new IntersectionObserver(([entry]) => {
++      const seen = entry?.isIntersecting ?? false;
++      markOnScreen(key, seen);
++      setVisible(seen);
++    });
 +    observer.observe(element);
 +    return () => {
 +      observer.disconnect();
@@ -5960,8 +6106,8 @@ index 0000000000..0334b72b46
 +    };
 +  }, [key]);
 +  const quiet = isQuiet(card, detail, now);
-+  const elapsed = card.column === "done" ? null : elapsedText(card.startedAt, now);
-+  const steps = detail?.steps ?? null;
++  const state = mascotStateOf(card, detail);
++  const running = (card.column === "working" || card.column === "testing") && card.tag === null;
 +  const line =
 +    card.error ??
 +    (detail?.line ? lineText(detail.line) : null) ??
@@ -5974,83 +6120,56 @@ index 0000000000..0334b72b46
 +      aria-pressed={selected}
 +      onClick={() => onSelect(key)}
 +      className={cn(
-+        "flex w-full min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2 text-left outline-none transition-[scale] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-+        selected && "border-primary ring-1 ring-primary",
++        "flex w-full min-w-0 gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none transition-[scale,border-color] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
++        selected && "border-primary ring-1 ring-inset ring-primary",
 +      )}
 +    >
-+      <span className="flex min-w-0 items-center gap-2">
-+        {provider ? (
-+          <ProviderInstanceIcon
-+            driverKind={provider.driverKind}
-+            displayName={provider.displayName}
-+            accentColor={provider.accentColor}
-+            acpRegistryAgentId={provider.acpRegistryAgentId}
-+            acpRegistryIconUrl={provider.acpRegistryIconUrl}
-+            size="compact"
-+            iconClassName="opacity-70"
-+          />
++      <Mascot
++        id={mascotOf(card.thread.modelSelection?.model, provider?.driverKind)}
++        state={state}
++        live={running && visible && !hidden && !quiet}
++        size={36}
++        label={mascotLabel(state)}
++      />
++      <span className="flex min-w-0 flex-1 flex-col gap-1">
++        <span className="flex min-w-0 items-center gap-2">
++          <span className="min-w-0 flex-1 truncate font-medium">{card.thread.title}</span>
++          <Tag card={card} />
++        </span>
++        {project !== null || captain !== null ? (
++          <span className="truncate text-xs text-muted-foreground">
++            {[project, captain === null ? null : gt`crew of ${{ captain }}`]
++              .filter((part) => part !== null)
++              .join(" · ")}
++          </span>
 +        ) : null}
-+        <span className="min-w-0 flex-1 truncate font-medium">{card.thread.title}</span>
-+        <Tag card={card} />
++        {line !== null ? (
++          <span
++            className={cn(
++              "truncate text-xs",
++              card.error !== null
++                ? "text-destructive"
++                : quiet
++                  ? "text-warning"
++                  : "text-foreground/80",
++            )}
++          >
++            {line}
++          </span>
++        ) : null}
++        <Kinds kinds={detail?.kinds ?? []} testing={card.column === "testing"} />
++        <ProgressLine card={card} detail={detail} now={now} />
 +      </span>
-+      {project !== null || captain !== null ? (
-+        <span className="truncate text-xs text-muted-foreground">
-+          {[project, captain === null ? null : gt`crew of ${{ captain }}`]
-+            .filter((part) => part !== null)
-+            .join(" · ")}
-+        </span>
-+      ) : null}
-+      {line !== null ? (
-+        <span
-+          className={cn(
-+            "truncate text-xs",
-+            card.error !== null
-+              ? "text-destructive"
-+              : quiet
-+                ? "text-warning"
-+                : "text-foreground/80",
-+          )}
-+        >
-+          {line}
-+        </span>
-+      ) : null}
-+      {steps !== null || elapsed !== null ? (
-+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-+          {steps !== null && steps.total > 0 ? (
-+            <>
-+              <span
-+                className="h-1 flex-1 overflow-hidden rounded-full bg-secondary"
-+                role="progressbar"
-+                aria-valuemin={0}
-+                aria-valuemax={steps.total}
-+                aria-valuenow={steps.done}
-+                aria-label={gt`Steps done`}
-+              >
-+                <span
-+                  className="block h-full rounded-full bg-primary"
-+                  style={{ width: `${(steps.done / steps.total) * 100}%` }}
-+                />
-+              </span>
-+              <span className="tabular-nums">
-+                {gt`${{ done: steps.done }} of ${{ total: steps.total }}`}
-+              </span>
-+            </>
-+          ) : (
-+            <span className="flex-1" />
-+          )}
-+          {elapsed !== null ? <span className="tabular-nums">{elapsed}</span> : null}
-+        </span>
-+      ) : null}
 +    </button>
 +  );
 +}
 diff --git a/apps/web/src/agents/AgentLive.tsx b/apps/web/src/agents/AgentLive.tsx
 new file mode 100644
-index 0000000000..a00ab455b9
+index 0000000000..371127ca87
 --- /dev/null
 +++ b/apps/web/src/agents/AgentLive.tsx
-@@ -0,0 +1,307 @@
-+// [cheesecake] the chosen agent's work as it happens: diff, command output, slides or its question
+@@ -0,0 +1,446 @@
++// [cheesecake] the chosen agent's work as it happens, with its controls: diff, command output, slides or its question
 +import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 +import {
 +  isAtomCommandInterrupted,
@@ -6060,7 +6179,15 @@ index 0000000000..a00ab455b9
 +import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 +import { FileDiff } from "@pierre/diffs/react";
 +import { T, useGT, useMessages } from "gt-react";
-+import { EllipsisIcon, XIcon } from "lucide-react";
++import { useAtomValue } from "@effect/atom-react";
++import {
++  ArrowDownToLineIcon,
++  ArrowUpRightIcon,
++  PauseIcon,
++  PlayIcon,
++  SquareIcon,
++  XIcon,
++} from "lucide-react";
 +import { useLayoutEffect, useRef, useState } from "react";
 +
 +import { ApprovalText } from "../components/chat/ApprovalText";
@@ -6071,7 +6198,16 @@ index 0000000000..a00ab455b9
 +import { ComposerPendingApprovalActions } from "../components/chat/ComposerPendingApprovalActions";
 +import { DiffWorkerPoolProvider } from "../components/DiffWorkerPoolProvider";
 +import { Button } from "../components/ui/button";
-+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
++import {
++  AlertDialog,
++  AlertDialogClose,
++  AlertDialogDescription,
++  AlertDialogFooter,
++  AlertDialogHeader,
++  AlertDialogPopup,
++  AlertDialogTitle,
++} from "../components/ui/alert-dialog";
++import { sidebarProviderEntriesAtom } from "../components/Sidebar";
 +import { useRenderedAppearance } from "../hooks/useTheme";
 +import diffThemeCss from "../lib/diffTheme.css?inline";
 +import { getRenderablePatch, resolveFileDiffPath, useDiffThemeName } from "../lib/diffRendering";
@@ -6081,8 +6217,12 @@ index 0000000000..a00ab455b9
 +import { useEnvironmentScope } from "../state/session";
 +import { threadEnvironment } from "../state/threads";
 +import { useAtomCommand } from "../state/use-atom-command";
-+import { useLineText } from "./AgentCard";
-+import type { Card, Line } from "./board.logic";
++import { Kinds, mascotStateOf, ProgressLine, useLineText, useMascotLabel } from "./AgentCard";
++import type { Card, CardDetail } from "./board.logic";
++import { Mascot } from "./Mascot";
++import { mascotOf } from "./mascots";
++import { setPaused } from "./paused";
++import { useWindowHidden } from "./useCardDetail";
 +import { focusOf, nameOf, patchOf, recentEdits, tail, type LiveItem } from "./live.logic";
 +import { SlidePreview } from "./SlidePreview";
 +
@@ -6222,24 +6362,135 @@ index 0000000000..a00ab455b9
 +  );
 +}
 +
++// [cheesecake] pause, resume, terminate, follow and open: one toolbar, the risky one behind a question
++function Controls({
++  card,
++  follow,
++  onFollow,
++  onOpen,
++}: {
++  readonly card: Card;
++  readonly follow: boolean;
++  readonly onFollow: (on: boolean) => void;
++  readonly onOpen: () => void;
++}) {
++  const gt = useGT();
++  const { environmentId, id: threadId } = card.thread;
++  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
++  const stopSession = useAtomCommand(threadEnvironment.stopSession, { reportFailure: false });
++  const [asking, setAsking] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const running = (card.column === "working" || card.column === "testing") && card.tag !== "paused";
++  const paused = card.tag === "paused";
++  const pause = async () => {
++    setBusy(true);
++    const result = await interrupt({ environmentId, input: { threadId } });
++    if (result._tag !== "Failure") setPaused(card.key, true);
++    setBusy(false);
++  };
++  const terminate = async () => {
++    setAsking(false);
++    setBusy(true);
++    await interrupt({ environmentId, input: { threadId } });
++    await stopSession({ environmentId, input: { threadId } });
++    setPaused(card.key, false);
++    setBusy(false);
++  };
++  return (
++    <div
++      role="toolbar"
++      aria-label={gt`Agent controls`}
++      className="flex flex-wrap items-center gap-2"
++    >
++      <div className="flex items-center rounded-lg bg-foreground/6 p-0.5">
++        {paused ? (
++          <Button size="xs" variant="ghost" onClick={onOpen} title={gt`Resume it from the thread`}>
++            <PlayIcon aria-hidden />
++            {gt`Resume`}
++          </Button>
++        ) : (
++          <Button
++            size="xs"
++            variant="ghost"
++            disabled={!running || busy}
++            onClick={() => void pause()}
++          >
++            <PauseIcon aria-hidden />
++            {gt`Pause`}
++          </Button>
++        )}
++        <Button
++          size="xs"
++          variant="ghost-destructive"
++          disabled={!(running || paused) || busy}
++          onClick={() => setAsking(true)}
++        >
++          <SquareIcon aria-hidden />
++          {gt`Terminate`}
++        </Button>
++      </div>
++      <Button
++        size="xs"
++        variant="ghost"
++        aria-pressed={follow}
++        onClick={() => onFollow(!follow)}
++        title={gt`Keep new work in view`}
++      >
++        <ArrowDownToLineIcon aria-hidden />
++        {gt`Follow`}
++      </Button>
++      <Button size="xs" className="ml-auto" onClick={onOpen}>
++        {gt`Open thread`}
++        <ArrowUpRightIcon aria-hidden />
++      </Button>
++      <AlertDialog open={asking} onOpenChange={setAsking}>
++        <AlertDialogPopup>
++          <AlertDialogHeader>
++            <AlertDialogTitle>
++              <T>Terminate this agent?</T>
++            </AlertDialogTitle>
++            <AlertDialogDescription>
++              <T>It stops now and its session ends. The thread and the changes it made stay.</T>
++            </AlertDialogDescription>
++          </AlertDialogHeader>
++          <AlertDialogFooter>
++            <AlertDialogClose render={<Button variant="outline" />}>
++              <T>Cancel</T>
++            </AlertDialogClose>
++            <Button variant="destructive" onClick={() => void terminate()}>
++              <T>Terminate</T>
++            </Button>
++          </AlertDialogFooter>
++        </AlertDialogPopup>
++      </AlertDialog>
++    </div>
++  );
++}
++
 +export function AgentLive({
 +  card,
-+  line,
++  detail,
++  now,
 +  onOpen,
 +  onClose,
 +}: {
 +  readonly card: Card;
-+  readonly line: Line | null;
++  readonly detail: CardDetail | undefined;
++  readonly now: number;
 +  readonly onOpen: () => void;
 +  readonly onClose: () => void;
 +}) {
 +  const gt = useGT();
 +  const lineText = useLineText();
++  const mascotLabel = useMascotLabel();
++  const hidden = useWindowHidden();
++  const line = detail?.line ?? null;
 +  const { environmentId, id: threadId } = card.thread;
 +  const [ref] = useState(() => ({ environmentId, threadId }));
 +  const structure = useQuietThreadProjection(ref);
 +  const projects = useProjects();
-+  const stop = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
++  const entries = useAtomValue(sidebarProviderEntriesAtom);
++  const provider = entries.get(environmentId)?.get(card.thread.providerInstanceId);
 +  const projection = structure?.projection ?? null;
 +  const items = (projection?.turnItems ?? []) as readonly LiveItem[];
 +  const pending =
@@ -6252,61 +6503,68 @@ index 0000000000..a00ab455b9
 +  const shown =
 +    edits.find((item) => item.fileName === tab) ?? (focus?.kind === "edit" ? focus.item : null);
 +  const scroller = useRef<HTMLDivElement>(null);
-+  const follow = useRef(true);
++  const [follow, setFollow] = useState(true);
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Follow keeps new work in view until Q scrolls up
 +  useLayoutEffect(() => {
 +    const element = scroller.current;
-+    if (element !== null && follow.current) element.scrollTop = element.scrollHeight;
++    if (element !== null && follow) element.scrollTop = element.scrollHeight;
 +  });
-+  const cwd =
-+    card.thread.worktreePath ??
-+    projects.find(
-+      (project) => project.environmentId === environmentId && project.id === card.thread.projectId,
-+    )?.workspaceRoot ??
-+    null;
++  const project = projects.find(
++    (entry) => entry.environmentId === environmentId && entry.id === card.thread.projectId,
++  );
++  const cwd = card.thread.worktreePath ?? project?.workspaceRoot ?? null;
 +  const waiting = pending.approvals.length > 0 || pending.userInputs.length > 0;
++  const state = mascotStateOf(card, detail);
++  const model = card.thread.modelSelection?.model ?? provider?.displayName ?? null;
++  const running = (card.column === "working" || card.column === "testing") && card.tag === null;
 +  return (
 +    <section
++      data-agent-live
 +      aria-label={gt`Live view of ${{ title: card.thread.title }}`}
 +      className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-border bg-background"
 +    >
-+      <header className="flex items-center gap-2 border-b border-border px-3 py-2">
-+        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{card.thread.title}</h2>
-+        <Button size="xs" variant="ghost" onClick={onOpen}>
-+          {gt`Open thread`}
-+        </Button>
-+        <Menu>
-+          <MenuTrigger
-+            render={
-+              <Button size="icon-xs" variant="ghost" aria-label={gt`More`} title={gt`More`} />
-+            }
++      <header className="flex flex-col gap-3 border-b border-border p-4">
++        <div className="flex min-w-0 items-start gap-3">
++          <Mascot
++            id={mascotOf(card.thread.modelSelection?.model, provider?.driverKind)}
++            state={state}
++            live={running && !hidden}
++            size={48}
++            label={mascotLabel(state)}
++          />
++          <div className="flex min-w-0 flex-1 flex-col gap-1">
++            <h2 className="truncate text-sm font-semibold">{card.thread.title}</h2>
++            <p className="truncate text-xs text-muted-foreground">
++              {[model, project?.title ?? null, mascotLabel(state)]
++                .filter((part) => part !== null)
++                .join(" · ")}
++            </p>
++            <Kinds kinds={detail?.kinds ?? []} testing={card.column === "testing"} />
++          </div>
++          <Button
++            size="icon-xs"
++            variant="ghost"
++            aria-label={gt`Close`}
++            title={gt`Close`}
++            onClick={onClose}
 +          >
-+            <EllipsisIcon />
-+          </MenuTrigger>
-+          <MenuPopup align="end">
-+            <MenuItem
-+              disabled={card.column !== "working"}
-+              onClick={() => void stop({ environmentId, input: { threadId } })}
-+            >
-+              {gt`Stop agent`}
-+            </MenuItem>
-+          </MenuPopup>
-+        </Menu>
-+        <Button
-+          size="icon-xs"
-+          variant="ghost"
-+          aria-label={gt`Close`}
-+          title={gt`Close`}
-+          onClick={onClose}
-+        >
-+          <XIcon />
-+        </Button>
++            <XIcon />
++          </Button>
++        </div>
++        <ProgressLine card={card} detail={detail} now={now} />
++        {edits.length > 0 ? (
++          <p className="text-xs text-muted-foreground">
++            {gt`${{ count: edits.length }} files changed lately`}
++          </p>
++        ) : null}
++        <Controls card={card} follow={follow} onFollow={setFollow} onOpen={onOpen} />
 +      </header>
 +      <div
 +        ref={scroller}
 +        onScroll={(event) => {
 +          const element = event.currentTarget;
-+          follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
++          const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
++          if (atEnd !== follow) setFollow(atEnd);
 +        }}
 +        className="min-h-0 flex-1 overflow-auto p-3 text-sm"
 +        aria-live="polite"
@@ -6445,10 +6703,10 @@ index 0000000000..3d69dd410d
 +}
 diff --git a/apps/web/src/agents/AgentsPage.tsx b/apps/web/src/agents/AgentsPage.tsx
 new file mode 100644
-index 0000000000..b2161c4946
+index 0000000000..3001aa5d5c
 --- /dev/null
 +++ b/apps/web/src/agents/AgentsPage.tsx
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,388 @@
 +// [cheesecake] every agent by what it needs: Needs you, Working, Done; a live view beside it
 +import { useNavigate } from "@tanstack/react-router";
 +import { T, useGT } from "gt-react";
@@ -6476,7 +6734,8 @@ index 0000000000..b2161c4946
 +import { AgentLive } from "./AgentLive";
 +import { NOTIFY_KEY, notifyOn } from "./AgentsButton";
 +import { OUTSIDE_KEY } from "./outside/outside.logic";
-+import { COLUMNS, watched, type Board, type Card, type Column } from "./board.logic";
++import { COLUMNS, watched, withTesting, type Board, type Card, type Column } from "./board.logic";
++import { cn } from "../lib/utils";
 +import { CardWatchers, useCardDetails, useOnScreen, useWindowHidden } from "./useCardDetail";
 +import { useBoard } from "./useBoard";
 +
@@ -6503,6 +6762,7 @@ index 0000000000..b2161c4946
 +  return {
 +    needs: board.needs.filter(keep),
 +    working: board.working.filter(keep),
++    testing: board.testing.filter(keep),
 +    done: board.done.filter(keep),
 +  };
 +}
@@ -6578,7 +6838,9 @@ index 0000000000..b2161c4946
 +    <section aria-label={title} className="flex min-w-0 flex-col gap-2">
 +      <h2 className="flex items-baseline gap-2 px-1 text-xs font-medium text-muted-foreground">
 +        {title}
-+        <span className="tabular-nums">{count}</span>
++        <span key={count} data-agent-count className="inline-block tabular-nums">
++          {count}
++        </span>
 +      </h2>
 +      <div className="flex flex-col gap-2">{children}</div>
 +      {footer}
@@ -6608,13 +6870,16 @@ index 0000000000..b2161c4946
 +  );
 +  const captainOf = (card: Card) => findCaptainOfCrewThread(bots, card.thread) ?? null;
 +  const query = search.trim().toLowerCase();
-+  const board = filterBoard(all, (card) => {
-+    const projectKey = `${card.thread.environmentId}:${card.thread.projectId}`;
-+    if (project !== ALL && projectKey !== project) return false;
-+    if (captain !== ALL && captainOf(card)?.id !== captain) return false;
-+    return query === "" || card.thread.title.toLowerCase().includes(query);
-+  });
-+  const cards = [...board.needs, ...board.working, ...board.done];
++  const board = withTesting(
++    filterBoard(all, (card) => {
++      const projectKey = `${card.thread.environmentId}:${card.thread.projectId}`;
++      if (project !== ALL && projectKey !== project) return false;
++      if (captain !== ALL && captainOf(card)?.id !== captain) return false;
++      return query === "" || card.thread.title.toLowerCase().includes(query);
++    }),
++    details,
++  );
++  const cards = [...board.needs, ...board.working, ...board.testing, ...board.done];
 +  const chosen = cards.find((card) => card.key === selected) ?? null;
 +  const keys = watched(board, onScreen, hidden);
 +
@@ -6665,6 +6930,7 @@ index 0000000000..b2161c4946
 +  const titles: Record<Column, string> = {
 +    needs: gt`Needs you`,
 +    working: gt`Working`,
++    testing: gt`Testing`,
 +    done: gt`Done`,
 +  };
 +  const card = (entry: Card) => (
@@ -6690,7 +6956,7 @@ index 0000000000..b2161c4946
 +      header={
 +        <>
 +          <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-+            {gt`${{ working: board.working.length }} working, ${{ needs: board.needs.length }} need you`}
++            {gt`${{ working: board.working.length }} working, ${{ testing: board.testing.length }} testing, ${{ needs: board.needs.length }} need you`}
 +          </span>
 +          <div className="ml-auto flex items-center gap-1">
 +            <Input
@@ -6716,7 +6982,7 @@ index 0000000000..b2161c4946
 +              >
 +                <ListFilterIcon />
 +              </MenuTrigger>
-+              <MenuPopup align="end" className="min-w-56">
++              <MenuPopup align="end" className="min-w-56" data-agents-menu>
 +                <MenuGroup>
 +                  <MenuGroupLabel>{gt`Project`}</MenuGroupLabel>
 +                  <MenuRadioGroup
@@ -6778,7 +7044,12 @@ index 0000000000..b2161c4946
 +              : "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-4 overflow-hidden p-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,44%)] lg:grid-rows-1"
 +          }
 +        >
-+          <div className="grid min-h-0 content-start gap-6 overflow-y-auto md:grid-cols-3 md:gap-4">
++          <div
++            className={cn(
++              "grid min-h-0 content-start gap-6 overflow-y-auto md:gap-4",
++              chosen === null ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-2",
++            )}
++          >
 +            {COLUMNS.map((column) => {
 +              const list =
 +                column === "done" && !allDone ? board.done.slice(0, DONE_SHOWN) : board[column];
@@ -6808,7 +7079,8 @@ index 0000000000..b2161c4946
 +            <AgentLive
 +              key={chosen.key}
 +              card={chosen}
-+              line={details[chosen.key]?.line ?? null}
++              detail={details[chosen.key]}
++              now={now}
 +              onOpen={() => open(chosen)}
 +              onClose={() => setSelected(null)}
 +            />
@@ -6821,6 +7093,185 @@ index 0000000000..b2161c4946
 +        </Suspense>
 +      ) : null}
 +    </PageShell>
++  );
++}
+diff --git a/apps/web/src/agents/Mascot.tsx b/apps/web/src/agents/Mascot.tsx
+new file mode 100644
+index 0000000000..6ddca22325
+--- /dev/null
++++ b/apps/web/src/agents/Mascot.tsx
+@@ -0,0 +1,173 @@
++// [cheesecake] a model's mascot at work: pixels in one SVG, moved by CSS only while the agent runs on screen
++import type { Activity } from "./board.logic";
++import { MASCOTS, pixelsOf, type MascotId } from "./mascots";
++import "./agents.css";
++
++export type MascotState = Activity | "waiting" | "paused" | "done" | "idle";
++
++const W = 36;
++const H = 24;
++const K = "#23202e";
++const S = "#cfd4e0";
++const Y = "#ffd95a";
++const N = "#8a5230";
++const P = "#fbf8ff";
++
++type Box = readonly [x: number, y: number, w: number, h: number, color: string];
++
++const boxes = (list: readonly Box[], className?: string) =>
++  list.map(([x, y, w, h, color]) => (
++    <rect
++      key={`${x}:${y}:${w}:${h}`}
++      x={x}
++      y={y}
++      width={w}
++      height={h}
++      fill={color}
++      className={className}
++    />
++  ));
++
++// [cheesecake] each prop is a few boxes; the moving part has its own group for the animation
++function Prop({ state }: { state: MascotState }) {
++  switch (state) {
++    case "typing":
++      return (
++        <g>
++          {boxes([
++            [22, 11, 11, 8, K],
++            [20, 19, 15, 2, S],
++          ])}
++          <g data-m="keys">
++            {boxes([
++              [23, 13, 5, 1, "#8df0ff"],
++              [23, 15, 7, 1, Y],
++              [23, 17, 4, 1, "#8df0ff"],
++            ])}
++          </g>
++        </g>
++      );
++    case "hammer":
++      return (
++        <g data-m="swing">
++          {boxes([
++            [27, 9, 2, 12, N],
++            [23, 6, 10, 4, S],
++            [23, 6, 2, 4, "#9a98a8"],
++          ])}
++        </g>
++      );
++    case "notes":
++      return (
++        <g>
++          {boxes([
++            [22, 8, 10, 14, N],
++            [23, 10, 8, 11, P],
++            [25, 7, 4, 2, S],
++            [24, 12, 6, 1, K],
++            [24, 15, 5, 1, K],
++            [24, 18, 6, 1, K],
++          ])}
++          <g data-m="scribble">
++            {boxes([
++              [31, 9, 2, 8, Y],
++              [31, 17, 2, 2, N],
++            ])}
++          </g>
++        </g>
++      );
++    case "wrench":
++      return (
++        <g data-m="turn">
++          {boxes([
++            [27, 10, 2, 11, S],
++            [25, 6, 6, 3, S],
++            [25, 9, 2, 2, S],
++            [29, 9, 2, 2, S],
++          ])}
++        </g>
++      );
++    case "thinking":
++      return (
++        <g>
++          {boxes([[23, 9, 2, 2, P]], undefined)}
++          <g data-m="dot2">{boxes([[27, 6, 2, 2, P]])}</g>
++          <g data-m="dot3">{boxes([[31, 3, 3, 3, Y]])}</g>
++        </g>
++      );
++    case "waiting":
++      return (
++        <g data-m="ask">
++          {boxes([
++            [23, 2, 11, 11, P],
++            [26, 4, 5, 2, K],
++            [29, 6, 2, 2, K],
++            [27, 8, 2, 2, K],
++            [27, 11, 2, 1, K],
++            [22, 12, 3, 2, P],
++          ])}
++        </g>
++      );
++    case "paused":
++      return (
++        <g>
++          {boxes([
++            [25, 6, 3, 10, S],
++            [30, 6, 3, 10, S],
++          ])}
++        </g>
++      );
++    case "done":
++      return (
++        <g>
++          {boxes([
++            [27, 4, 3, 11, Y],
++            [23, 8, 11, 3, Y],
++            [25, 6, 7, 7, Y],
++          ])}
++        </g>
++      );
++    case "idle":
++      return null;
++  }
++}
++
++export function Mascot({
++  id,
++  state,
++  live,
++  size = 40,
++  label,
++}: {
++  id: MascotId;
++  state: MascotState;
++  live: boolean;
++  size?: number;
++  label: string;
++}) {
++  const art = MASCOTS[id];
++  const wide = art.rows[0]?.length ?? 0;
++  const tall = art.rows.length;
++  const left = Math.max(0, Math.floor((20 - wide) / 2));
++  const top = H - 1 - tall;
++  return (
++    <svg
++      viewBox={`0 0 ${W} ${H}`}
++      width={(size * W) / H}
++      height={size}
++      role="img"
++      aria-label={label}
++      shapeRendering="crispEdges"
++      data-mascot={state}
++      data-live={live ? "" : undefined}
++      className="shrink-0"
++    >
++      <g data-m="body" transform={`translate(${left} ${top})`}>
++        {pixelsOf(art).map(([x, y, color]) => (
++          <rect key={`${x}:${y}`} x={x} y={y} width={1} height={1} fill={color} />
++        ))}
++      </g>
++      <Prop state={state} />
++    </svg>
 +  );
 +}
 diff --git a/apps/web/src/agents/SlidePreview.tsx b/apps/web/src/agents/SlidePreview.tsx
@@ -6909,16 +7360,168 @@ index 0000000000..fb827dbab3
 +    </div>
 +  );
 +}
+diff --git a/apps/web/src/agents/agents.css b/apps/web/src/agents/agents.css
+new file mode 100644
+index 0000000000..d169c8d778
+--- /dev/null
++++ b/apps/web/src/agents/agents.css
+@@ -0,0 +1,135 @@
++/* [cheesecake] Agents page motion: transform and opacity only, off with Small animations and reduced motion */
++@keyframes agents-bob {
++  50% {
++    translate: 0 -1px;
++  }
++}
++@keyframes agents-blink {
++  50% {
++    opacity: 0.2;
++  }
++}
++@keyframes agents-swing {
++  0%,
++  100% {
++    rotate: -40deg;
++  }
++  45% {
++    rotate: 12deg;
++  }
++}
++@keyframes agents-scribble {
++  50% {
++    translate: -4px 2px;
++  }
++}
++@keyframes agents-turn {
++  50% {
++    rotate: 35deg;
++  }
++}
++@keyframes agents-pop {
++  from {
++    scale: 0.94;
++    opacity: 0;
++  }
++  60% {
++    scale: 1.02;
++    opacity: 1;
++  }
++}
++@keyframes agents-slide {
++  from {
++    translate: 16px 0;
++    opacity: 0;
++  }
++}
++@keyframes agents-sweep {
++  from {
++    translate: -100% 0;
++  }
++  to {
++    translate: 300% 0;
++  }
++}
++@keyframes agents-bump {
++  40% {
++    scale: 1.25;
++  }
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  [data-motion="true"] {
++    & [data-mascot][data-live] [data-m="body"] {
++      animation: agents-bob 0.6s steps(2) infinite;
++    }
++    & [data-mascot="typing"][data-live] [data-m="keys"] > rect {
++      animation: agents-blink 0.9s steps(2) infinite;
++    }
++    & [data-mascot="typing"][data-live] [data-m="keys"] > rect:nth-child(2) {
++      animation-delay: 0.3s;
++    }
++    & [data-mascot="typing"][data-live] [data-m="keys"] > rect:nth-child(3) {
++      animation-delay: 0.6s;
++    }
++    & [data-mascot="hammer"][data-live] [data-m="swing"] {
++      transform-box: fill-box;
++      transform-origin: 50% 100%;
++      animation: agents-swing 0.8s cubic-bezier(0.5, 0, 0.75, 0) infinite;
++    }
++    & [data-mascot="notes"][data-live] [data-m="scribble"] {
++      animation: agents-scribble 0.7s steps(3) infinite;
++    }
++    & [data-mascot="wrench"][data-live] [data-m="turn"] {
++      transform-box: fill-box;
++      transform-origin: 50% 80%;
++      animation: agents-turn 1s ease-in-out infinite;
++    }
++    & [data-mascot="thinking"][data-live] [data-m="dot2"] {
++      animation: agents-blink 1.2s steps(2) infinite 0.2s;
++    }
++    & [data-mascot="thinking"][data-live] [data-m="dot3"] {
++      animation: agents-blink 1.2s steps(2) infinite 0.5s;
++    }
++    /* [cheesecake] a card pops in once; at most the first five, 30 ms apart */
++    & [data-agent-card] {
++      animation: agents-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
++    }
++    & [data-agent-card]:nth-child(2) {
++      animation-delay: 30ms;
++    }
++    & [data-agent-card]:nth-child(3) {
++      animation-delay: 60ms;
++    }
++    & [data-agent-card]:nth-child(4) {
++      animation-delay: 90ms;
++    }
++    & [data-agent-card]:nth-child(5) {
++      animation-delay: 120ms;
++    }
++    & [data-agent-live] {
++      animation: agents-slide 400ms cubic-bezier(0.32, 0.72, 0, 1);
++    }
++    & [data-agent-count] {
++      animation: agents-bump 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
++    }
++    & [data-agent-indeterminate] {
++      animation: agents-sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
++    }
++    & [data-agent-progress] {
++      transition: scale 500ms cubic-bezier(0.22, 1, 0.36, 1);
++    }
++    /* [cheesecake] menus grow from the button that opened them */
++    & [data-agents-menu] {
++      transform-origin: var(--transform-origin, top right);
++      transition:
++        scale 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
++        opacity 150ms ease-out;
++      &[data-starting-style],
++      &[data-ending-style] {
++        scale: 0.9;
++        opacity: 0;
++      }
++    }
++  }
++}
 diff --git a/apps/web/src/agents/board.logic.test.ts b/apps/web/src/agents/board.logic.test.ts
 new file mode 100644
-index 0000000000..9e1edf8b09
+index 0000000000..4008563ae0
 --- /dev/null
 +++ b/apps/web/src/agents/board.logic.test.ts
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,182 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { describe, expect, it } from "vite-plus/test";
 +
-+import { buildBoard, detailOf, isQuiet, placeOf, watched, type Card } from "./board.logic";
++import {
++  buildBoard,
++  detailOf,
++  doingOf,
++  isQuiet,
++  placeOf,
++  progressOf,
++  watched,
++  withTesting,
++  type Board,
++  type Card,
++} from "./board.logic";
 +
 +const NOW = new Date("2027-01-02T12:00:00Z");
 +
@@ -6959,7 +7562,7 @@ index 0000000000..9e1edf8b09
 +    const before = buildBoard([thread("a", failed)], { "e:a": "2027-01-02T10:00:00Z" }, NOW);
 +    expect(before.needs[0]).toMatchObject({ tag: "failed", error: "Boom" });
 +    const after = buildBoard([thread("a", failed)], { "e:a": "2027-01-02T11:30:00Z" }, NOW);
-+    expect(after).toEqual({ needs: [], working: [], done: [] });
++    expect(after).toEqual({ needs: [], working: [], testing: [], done: [] });
 +  });
 +
 +  it("leaves out settled and archived threads, but not one that needs you", () => {
@@ -6984,7 +7587,12 @@ index 0000000000..9e1edf8b09
 +        { type: "todo_list", steps, completedAt: null },
 +        { type: "command_execution", input: "pnpm test\nmore", completedAt: null },
 +      ]),
-+    ).toEqual({ line: { verb: "run", what: "pnpm test" }, steps: { done: 1, total: 2 } });
++    ).toMatchObject({
++      line: { verb: "run", what: "pnpm test" },
++      steps: { done: 1, total: 2 },
++      testing: true,
++      activity: "notes",
++    });
 +    expect(
 +      detailOf([
 +        {
@@ -7000,8 +7608,22 @@ index 0000000000..9e1edf8b09
 +  it("calls a card quiet only when nothing runs", () => {
 +    const card = { column: "working", tag: null, thread: thread("a") } as Card;
 +    const later = NOW.getTime() + 10 * 60_000;
-+    expect(isQuiet(card, { line: null, steps: null }, later)).toBe(true);
-+    expect(isQuiet(card, { line: { verb: "run", what: "x" }, steps: null }, later)).toBe(false);
++    expect(
++      isQuiet(card, { line: null, steps: null, kinds: [], activity: null, testing: false }, later),
++    ).toBe(true);
++    expect(
++      isQuiet(
++        card,
++        {
++          line: { verb: "run", what: "x" },
++          steps: null,
++          kinds: [],
++          activity: null,
++          testing: false,
++        },
++        later,
++      ),
++    ).toBe(false);
 +  });
 +
 +  it("never watches more than 12, and none while hidden", () => {
@@ -7014,13 +7636,66 @@ index 0000000000..9e1edf8b09
 +    expect(watched(board, all, true)).toEqual([]);
 +  });
 +});
++
++describe("kinds, testing and progress", () => {
++  it("names the work from commands, files and tools", () => {
++    expect(doingOf({ type: "command_execution", input: "npx vitest run" })).toBe("testing");
++    expect(doingOf({ type: "command_execution", input: "cargo build --release" })).toBe("building");
++    expect(doingOf({ type: "file_change", fileName: "src/app.css" })).toBe("designing");
++    expect(doingOf({ type: "file_change", fileName: "src/app.ts" })).toBe("coding");
++    expect(doingOf({ type: "file_search" })).toBe("ideating");
++  });
++
++  it("keeps ideating only until something is made", () => {
++    const kinds = detailOf([
++      { type: "file_search", completedAt: "x" },
++      { type: "file_change", fileName: "a.ts", completedAt: "x" },
++    ]).kinds;
++    expect(kinds).toEqual(["coding"]);
++    expect(detailOf([{ type: "web_search", completedAt: "x" }]).kinds).toEqual(["ideating"]);
++  });
++
++  it("moves a testing card out of Working", () => {
++    const card = { key: "a", column: "working", tag: null } as Card;
++    const board: Board = { needs: [], working: [card], testing: [], done: [] };
++    const moved = withTesting(board, {
++      a: { line: null, steps: null, kinds: [], activity: "notes", testing: true },
++    });
++    expect(moved.working).toEqual([]);
++    expect(moved.testing[0]?.column).toBe("testing");
++  });
++
++  it("estimates the finish only after one step is done", () => {
++    const start = "2027-01-01T00:00:00Z";
++    const now = Date.parse("2027-01-01T00:10:00Z");
++    expect(progressOf({ done: 0, total: 4 }, start, now)).toEqual({ fraction: 0, finishAt: null });
++    expect(progressOf({ done: 2, total: 4 }, start, now)).toEqual({
++      fraction: 0.5,
++      finishAt: now + 10 * 60_000,
++    });
++    expect(progressOf(null, start, now)).toBe(null);
++  });
++});
++
++describe("paused marks", () => {
++  it("keeps a paused task in Working and drops the mark once it runs again", async () => {
++    const { staleMarks } = await import("./paused");
++    const now = 100_000;
++    expect(staleMarks(new Map([["a", now - 1000]]), [{ key: "a", tag: null }], now)).toEqual([]);
++    expect(staleMarks(new Map([["a", now - 60_000]]), [{ key: "a", tag: null }], now)).toEqual([
++      "a",
++    ]);
++    expect(staleMarks(new Map([["a", now]]), [{ key: "a", tag: "paused" }], now)).toEqual([]);
++    expect(staleMarks(new Map([["a", now]]), [], now)).toEqual(["a"]);
++  });
++});
 diff --git a/apps/web/src/agents/board.logic.ts b/apps/web/src/agents/board.logic.ts
 new file mode 100644
-index 0000000000..ad6c5b9a9d
+index 0000000000..4f380a2214
 --- /dev/null
 +++ b/apps/web/src/agents/board.logic.ts
-@@ -0,0 +1,202 @@
-+// [cheesecake] threads in, three columns and cards out; no model calls
+@@ -0,0 +1,307 @@
++// [cheesecake] threads in, four columns and cards out; no model calls
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import {
 +  hasUnseenCompletion,
@@ -7028,10 +7703,10 @@ index 0000000000..ad6c5b9a9d
 +  type ThreadListStatus,
 +} from "@t3tools/client-runtime/state/thread-status";
 +
-+export type Column = "needs" | "working" | "done";
-+export type Tag = "starting" | "waiting" | "offline" | "limited" | "failed" | null;
++export type Column = "needs" | "working" | "testing" | "done";
++export type Tag = "starting" | "waiting" | "offline" | "limited" | "failed" | "paused" | null;
 +
-+export const COLUMNS: readonly Column[] = ["needs", "working", "done"];
++export const COLUMNS: readonly Column[] = ["needs", "working", "testing", "done"];
 +
 +interface Place {
 +  readonly column: Column | null;
@@ -7094,8 +7769,9 @@ index 0000000000..ad6c5b9a9d
 +  threads: readonly EnvironmentThreadShell[],
 +  lastVisited: Readonly<Record<string, string>>,
 +  now = new Date(),
++  paused: ReadonlySet<string> = new Set(),
 +): Board {
-+  const board: Board = { needs: [], working: [], done: [] };
++  const board: Board = { needs: [], working: [], testing: [], done: [] };
 +  for (const thread of threads) {
 +    if (thread.archivedAt !== null) continue;
 +    const key = `${thread.environmentId}:${thread.id}`;
@@ -7109,13 +7785,15 @@ index 0000000000..ad6c5b9a9d
 +      run?.status === "completed" &&
 +      run.completedAt !== null &&
 +      (hasUnseenCompletion(seen) || sameDay(run.completedAt, now));
-+    const column = placed ?? (finished ? "done" : null);
++    // [cheesecake] a task Q paused waits in Working until it runs again or is opened
++    const held = paused.has(key) && placed === null;
++    const column = held ? "working" : (placed ?? (finished ? "done" : null));
 +    if (column === null) continue;
 +    board[column].push({
 +      key,
 +      thread,
 +      column,
-+      tag,
++      tag: held ? "paused" : tag,
 +      status,
 +      startedAt: thread.runtime?.activityStartedAt ?? run?.startedAt ?? null,
 +      limitedUntil: tag === "limited" ? (thread.runtime?.usageLimitResetAt ?? null) : null,
@@ -7151,10 +7829,54 @@ index 0000000000..ad6c5b9a9d
 +  readonly what: string;
 +}
 +
++export type Kind = "building" | "coding" | "designing" | "ideating";
++export type Activity = "typing" | "hammer" | "notes" | "wrench" | "thinking";
++
 +export interface CardDetail {
 +  readonly line: Line | null;
 +  readonly steps: { readonly done: number; readonly total: number } | null;
++  readonly kinds: readonly Kind[];
++  readonly activity: Activity | null;
++  readonly testing: boolean;
 +}
++
++const TEST_RUN =
++  /\b(vitest|jest|pytest|mocha|playwright|rspec|phpunit|ctest|unittest|(cargo|go|dotnet|deno|bun|npm|pnpm|yarn|vp)( run)? test)\b/i;
++const BUILD_RUN =
++  /\b(build|compile|tsc|make|cmake|gradle|mvn|webpack|colcon|catkin_make|esbuild|rollup)\b/i;
++const DESIGN_FILE = /\.(css|scss|sass|less|html?|svg|fig|sketch|pen|png|jpe?g|webp|ico)$/i;
++const DESIGN_TOOL = /figma|design|canva|image|pencil|paint|screenshot/i;
++
++type Doing = Kind | "testing";
++
++const commandOf = (item: ItemLike): string | null => {
++  if (item.type === "command_execution" && typeof item.input === "string") return item.input;
++  const input = (item.input ?? {}) as Record<string, unknown>;
++  return item.type === "dynamic_tool" && typeof input.command === "string" ? input.command : null;
++};
++
++// [cheesecake] what kind of work one item is: from its command, file or tool name, nothing else
++export function doingOf(item: ItemLike): Doing | null {
++  const command = commandOf(item);
++  if (command !== null) {
++    if (TEST_RUN.test(command)) return "testing";
++    if (BUILD_RUN.test(command)) return "building";
++    return "coding";
++  }
++  const line = lineOf(item);
++  if (line === null) return null;
++  if (line.verb === "edit") return DESIGN_FILE.test(line.what) ? "designing" : "coding";
++  if (line.verb === "use" && DESIGN_TOOL.test(line.what)) return "designing";
++  return "ideating";
++}
++
++const ACTIVITY: Record<Doing, Activity> = {
++  coding: "typing",
++  designing: "hammer",
++  testing: "notes",
++  building: "wrench",
++  ideating: "thinking",
++};
 +
 +const EDITS = /edit|write|patch|replace|create|insert|apply/i;
 +const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -7187,6 +7909,8 @@ index 0000000000..ad6c5b9a9d
 +export function detailOf(items: readonly ItemLike[]): CardDetail {
 +  let line: Line | null = null;
 +  let steps: CardDetail["steps"] = null;
++  let now: Doing | null = null;
++  const seen = new Set<Kind>();
 +  for (let i = items.length - 1; i >= Math.max(0, items.length - 80); i--) {
 +    const item = items[i];
 +    if (item === undefined) continue;
@@ -7195,9 +7919,65 @@ index 0000000000..ad6c5b9a9d
 +      const done = item.steps.filter((step) => step.status === "completed").length;
 +      steps = { done, total: item.steps.length };
 +    }
-+    if (line !== null && steps !== null) break;
++    const doing = doingOf(item);
++    if (doing === null) continue;
++    if (now === null) now = doing;
++    if (doing !== "testing") seen.add(doing);
 +  }
-+  return { line, steps };
++  // [cheesecake] ideating only while nothing was made yet
++  if (seen.size > 1) seen.delete("ideating");
++  const kinds = (["building", "coding", "designing", "ideating"] as const).filter((kind) =>
++    seen.has(kind),
++  );
++  return {
++    line,
++    steps,
++    kinds,
++    activity: now === null ? null : ACTIVITY[now],
++    testing: now === "testing",
++  };
++}
++
++// [cheesecake] a working card whose newest step runs tests moves to Testing
++export function withTesting(
++  board: Board,
++  details: Readonly<Record<string, CardDetail | undefined>>,
++): Board {
++  const testing = board.working.filter(
++    (card) => card.tag === null && details[card.key]?.testing === true,
++  );
++  if (testing.length === 0) return board;
++  const moved = new Set(testing.map((card) => card.key));
++  return {
++    ...board,
++    working: board.working.filter((card) => !moved.has(card.key)),
++    testing: [
++      ...board.testing,
++      ...testing.map((card) => ({ ...card, column: "testing" as const })),
++    ],
++  };
++}
++
++export interface Progress {
++  readonly fraction: number;
++  // [cheesecake] ms since epoch, or null until one step is done
++  readonly finishAt: number | null;
++}
++
++// [cheesecake] from the agent's own to-do list and the clock; no tokens, no guessing without a step done
++export function progressOf(
++  steps: CardDetail["steps"],
++  startedAt: string | null,
++  now = Date.now(),
++): Progress | null {
++  if (steps === null || steps.total === 0) return null;
++  const fraction = Math.min(1, steps.done / steps.total);
++  const started = startedAt === null ? Number.NaN : Date.parse(startedAt);
++  if (steps.done === 0 || steps.done >= steps.total || Number.isNaN(started)) {
++    return { fraction, finishAt: null };
++  }
++  const perStep = (now - started) / steps.done;
++  return { fraction, finishAt: now + perStep * (steps.total - steps.done) };
 +}
 +
 +export const QUIET_MS = 3 * 60_000;
@@ -7205,7 +7985,7 @@ index 0000000000..ad6c5b9a9d
 +// [cheesecake] nothing new for a while; a running command or a wait is not quiet
 +export function isQuiet(card: Card, detail: CardDetail | undefined, now = Date.now()): boolean {
 +  return (
-+    card.column === "working" &&
++    (card.column === "working" || card.column === "testing") &&
 +    card.tag === null &&
 +    detail?.line == null &&
 +    now - Date.parse(card.thread.updatedAt) > QUIET_MS
@@ -7217,7 +7997,7 @@ index 0000000000..ad6c5b9a9d
 +// [cheesecake] cards that may load detail: on screen, not done, never above the limit
 +export function watched(board: Board, onScreen: ReadonlySet<string>, hidden: boolean): string[] {
 +  if (hidden) return [];
-+  return [...board.needs, ...board.working]
++  return [...board.needs, ...board.working, ...board.testing]
 +    .map((card) => card.key)
 +    .filter((key) => onScreen.has(key))
 +    .slice(0, WATCH_LIMIT);
@@ -7393,6 +8173,200 @@ index 0000000000..7d76eccdb8
 +}
 +
 +export const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
+diff --git a/apps/web/src/agents/mascots.test.ts b/apps/web/src/agents/mascots.test.ts
+new file mode 100644
+index 0000000000..e1e26fffe6
+--- /dev/null
++++ b/apps/web/src/agents/mascots.test.ts
+@@ -0,0 +1,23 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { MASCOTS, mascotOf, pixelsOf } from "./mascots";
++
++describe("mascots", () => {
++  it("picks the mascot from the model, then the provider", () => {
++    expect(mascotOf("gemini-2.5-pro", "gemini")).toBe("gemini");
++    expect(mascotOf("gpt-5.2", "codex")).toBe("chatgpt");
++    expect(mascotOf("claude-opus-4", "claudeAgent")).toBe("claude");
++    expect(mascotOf("", "codex")).toBe("chatgpt");
++    expect(mascotOf("llama-3", "ollama")).toBe("other");
++    expect(mascotOf("claude-sonnet-4", "opencode")).toBe("opencode");
++  });
++
++  it("has even rows and only known inks", () => {
++    for (const art of Object.values(MASCOTS)) {
++      expect(new Set(art.rows.map((row) => row.length)).size).toBe(1);
++      for (const row of art.rows)
++        for (const key of row) expect(key === "." || key in art.ink).toBe(true);
++      expect(pixelsOf(art).length).toBeGreaterThan(40);
++    }
++  });
++});
+diff --git a/apps/web/src/agents/mascots.ts b/apps/web/src/agents/mascots.ts
+new file mode 100644
+index 0000000000..6a24dc8e32
+--- /dev/null
++++ b/apps/web/src/agents/mascots.ts
+@@ -0,0 +1,159 @@
++// [cheesecake] the model mascots from Context Storm, without their costumes: pixel rows, one letter an ink
++export type MascotId = "claude" | "chatgpt" | "gemini" | "opencode" | "other";
++
++export interface MascotArt {
++  readonly ink: Readonly<Record<string, string>>;
++  readonly rows: readonly string[];
++}
++
++const CLAUDE_ROWS = [
++  "..OOOOOOOOOOOO..",
++  "..OOOOOOOOOOOO..",
++  "..OOeOOOOOOeOO..",
++  "..OOeOOOOOOeOO..",
++  "OOOOOOOOOOOOOOOO",
++  "OOOOOOOOOOOOOOOO",
++  "..OOOOOOOOOOOO..",
++  "..OOOOOOOOOOOO..",
++  "...O.O....O.O...",
++  "...O.O....O.O...",
++];
++
++export const MASCOTS: Record<MascotId, MascotArt> = {
++  claude: { ink: { O: "#d97757", e: "#2a130c" }, rows: CLAUDE_ROWS },
++  // [cheesecake] the cloud with a terminal for a face
++  chatgpt: {
++    ink: { B: "#3f78ee", S: "#1f2558", H: "#8fb4ff", D: "#2c55b8", E: "#8df0ff" },
++    rows: [
++      "....BBBBBBBBBBB....",
++      "BHHDBBBBBBBBBBBDBBB",
++      "HBBBDSSSSSSSSSDBBBB",
++      "BBBBSESSSSSSSSSBBBB",
++      "BBBBSSESSSSSSSSBBBB",
++      "BDBBSSSESSSSSSSBBD.",
++      "BBDBSSESSSSSSSSBDB.",
++      "BBBBSESSSSEEEESBBB.",
++      ".BBBBSSSSSSSSSBBBB.",
++      "..BDDD.DDDDD.DDDB..",
++    ],
++  },
++  // [cheesecake] the smiling rainbow drop
++  gemini: {
++    ink: {
++      A: "#fc2a2a",
++      B: "#d22a54",
++      C: "#fc5454",
++      D: "#d25454",
++      F: "#a8547e",
++      G: "#7e7ed2",
++      H: "#fc7e54",
++      I: "#d27e54",
++      J: "#7e7ea8",
++      K: "#547ed2",
++      L: "#547efc",
++      M: "#fca82a",
++      N: "#2a7efc",
++      O: "#d2a854",
++      P: "#a8a854",
++      Q: "#7e7e7e",
++      R: "#547ea8",
++      S: "#d2a82a",
++      T: "#7ea87e",
++      U: "#d2d22a",
++      V: "#d2d254",
++      W: "#54a8a8",
++      X: "#54a87e",
++      Y: "#2a7ed2",
++      Z: "#a8d254",
++      0: "#7ed254",
++      1: "#2a7ea8",
++      2: "#2aa8a8",
++      3: "#a8d22a",
++      4: "#54a854",
++      5: "#2aa87e",
++      6: "#54d254",
++      e: "#14142a",
++    },
++    rows: [
++      ".A............",
++      ".AA...........",
++      ".AAB..........",
++      ".CDDFG........",
++      ".HIDJKLLL.....",
++      "MHIIJKLLLLNN..",
++      "MMIeeKLLeeNNN.",
++      "MMeIJeKeLNeNNN",
++      "MMOPQRKLNNNNNN",
++      "SeOPTRKKNNNeNN",
++      "UUeeTWRKNeeNNN",
++      "UUVPeeeeeNNNNN",
++      "UUZ0TXW1YYNNNN",
++      "UUZ0XX221YNNNN",
++      "U30045221YYNNN",
++      "3000452221YNNN",
++      ".000652221YNN.",
++    ],
++  },
++  // [cheesecake] OpenCode: a blue whale maid, our own pixel drawing at Claude's width
++  opencode: {
++    ink: {
++      W: "#fbf8ff",
++      H: "#2f4aa8",
++      h: "#4f6fd6",
++      f: "#5c7fd8",
++      F: "#ffe3d6",
++      E: "#1f2b6e",
++      e: "#8fd0ff",
++      P: "#ff9fb4",
++      M: "#c0605a",
++      D: "#27336e",
++      B: "#6fb8ff",
++      A: "#fbf8ff",
++      T: "#3b5fc4",
++    },
++    rows: [
++      "....WWWWWWWW....",
++      "...HWWWWWWWWH...",
++      "..HHHHHHHHHHHH..",
++      ".fHHhHHHHHHhHHf.",
++      "ffHHFFFFFFFFHHff",
++      ".fHFhFFFFFFhFHf.",
++      "..HFEeFFFFEeFH..",
++      "..HFEEFFFFEEFH..",
++      "..HFPFFMMFFPFH..",
++      "..HHFFFFFFFFHH..",
++      ".HHDDDWBBWDDDHH.",
++      ".HHDDWWWWWWDDHH.",
++      "HH.DDAAAAAADD.HH",
++      "H..DAAAAAAAAD.TT",
++      "...DDAAAAAADDTT.",
++      "....DD....DD....",
++    ],
++  },
++  // [cheesecake] any other model: Claude's shape in grey
++  other: { ink: { O: "#9a98a8", e: "#23202e" }, rows: CLAUDE_ROWS },
++};
++
++// [cheesecake] by the model name, then by the provider it runs on
++export function mascotOf(
++  model: string | null | undefined,
++  driver: string | null | undefined,
++): MascotId {
++  // [cheesecake] OpenCode shows its own mascot whatever model it runs
++  if ((driver ?? "").toLowerCase() === "opencode") return "opencode";
++  const text = `${model ?? ""} ${driver ?? ""}`.toLowerCase();
++  if (text.includes("gemini")) return "gemini";
++  if (/\b(gpt|codex|openai|chatgpt|o[1-9])/.test(text)) return "chatgpt";
++  if (/claude|opus|sonnet|haiku|anthropic/.test(text)) return "claude";
++  return "other";
++}
++
++// [cheesecake] every painted square as [x, y, color]
++export function pixelsOf(art: MascotArt): [number, number, string][] {
++  return art.rows.flatMap((row, y) =>
++    [...row].flatMap((key, x): [number, number, string][] => {
++      const color = art.ink[key];
++      return color ? [[x, y, color]] : [];
++    }),
++  );
++}
 diff --git a/apps/web/src/agents/outside/OutsideAgents.tsx b/apps/web/src/agents/outside/OutsideAgents.tsx
 new file mode 100644
 index 0000000000..66c910365d
@@ -7701,12 +8675,67 @@ index 0000000000..d45ade89c7
 +    )
 +    .toSorted((a, b) => b.last.time.localeCompare(a.last.time));
 +}
+diff --git a/apps/web/src/agents/paused.ts b/apps/web/src/agents/paused.ts
+new file mode 100644
+index 0000000000..1d35573d55
+--- /dev/null
++++ b/apps/web/src/agents/paused.ts
+@@ -0,0 +1,49 @@
++// [cheesecake] tasks Q paused from this page, kept for the browser session so the card stays in Working
++import { create } from "zustand";
++
++const KEY = "t3code:zenith-agents-paused:v1";
++// [cheesecake] the stop takes a moment to land; a run seen before then is not a resume
++export const PAUSE_SETTLE_MS = 15_000;
++
++function load(): ReadonlyMap<string, number> {
++  try {
++    const kept: unknown = JSON.parse(window.sessionStorage.getItem(KEY) ?? "[]");
++    return new Map(
++      Array.isArray(kept)
++        ? kept.filter(
++            (pair): pair is [string, number] =>
++              Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "number",
++          )
++        : [],
++    );
++  } catch {
++    return new Map();
++  }
++}
++
++export const usePaused = create<{ keys: ReadonlyMap<string, number> }>(() => ({ keys: load() }));
++
++export function setPaused(key: string, on: boolean, at = Date.now()): void {
++  const keys = new Map(usePaused.getState().keys);
++  if (on) keys.set(key, at);
++  else keys.delete(key);
++  usePaused.setState({ keys });
++  try {
++    window.sessionStorage.setItem(KEY, JSON.stringify([...keys]));
++  } catch {
++    // [cheesecake] storage off: the mark lasts until reload
++  }
++}
++
++// [cheesecake] keys whose mark should go: the task ran again after the stop settled, or left the board
++export function staleMarks(
++  marks: ReadonlyMap<string, number>,
++  working: readonly { key: string; tag: string | null }[],
++  now = Date.now(),
++): string[] {
++  return [...marks].flatMap(([key, at]) => {
++    const card = working.find((each) => each.key === key);
++    if (card === undefined) return [key];
++    return card.tag !== "paused" && now - at > PAUSE_SETTLE_MS ? [key] : [];
++  });
++}
 diff --git a/apps/web/src/agents/useBoard.ts b/apps/web/src/agents/useBoard.ts
 new file mode 100644
-index 0000000000..b6dbd0da57
+index 0000000000..a4792e618b
 --- /dev/null
 +++ b/apps/web/src/agents/useBoard.ts
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,25 @@
 +// [cheesecake] the board from the thread list the sidebar already holds; no extra requests
 +import { useAtomValue } from "@effect/atom-react";
 +
@@ -7714,6 +8743,7 @@ index 0000000000..b6dbd0da57
 +import { environmentThreadShells } from "../state/threads";
 +import { useUiStateStore } from "../uiStateStore";
 +import { buildBoard, type Board } from "./board.logic";
++import { setPaused, staleMarks, usePaused } from "./paused";
 +
 +export function useBoard(): Board {
 +  const threads = useAtomValue(environmentThreadShells.threadShellsAtom);
@@ -7724,7 +8754,12 @@ index 0000000000..b6dbd0da57
 +    const at = resolveThreadLastVisitedAt(thread.lastVisitedAt, local[key]);
 +    if (at !== undefined) visited[key] = at;
 +  }
-+  return buildBoard(threads, visited);
++  const marks = usePaused((state) => state.keys);
++  const board = buildBoard(threads, visited, undefined, new Set(marks.keys()));
++  // [cheesecake] a paused task that runs again, or leaves, drops its mark after the render
++  const stale = staleMarks(marks, board.working);
++  if (stale.length > 0) queueMicrotask(() => stale.forEach((key) => setPaused(key, false)));
++  return board;
 +}
 diff --git a/apps/web/src/agents/useCardDetail.ts b/apps/web/src/agents/useCardDetail.ts
 new file mode 100644

@@ -2,6 +2,16 @@
 
 Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
+## v1.6.0, 2027-01-01 (T3 Code 0.1.18)
+
+- **Agents page, four columns:** Needs you, Working, Testing and Done. A working agent moves to Testing while its newest step runs tests (vitest, pytest, `cargo test` and the like).
+- **Mascots at work:** each card shows its model's mascot from Context Storm, without the costumes: Claude, the ChatGPT cloud, the Gemini drop, and a new blue whale maid for OpenCode. Coding types at a laptop, designing swings a hammer, testing takes notes, building turns a wrench, reading and searching thinks. They move only while the agent runs and the card is on screen, and stop with Small animations off, reduced motion or a hidden window.
+- **Task tags:** building, coding, designing and ideating, read from the agent's own commands, files and tools.
+- **Progress:** a bar from the agent's own to-do list, with a finish time once one step is done (the time so far per step, times the steps left). No tokens. An agent with no to-do list gets a moving bar and no estimate.
+- **Pause and terminate:** the live view has one toolbar: Pause stops the current turn and keeps the card in Working as paused; Resume opens the thread to carry on. Terminate asks first, then stops the turn and ends the session; the thread and its changes stay. Follow and Open thread sit beside them.
+- **Motion:** cards pop in (the first five, 30 ms apart), counts bump when they change, the live view slides in, and the filter menu grows from its button.
+- **OpenCode:** T3 Code 0.1.18 already runs OpenCode as a provider and counts its tokens on the Usage page once it is added under Settings, Providers. The Sources tab still covers Claude and Codex only.
+
 ## v1.5.0, 2027-01-01 (T3 Code 0.1.18)
 
 - **Agents page:** a new page (`Alt+B`, in the Pages menu under Work) shows every agent in three columns: Needs you, Working and Done. Each card has the title, project, provider, what the agent does now, its step bar when it keeps a to-do list, and how long it has run. Tags say starting, waiting, offline, failed or limited until a time. Search and one filter menu for project and captain. `J` and `K` move through Needs you and `Enter` opens the thread. It adds no prompt, tool or model call: it reads what T3 already has.
