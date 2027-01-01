@@ -4,6 +4,9 @@ Versions of Z3 Code. Each one is built on the T3 Code version named with it.
 
 ## Unreleased
 
+- **Less compute:** the repository map reuses every file whose size and time are unchanged, so a rebuild after a commit takes about 0.4 s instead of 1.2 s on a 12,500-file repo, with the same result. The Agents button reads the quiet thread list, so streaming replies no longer rebuild its board. The captain and space dialogs load after start-up (main bundle 1.83 MB to 1.72 MB). A thread left open under Settings or Usage for two minutes is let go and opens again when you come back.
+- **Full-page graphs you can zoom:** the device map, the repository diagram and a new map view of the Agents page fill the page. Drag or scroll to move, `Ctrl` and the wheel (or a pinch) to zoom at the pointer, double-click to zoom in (`Shift` to zoom out), `+`, `-`, `0` to fit and `1` for actual size. The zoom bar shows the scale and has a full screen button (`Esc` leaves). Choosing a device, file or agent zooms to it.
+- **Agents map:** one lane per column, with captains on the left and a line to each agent of their crew. **Columns** keeps the list view.
 - **Repository:** folders regrouped: `t3-build/` is now `build/`; `desktop-rust/` and `native/` are under `apps/`; `doom/` and `stems/` under `engines/`; `ascii-profile/` under `tools/`; `theme/` and the screenshots under `assets/`. Paths in the scripts and the Rust app follow. The detailed docs are no longer in this repository.
 
 ## v1.6.0, 2027-01-01 (T3 Code 0.1.18)

@@ -6617,7 +6617,7 @@ index 0000000000..371127ca87
 +}
 diff --git a/apps/web/src/agents/AgentsButton.tsx b/apps/web/src/agents/AgentsButton.tsx
 new file mode 100644
-index 0000000000..3d69dd410d
+index 0000000000..2d5786de6e
 --- /dev/null
 +++ b/apps/web/src/agents/AgentsButton.tsx
 @@ -0,0 +1,80 @@
@@ -6683,7 +6683,7 @@ index 0000000000..3d69dd410d
 +
 +export function AgentsButton() {
 +  const gt = useGT();
-+  const board = useBoard();
++  const board = useBoard(true);
 +  const count = board.needs.length;
 +  // [cheesecake] one text, so the effect runs only when the waiting cards change
 +  const waiting = JSON.stringify(board.needs.map((card) => [card.key, card.thread.title]));
@@ -6701,20 +6701,123 @@ index 0000000000..3d69dd410d
 +    />
 +  );
 +}
+diff --git a/apps/web/src/agents/AgentsCanvas.tsx b/apps/web/src/agents/AgentsCanvas.tsx
+new file mode 100644
+index 0000000000..bc4d248f8d
+--- /dev/null
++++ b/apps/web/src/agents/AgentsCanvas.tsx
+@@ -0,0 +1,96 @@
++// [cheesecake] the board as a zoomable graph: lanes of cards, captains linked to their crews
++import { useGT } from "gt-react";
++import { BotIcon } from "lucide-react";
++import type { ReactNode } from "react";
++
++import { ZoomCanvas } from "../mods/kit/ZoomCanvas";
++import type { Board, Card, Column } from "./board.logic";
++import { HEAD_H, layoutCanvas } from "./canvas.logic";
++
++export function AgentsCanvas({
++  board,
++  columns,
++  titles,
++  selected,
++  captainOf,
++  captainName,
++  card,
++}: {
++  board: Board;
++  columns: readonly (readonly [Column, readonly Card[]])[];
++  titles: Record<Column, string>;
++  selected: string | null;
++  captainOf: (card: Card) => string | null;
++  captainName: (id: string) => string;
++  card: (entry: Card) => ReactNode;
++}) {
++  const gt = useGT();
++  const byKey = new Map(columns.flatMap(([, list]) => list.map((entry) => [entry.key, entry])));
++  const layout = layoutCanvas(
++    columns.map(([column, list]) => [column, list.map((entry) => entry.key)] as const),
++    (key) => {
++      const entry = byKey.get(key);
++      return entry === undefined ? null : captainOf(entry);
++    },
++  );
++  const focus = selected === null ? null : (layout.cards.get(selected) ?? null);
++  return (
++    <ZoomCanvas
++      label={gt`Agents map`}
++      content={{ width: layout.width, height: layout.height }}
++      focus={focus}
++    >
++      <svg
++        aria-hidden
++        className="pointer-events-none absolute inset-0 overflow-visible"
++        width={layout.width}
++        height={layout.height}
++      >
++        {layout.edges.map((edge) => (
++          <path
++            key={`${edge.from}:${edge.to}`}
++            d={edge.path}
++            fill="none"
++            strokeWidth={1.5}
++            className={edge.to === selected ? "stroke-primary" : "stroke-muted-foreground/40"}
++          />
++        ))}
++      </svg>
++      {layout.lanes.map(({ column, x }) => (
++        <h2
++          key={column}
++          className="absolute flex items-baseline gap-2 px-1 text-xs font-medium text-muted-foreground"
++          style={{ left: x, top: 0, height: HEAD_H }}
++        >
++          {titles[column]}
++          <span className="tabular-nums">{board[column].length}</span>
++        </h2>
++      ))}
++      {[...layout.captains].map(([id, rect]) => (
++        <div
++          key={id}
++          className="absolute flex items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium"
++          style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
++        >
++          <BotIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
++          <span className="truncate">{captainName(id)}</span>
++        </div>
++      ))}
++      {columns.flatMap(([, list]) =>
++        list.map((entry) => {
++          const rect = layout.cards.get(entry.key);
++          if (rect === undefined) return null;
++          return (
++            <div
++              key={entry.key}
++              className="absolute"
++              style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
++            >
++              {card(entry)}
++            </div>
++          );
++        }),
++      )}
++    </ZoomCanvas>
++  );
++}
 diff --git a/apps/web/src/agents/AgentsPage.tsx b/apps/web/src/agents/AgentsPage.tsx
 new file mode 100644
-index 0000000000..3001aa5d5c
+index 0000000000..aa7e300cdd
 --- /dev/null
 +++ b/apps/web/src/agents/AgentsPage.tsx
-@@ -0,0 +1,388 @@
-+// [cheesecake] every agent by what it needs: Needs you, Working, Done; a live view beside it
+@@ -0,0 +1,460 @@
++// [cheesecake] every agent by what it needs, as a zoomable map or columns; a live view beside it
 +import { useNavigate } from "@tanstack/react-router";
 +import { T, useGT } from "gt-react";
-+import { BellIcon, BellOffIcon, ListFilterIcon } from "lucide-react";
++import { BellIcon, BellOffIcon, ColumnsIcon, ListFilterIcon, WaypointsIcon } from "lucide-react";
 +import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 +
 +import { findCaptainOfCrewThread, useBotsStore } from "../bots/botsStore";
 +import { Button } from "../components/ui/button";
++import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 +import { Input } from "../components/ui/input";
 +import {
 +  Menu,
@@ -6734,6 +6837,7 @@ index 0000000000..3001aa5d5c
 +import { AgentLive } from "./AgentLive";
 +import { NOTIFY_KEY, notifyOn } from "./AgentsButton";
 +import { OUTSIDE_KEY } from "./outside/outside.logic";
++import { AgentsCanvas } from "./AgentsCanvas";
 +import { COLUMNS, watched, withTesting, type Board, type Card, type Column } from "./board.logic";
 +import { cn } from "../lib/utils";
 +import { CardWatchers, useCardDetails, useOnScreen, useWindowHidden } from "./useCardDetail";
@@ -6789,6 +6893,28 @@ index 0000000000..3001aa5d5c
 +    }
 +  };
 +  return [on, choose];
++}
++
++// [cheesecake] map first, like the devices; the columns stay for a plain list
++const LOOK_KEY = "t3code:zenith-agents-look:v1";
++
++function useAgentsLook(): ["map" | "board", (look: "map" | "board") => void] {
++  const [look, setLook] = useState<"map" | "board">(() => {
++    try {
++      return window.localStorage.getItem(LOOK_KEY) === "board" ? "board" : "map";
++    } catch {
++      return "map";
++    }
++  });
++  const choose = (next: "map" | "board") => {
++    setLook(next);
++    try {
++      window.localStorage.setItem(LOOK_KEY, next);
++    } catch {
++      // [cheesecake] storage off: the choice lasts until reload
++    }
++  };
++  return [look, choose];
 +}
 +
 +function NotifySwitch() {
@@ -6864,6 +6990,7 @@ index 0000000000..3001aa5d5c
 +  const [captain, setCaptain] = useState(ALL);
 +  const [selected, setSelected] = useState<string | null>(null);
 +  const [allDone, setAllDone] = useState(false);
++  const [look, chooseLook] = useAgentsLook();
 +
 +  const projectName = new Map(
 +    projects.map((entry) => [`${entry.environmentId}:${entry.id}`, entry.title] as const),
@@ -6959,6 +7086,24 @@ index 0000000000..3001aa5d5c
 +            {gt`${{ working: board.working.length }} working, ${{ testing: board.testing.length }} testing, ${{ needs: board.needs.length }} need you`}
 +          </span>
 +          <div className="ml-auto flex items-center gap-1">
++            <ToggleGroup
++              aria-label={gt`Agents view`}
++              variant="segmented"
++              className="[-webkit-app-region:no-drag]"
++              value={[look]}
++              onValueChange={(value) => {
++                if (value[0] === "map" || value[0] === "board") chooseLook(value[0]);
++              }}
++            >
++              <Toggle value="map" aria-label={gt`Map`}>
++                <WaypointsIcon aria-hidden />
++                <span className="max-lg:sr-only">{gt`Map`}</span>
++              </Toggle>
++              <Toggle value="board" aria-label={gt`Columns`}>
++                <ColumnsIcon aria-hidden />
++                <span className="max-lg:sr-only">{gt`Columns`}</span>
++              </Toggle>
++            </ToggleGroup>
 +            <Input
 +              type="search"
 +              size="sm"
@@ -7038,52 +7183,81 @@ index 0000000000..3001aa5d5c
 +        </p>
 +      ) : (
 +        <div
-+          className={
-+            chosen === null
-+              ? "min-h-0 flex-1 overflow-y-auto p-4"
-+              : "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-4 overflow-hidden p-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,44%)] lg:grid-rows-1"
-+          }
++          className={cn(
++            "min-h-0 flex-1",
++            look === "map"
++              ? "flex flex-col lg:flex-row"
++              : chosen === null
++                ? "overflow-y-auto p-4"
++                : "grid grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-4 overflow-hidden p-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,44%)] lg:grid-rows-1",
++          )}
 +        >
-+          <div
-+            className={cn(
-+              "grid min-h-0 content-start gap-6 overflow-y-auto md:gap-4",
-+              chosen === null ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-2",
-+            )}
-+          >
-+            {COLUMNS.map((column) => {
-+              const list =
-+                column === "done" && !allDone ? board.done.slice(0, DONE_SHOWN) : board[column];
-+              return (
-+                <ColumnView
-+                  key={column}
-+                  title={titles[column]}
-+                  count={board[column].length}
-+                  footer={
-+                    column === "done" && board.done.length > DONE_SHOWN ? (
-+                      <Button
-+                        size="xs"
-+                        variant="ghost"
-+                        onClick={() => setAllDone((value) => !value)}
-+                      >
-+                        {allDone ? gt`Show fewer` : gt`Show all`}
-+                      </Button>
-+                    ) : null
-+                  }
-+                >
-+                  {list.map(card)}
-+                </ColumnView>
-+              );
-+            })}
-+          </div>
-+          {chosen === null ? null : (
-+            <AgentLive
-+              key={chosen.key}
-+              card={chosen}
-+              detail={details[chosen.key]}
-+              now={now}
-+              onOpen={() => open(chosen)}
-+              onClose={() => setSelected(null)}
++          {look === "map" ? (
++            <AgentsCanvas
++              board={board}
++              columns={COLUMNS.map(
++                (column) =>
++                  [
++                    column,
++                    column === "done" && !allDone ? board.done.slice(0, DONE_SHOWN) : board[column],
++                  ] as const,
++              )}
++              titles={titles}
++              selected={selected}
++              captainOf={(entry) => captainOf(entry)?.id ?? null}
++              captainName={(id) => bots.find((bot) => bot.id === id)?.name ?? id}
++              card={card}
 +            />
++          ) : (
++            <div
++              className={cn(
++                "grid min-h-0 content-start gap-6 overflow-y-auto md:gap-4",
++                chosen === null ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-2",
++              )}
++            >
++              {COLUMNS.map((column) => {
++                const list =
++                  column === "done" && !allDone ? board.done.slice(0, DONE_SHOWN) : board[column];
++                return (
++                  <ColumnView
++                    key={column}
++                    title={titles[column]}
++                    count={board[column].length}
++                    footer={
++                      column === "done" && board.done.length > DONE_SHOWN ? (
++                        <Button
++                          size="xs"
++                          variant="ghost"
++                          onClick={() => setAllDone((value) => !value)}
++                        >
++                          {allDone ? gt`Show fewer` : gt`Show all`}
++                        </Button>
++                      ) : null
++                    }
++                  >
++                    {list.map(card)}
++                  </ColumnView>
++                );
++              })}
++            </div>
++          )}
++          {chosen === null ? null : (
++            <div
++              className={
++                look === "map"
++                  ? "flex min-h-0 max-h-[55dvh] shrink-0 p-3 lg:max-h-none lg:w-[min(44%,560px)]"
++                  : "contents"
++              }
++            >
++              <AgentLive
++                key={chosen.key}
++                card={chosen}
++                detail={details[chosen.key]}
++                now={now}
++                onOpen={() => open(chosen)}
++                onClose={() => setSelected(null)}
++              />
++            </div>
 +          )}
 +        </div>
 +      )}
@@ -8002,6 +8176,131 @@ index 0000000000..4f380a2214
 +    .filter((key) => onScreen.has(key))
 +    .slice(0, WATCH_LIMIT);
 +}
+diff --git a/apps/web/src/agents/canvas.logic.test.ts b/apps/web/src/agents/canvas.logic.test.ts
+new file mode 100644
+index 0000000000..0e90402132
+--- /dev/null
++++ b/apps/web/src/agents/canvas.logic.test.ts
+@@ -0,0 +1,34 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { CAPTAIN_H, CARD_H, layoutCanvas } from "./canvas.logic";
++
++describe("agents canvas", () => {
++  it("puts each column in its own lane with no overlaps", () => {
++    const layout = layoutCanvas(
++      [
++        ["needs", ["a", "b"]],
++        ["working", ["c"]],
++      ],
++      () => null,
++    );
++    expect(layout.captains.size).toBe(0);
++    const [a, b, c] = ["a", "b", "c"].map((key) => layout.cards.get(key)!);
++    expect(b!.y).toBeGreaterThanOrEqual(a!.y + CARD_H);
++    expect(c!.x).toBeGreaterThan(a!.x);
++    expect(layout.width).toBeGreaterThan(c!.x);
++  });
++
++  it("links each captain to its crew and keeps captains apart", () => {
++    const layout = layoutCanvas(
++      [
++        ["working", ["a", "b", "c"]],
++        ["done", ["d"]],
++      ],
++      (key) => (key === "d" || key === "a" ? "cap1" : key === "b" ? "cap2" : null),
++    );
++    expect(layout.edges.map((edge) => edge.to).toSorted()).toEqual(["a", "b", "d"]);
++    const [one, two] = [layout.captains.get("cap1")!, layout.captains.get("cap2")!];
++    expect(Math.abs(one.y - two.y)).toBeGreaterThanOrEqual(CAPTAIN_H);
++    expect(layout.cards.get("a")!.x).toBeGreaterThan(one.x + one.width);
++  });
++});
+diff --git a/apps/web/src/agents/canvas.logic.ts b/apps/web/src/agents/canvas.logic.ts
+new file mode 100644
+index 0000000000..9e99100e1a
+--- /dev/null
++++ b/apps/web/src/agents/canvas.logic.ts
+@@ -0,0 +1,79 @@
++// [cheesecake] the agents as a graph: one lane per column, captains on the left with a line to each crew card
++import type { Column } from "./board.logic";
++
++export const CARD_W = 300;
++export const CARD_H = 140;
++export const GAP = 16;
++export const LANE_GAP = 56;
++export const HEAD_H = 40;
++export const CAPTAIN_W = 180;
++export const CAPTAIN_H = 56;
++
++export interface Rect {
++  readonly x: number;
++  readonly y: number;
++  readonly width: number;
++  readonly height: number;
++}
++
++export interface CanvasLayout {
++  readonly width: number;
++  readonly height: number;
++  readonly lanes: readonly { readonly column: Column; readonly x: number }[];
++  readonly cards: ReadonlyMap<string, Rect>;
++  readonly captains: ReadonlyMap<string, Rect>;
++  readonly edges: readonly { readonly from: string; readonly to: string; readonly path: string }[];
++}
++
++export function layoutCanvas(
++  columns: readonly (readonly [Column, readonly string[]])[],
++  captainOf: (key: string) => string | null,
++): CanvasLayout {
++  const crews = new Map<string, string[]>();
++  for (const [, keys] of columns)
++    for (const key of keys) {
++      const captain = captainOf(key);
++      if (captain !== null) crews.set(captain, [...(crews.get(captain) ?? []), key]);
++    }
++  const left = crews.size > 0 ? CAPTAIN_W + LANE_GAP * 2 : 0;
++  const cards = new Map<string, Rect>();
++  const lanes = columns.map(([column, keys], index) => {
++    const x = left + index * (CARD_W + LANE_GAP);
++    keys.forEach((key, row) =>
++      cards.set(key, { x, y: HEAD_H + row * (CARD_H + GAP), width: CARD_W, height: CARD_H }),
++    );
++    return { column, x };
++  });
++  const tallest = Math.max(1, ...columns.map(([, keys]) => keys.length));
++  const height = HEAD_H + tallest * (CARD_H + GAP);
++  // [cheesecake] each captain sits level with the middle of its crew, spread so none overlap
++  const captains = new Map<string, Rect>();
++  let floor = HEAD_H;
++  const order = [...crews.entries()].map(([id, keys]) => {
++    const ys = keys.map((key) => cards.get(key)!.y + CARD_H / 2);
++    return [id, ys.reduce((sum, y) => sum + y, 0) / ys.length] as const;
++  });
++  for (const [id, middle] of order.toSorted((a, b) => a[1] - b[1])) {
++    const y = Math.max(floor, middle - CAPTAIN_H / 2);
++    captains.set(id, { x: 0, y, width: CAPTAIN_W, height: CAPTAIN_H });
++    floor = y + CAPTAIN_H + GAP;
++  }
++  const edges = [...crews.entries()].flatMap(([id, keys]) => {
++    const from = captains.get(id)!;
++    return keys.map((key) => {
++      const to = cards.get(key)!;
++      const x1 = from.x + from.width;
++      const y1 = from.y + from.height / 2;
++      const x2 = to.x;
++      const y2 = to.y + to.height / 2;
++      const bend = Math.max(40, (x2 - x1) / 2);
++      return {
++        from: id,
++        to: key,
++        path: `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`,
++      };
++    });
++  });
++  const width = left + columns.length * (CARD_W + LANE_GAP) - LANE_GAP;
++  return { width, height: Math.max(height, floor), lanes, cards, captains, edges };
++}
 diff --git a/apps/web/src/agents/live.logic.test.ts b/apps/web/src/agents/live.logic.test.ts
 new file mode 100644
 index 0000000000..f2d5baba93
@@ -8732,10 +9031,10 @@ index 0000000000..1d35573d55
 +}
 diff --git a/apps/web/src/agents/useBoard.ts b/apps/web/src/agents/useBoard.ts
 new file mode 100644
-index 0000000000..a4792e618b
+index 0000000000..a55354f51e
 --- /dev/null
 +++ b/apps/web/src/agents/useBoard.ts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,30 @@
 +// [cheesecake] the board from the thread list the sidebar already holds; no extra requests
 +import { useAtomValue } from "@effect/atom-react";
 +
@@ -8745,8 +9044,13 @@ index 0000000000..a4792e618b
 +import { buildBoard, type Board } from "./board.logic";
 +import { setPaused, staleMarks, usePaused } from "./paused";
 +
-+export function useBoard(): Board {
-+  const threads = useAtomValue(environmentThreadShells.threadShellsAtom);
++// [cheesecake] quiet: skip streaming ticks; the sidebar badge only needs real status changes
++export function useBoard(quiet = false): Board {
++  const threads = useAtomValue(
++    quiet
++      ? environmentThreadShells.quietThreadShellsAtom
++      : environmentThreadShells.threadShellsAtom,
++  );
 +  const local = useUiStateStore((state) => state.threadLastVisitedAtById);
 +  const visited: Record<string, string> = {};
 +  for (const thread of threads) {
@@ -9751,14 +10055,14 @@ index 0000000000..39e27c36dd
 +}
 diff --git a/apps/web/src/bots/BotsSection.tsx b/apps/web/src/bots/BotsSection.tsx
 new file mode 100644
-index 0000000000..c2596c8037
+index 0000000000..b074a23168
 --- /dev/null
 +++ b/apps/web/src/bots/BotsSection.tsx
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,337 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { useGT, useMessages } from "gt-react";
 +import { PlusIcon, UserRoundPlusIcon } from "lucide-react";
-+import { memo, type MouseEvent as ReactMouseEvent } from "react";
++import { memo, Suspense, type MouseEvent as ReactMouseEvent } from "react";
 +
 +import { Button } from "../components/ui/button";
 +import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -9773,8 +10077,6 @@ index 0000000000..c2596c8037
 +import { useUiStateStore } from "../uiStateStore";
 +import { BotBadge } from "./BotBadge";
 +import { emotionFor, type BotMood } from "./botEmotions";
-+import { BotDialog } from "./BotDialog";
-+import { BotMemoryDialog } from "./BotMemoryDialog";
 +import {
 +  BOT_DRAG_TYPE,
 +  botsForGroups,
@@ -9785,6 +10087,13 @@ index 0000000000..c2596c8037
 +  type Bot,
 +} from "./botsStore";
 +import type { MonkeyMotion } from "./MonkeyFace";
++import { lazyIdle } from "../lib/lazyIdle";
++
++// [cheesecake] dialogs load after start-up, not with the sidebar
++const BotDialog = lazyIdle(() => import("./BotDialog").then((module) => module.BotDialog));
++const BotMemoryDialog = lazyIdle(() =>
++  import("./BotMemoryDialog").then((module) => module.BotMemoryDialog),
++);
 +
 +const FACE_BUTTON_CLASS_NAME =
 +  "relative shrink-0 cursor-pointer rounded-full outline-none hover:brightness-110 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -10071,14 +10380,18 @@ index 0000000000..c2596c8037
 +        </SharedTooltipTrigger>
 +      )}
 +      {editor === null ? null : editor.kind !== "memory" ? (
-+        <BotDialog
-+          key={editor.kind === "edit" ? editor.botId : "create"}
-+          editor={editor}
-+          groups={allGroups}
-+          onCreated={(bot) => onStart(bot, null)}
-+        />
++        <Suspense fallback={null}>
++          <BotDialog
++            key={editor.kind === "edit" ? editor.botId : "create"}
++            editor={editor}
++            groups={allGroups}
++            onCreated={(bot) => onStart(bot, null)}
++          />
++        </Suspense>
 +      ) : memoryBot ? (
-+        <BotMemoryDialog key={memoryBot.id} bot={memoryBot} groups={allGroups} />
++        <Suspense fallback={null}>
++          <BotMemoryDialog key={memoryBot.id} bot={memoryBot} groups={allGroups} />
++        </Suspense>
 +      ) : null}
 +    </section>
 +  );
@@ -10596,14 +10909,18 @@ index 0000000000..2b42dc2354
 +}
 diff --git a/apps/web/src/bots/bots.browser.test.tsx b/apps/web/src/bots/bots.browser.test.tsx
 new file mode 100644
-index 0000000000..176596223a
+index 0000000000..78801736cb
 --- /dev/null
 +++ b/apps/web/src/bots/bots.browser.test.tsx
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,207 @@
 +import { createMemoryHistory } from "@tanstack/react-router";
 +import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 +import { ThreadId } from "@t3tools/contracts/baseSchemas";
-+import { ORCHESTRATION_V2_WS_METHODS, type OrchestrationV2ThreadLaunchInput, type ThreadGroup } from "@t3tools/contracts/orchestrationV2";
++import {
++  ORCHESTRATION_V2_WS_METHODS,
++  type OrchestrationV2ThreadLaunchInput,
++  type ThreadGroup,
++} from "@t3tools/contracts/orchestrationV2";
 +import type * as Context from "effect/Context";
 +import * as Effect from "effect/Effect";
 +import { expect, it, vi } from "vite-plus/test";
@@ -21545,6 +21862,26 @@ index 0000000000..a9b8608ad8
 +    },
 +  };
 +}
+diff --git a/apps/web/src/lib/lazyIdle.ts b/apps/web/src/lib/lazyIdle.ts
+new file mode 100644
+index 0000000000..99a0ab48e4
+--- /dev/null
++++ b/apps/web/src/lib/lazyIdle.ts
+@@ -0,0 +1,14 @@
++// [cheesecake] a component split out of the start-up bundle, fetched once the app is idle so it opens at once
++import { lazy, type ComponentType } from "react";
++
++export function lazyIdle<P extends object>(
++  load: () => Promise<ComponentType<P>>,
++): ComponentType<P> {
++  let pending: Promise<{ default: ComponentType<P> }> | null = null;
++  const get = () => (pending ??= load().then((component) => ({ default: component })));
++  if (typeof window !== "undefined") {
++    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 2000));
++    idle(() => void get());
++  }
++  return lazy(get);
++}
 diff --git a/apps/web/src/lib/quietErrors.test.ts b/apps/web/src/lib/quietErrors.test.ts
 new file mode 100644
 index 0000000000..55d37050a8
@@ -21800,6 +22137,30 @@ index 0000000000..938450c6eb
 +        ? before + unnestSelector(selector)
 +        : whole,
 +  );
++}
+diff --git a/apps/web/src/lib/useOffload.ts b/apps/web/src/lib/useOffload.ts
+new file mode 100644
+index 0000000000..51b9c15977
+--- /dev/null
++++ b/apps/web/src/lib/useOffload.ts
+@@ -0,0 +1,18 @@
++// [cheesecake] true once something has been out of sight for `ms`; the caller then unmounts it to free compute
++import { useEffect, useState } from "react";
++
++export const OFFLOAD_MS = 2 * 60_000;
++
++export function useOffload(hidden: boolean, ms = OFFLOAD_MS): boolean {
++  const [gone, setGone] = useState(false);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer while hidden; showing again brings it back at once
++  useEffect(() => {
++    if (!hidden) return undefined;
++    const timer = window.setTimeout(() => setGone(true), ms);
++    return () => {
++      window.clearTimeout(timer);
++      setGone(false);
++    };
++  }, [hidden, ms]);
++  return hidden && gone;
 +}
 diff --git a/apps/web/src/mods/ModCorners.tsx b/apps/web/src/mods/ModCorners.tsx
 new file mode 100644
@@ -29720,35 +30081,31 @@ index 0000000000..758d1225d7
 +}
 diff --git a/apps/web/src/mods/builtin/devices/DeviceMap.tsx b/apps/web/src/mods/builtin/devices/DeviceMap.tsx
 new file mode 100644
-index 0000000000..5b8bd1cb12
+index 0000000000..63663c0324
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/DeviceMap.tsx
-@@ -0,0 +1,392 @@
+@@ -0,0 +1,337 @@
 +// [cheesecake] the linked devices as a map; click shows one, its own view controls it
 +import {
-+  fitFleetLayout,
 +  fleetNameMatches,
 +  nextFleetNode,
-+  zoomFleetView,
 +  type FleetDirection,
-+  type FleetViewTransform,
 +} from "@t3tools/client-runtime/environments-map";
 +import { T, useGT } from "gt-react";
 +import {
 +  LaptopIcon,
-+  MaximizeIcon,
-+  MinusIcon,
 +  MonitorIcon,
 +  PlusIcon,
 +  SquareTerminalIcon,
 +  CpuIcon,
++  XIcon,
 +} from "lucide-react";
-+import { lazy, Suspense, useEffect, useRef, useState } from "react";
++import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 +
 +import { Button } from "../../../components/ui/button";
 +import { Input } from "../../../components/ui/input";
 +import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../../components/ui/menu";
-+import { observeResize } from "../../../lib/observeResize";
++import { ZoomCanvas } from "../../kit/ZoomCanvas";
 +import { cn } from "../../../lib/utils";
 +import { useFolders } from "../wallpaper/folderWallpapers";
 +import type { DeviceView } from "../environment/deviceViews";
@@ -29773,11 +30130,6 @@ index 0000000000..5b8bd1cb12
 +const NewSshDialog = lazy(() => loadDialogs().then((m) => ({ default: m.NewSshDialog })));
 +
 +// [cheesecake] a quiet dot grid behind the map
-+const DOTS = {
-+  backgroundImage:
-+    "radial-gradient(circle, color-mix(in oklab, var(--foreground) 13%, transparent) 1px, transparent 1.2px)",
-+  backgroundSize: "20px 20px",
-+} as const;
 +
 +const KEYS: Record<string, FleetDirection> = {
 +  ArrowUp: "up",
@@ -29845,7 +30197,13 @@ index 0000000000..5b8bd1cb12
 +  );
 +}
 +
-+export function DeviceMap({ model }: { readonly model: DevicesModel }) {
++export function DeviceMap({
++  model,
++  toolbar,
++}: {
++  readonly model: DevicesModel;
++  readonly toolbar?: ReactNode;
++}) {
 +  const gt = useGT();
 +  const word = useStatusWord();
 +  const target = useFolders((state) => state.target);
@@ -29876,26 +30234,8 @@ index 0000000000..5b8bd1cb12
 +  ];
 +  const layout = layoutDeviceMap(devices);
 +  const box = useRef<HTMLDivElement>(null);
-+  const [size, setSize] = useState({ width: 0, height: 0 });
-+  const [view, setView] = useState<FleetViewTransform | null>(null);
 +  const [selected, setSelected] = useState<string | null>(null);
 +  const [query, setQuery] = useState("");
-+  const drag = useRef<{ x: number; y: number; view: FleetViewTransform } | null>(null);
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the map box so the map fits it
-+  useEffect(() => {
-+    const element = box.current;
-+    if (element === null) return undefined;
-+    return observeResize(element, ([entry]) => {
-+      if (entry === undefined) return;
-+      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
-+    });
-+  }, []);
-+  const fit = size.width === 0 ? null : fitFleetLayout(layout, size);
-+  const shown = view ?? fit;
-+  const zoom = (factor: number) => {
-+    if (shown === null) return;
-+    setView(zoomFleetView(shown, factor, { x: size.width / 2, y: size.height / 2 }, fit?.scale));
-+  };
 +  const focusNode = (id: string) =>
 +    box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)?.focus();
 +  const onKey = (event: React.KeyboardEvent) => {
@@ -29963,155 +30303,121 @@ index 0000000000..5b8bd1cb12
 +      </button>
 +    );
 +  };
++  const focusBox = selected === null ? null : (layout.rects.get(selected) ?? null);
 +  return (
-+    <div className="flex flex-col gap-4">
-+      <div className="flex flex-wrap items-center gap-2">
-+        <Input
-+          type="search"
-+          size="sm"
-+          value={query}
-+          onChange={(event) => setQuery(event.currentTarget.value)}
-+          onKeyDown={(event) => {
-+            if (event.key !== "Enter") return;
-+            const first = devices.find((device) => fleetNameMatches(device.label, query));
-+            if (first !== undefined) focusNode(first.id);
-+          }}
-+          placeholder={gt`Find a device`}
-+          aria-label={gt`Find a device`}
-+          className="w-44"
-+        />
-+        <div className="ml-auto flex items-center gap-1">
-+          <Button
-+            size="icon-xs"
-+            variant="ghost"
-+            aria-label={gt`Zoom out`}
-+            title={gt`Zoom out`}
-+            onClick={() => zoom(1 / 1.25)}
-+          >
-+            <MinusIcon />
-+          </Button>
-+          <Button
-+            size="icon-xs"
-+            variant="ghost"
-+            aria-label={gt`Zoom in`}
-+            title={gt`Zoom in`}
-+            onClick={() => zoom(1.25)}
-+          >
-+            <PlusIcon />
-+          </Button>
-+          <Button
-+            size="icon-xs"
-+            variant="ghost"
-+            aria-label={gt`Fit the map`}
-+            title={gt`Fit the map`}
-+            onClick={() => setView(null)}
-+          >
-+            <MaximizeIcon />
-+          </Button>
-+        </div>
-+      </div>
-+      <div
-+        ref={box}
-+        style={DOTS}
-+        role="group"
-+        aria-label={gt`Device map`}
-+        onKeyDown={onKey}
-+        onWheel={(event) => {
-+          if (!(event.ctrlKey || event.metaKey) || shown === null) return;
-+          const bounds = event.currentTarget.getBoundingClientRect();
-+          setView(
-+            zoomFleetView(
-+              shown,
-+              event.deltaY < 0 ? 1.1 : 1 / 1.1,
-+              { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
-+              fit?.scale,
-+            ),
-+          );
-+        }}
-+        onPointerDown={(event) => {
-+          if (shown === null || (event.target as HTMLElement).closest("button")) return;
-+          drag.current = { x: event.clientX, y: event.clientY, view: shown };
-+          event.currentTarget.setPointerCapture(event.pointerId);
-+        }}
-+        onPointerMove={(event) => {
-+          const start = drag.current;
-+          if (start === null) return;
-+          setView({
-+            ...start.view,
-+            x: start.view.x + event.clientX - start.x,
-+            y: start.view.y + event.clientY - start.y,
-+          });
-+        }}
-+        onPointerUp={() => void (drag.current = null)}
-+        className="relative h-[min(60dvh,420px)] min-h-[260px] touch-none overflow-hidden rounded-2xl"
++    <div ref={box} className="flex min-h-0 flex-1 flex-col lg:flex-row" onKeyDown={onKey}>
++      <ZoomCanvas
++        label={gt`Device map`}
++        content={{ width: layout.width, height: layout.height }}
++        focus={focusBox}
++        overlay={
++          <>
++            {toolbar}
++            <Input
++              type="search"
++              size="sm"
++              value={query}
++              onChange={(event) => setQuery(event.currentTarget.value)}
++              onKeyDown={(event) => {
++                if (event.key !== "Enter") return;
++                const first = devices.find((device) => fleetNameMatches(device.label, query));
++                if (first !== undefined) {
++                  setSelected(first.id);
++                  focusNode(first.id);
++                }
++              }}
++              placeholder={gt`Find a device`}
++              aria-label={gt`Find a device`}
++              className="w-44"
++            />
++          </>
++        }
 +      >
-+        {shown === null ? null : (
-+          <div
-+            className="absolute top-0 left-0 origin-top-left"
-+            style={{
-+              width: layout.width,
-+              height: layout.height,
-+              transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.scale})`,
-+            }}
-+          >
-+            <svg
-+              aria-hidden
-+              className="pointer-events-none absolute inset-0 overflow-visible"
-+              width={layout.width}
-+              height={layout.height}
++        <svg
++          aria-hidden
++          className="pointer-events-none absolute inset-0 overflow-visible"
++          width={layout.width}
++          height={layout.height}
++        >
++          <defs>
++            <marker
++              id="device-arrow"
++              viewBox="0 0 10 10"
++              refX="9"
++              refY="5"
++              markerWidth="7"
++              markerHeight="7"
++              orient="auto"
 +            >
-+              <defs>
-+                <marker
-+                  id="device-arrow"
-+                  viewBox="0 0 10 10"
-+                  refX="9"
-+                  refY="5"
-+                  markerWidth="7"
-+                  markerHeight="7"
-+                  orient="auto"
-+                >
-+                  <path d="M0 0 10 5 0 10z" className="fill-muted-foreground" />
-+                </marker>
-+              </defs>
-+              {center === undefined
-+                ? null
-+                : devices.map((device) => {
-+                    const rect = layout.rects.get(device.id);
-+                    if (rect === undefined) return null;
-+                    const line = linkLine(center, rect);
-+                    return (
-+                      <line
-+                        key={device.id}
-+                        {...line}
-+                        markerEnd="url(#device-arrow)"
-+                        strokeWidth={1.5}
-+                        strokeDasharray={isLive(device.status) ? undefined : "5 5"}
-+                        className="stroke-muted-foreground/60"
-+                      />
-+                    );
-+                  })}
-+            </svg>
-+            {node(CENTER_ID, "this", gt`This computer`, "online")}
-+            {devices.map((device) => node(device.id, device.kind, device.label, device.status))}
-+          </div>
-+        )}
++              <path d="M0 0 10 5 0 10z" className="fill-muted-foreground" />
++            </marker>
++          </defs>
++          {center === undefined
++            ? null
++            : devices.map((device) => {
++                const rect = layout.rects.get(device.id);
++                if (rect === undefined) return null;
++                const line = linkLine(center, rect);
++                return (
++                  <line
++                    key={device.id}
++                    {...line}
++                    markerEnd="url(#device-arrow)"
++                    strokeWidth={1.5}
++                    strokeDasharray={isLive(device.status) ? undefined : "5 5"}
++                    className="stroke-muted-foreground/60"
++                  />
++                );
++              })}
++        </svg>
++        {node(CENTER_ID, "this", gt`This computer`, "online")}
++        {devices.map((device) => node(device.id, device.kind, device.label, device.status))}
 +        {devices.length === 0 ? (
-+          <p className="absolute inset-x-0 bottom-4 text-center text-sm text-muted-foreground">
++          <p
++            className="absolute inset-x-0 text-center text-sm text-muted-foreground"
++            style={{ top: layout.height + 16 }}
++          >
 +            <T>No other device is linked yet.</T>
 +          </p>
 +        ) : null}
-+      </div>
-+      {selected === CENTER_ID ? <ThisComputerCard model={model} /> : null}
-+      {chosen === null ? null : machine !== undefined ? (
-+        <MachineCard model={model} machine={machine} />
-+      ) : target === null ? null : chosen.kind === "device" ? (
-+        <div className="h-[min(70dvh,560px)] overflow-hidden rounded-2xl border border-border">
-+          <PiPane target={target} view={{ id: chosen.id, label: chosen.label }} onRemove={close} />
-+        </div>
-+      ) : (
-+        <div className="h-[min(70dvh,560px)] overflow-hidden rounded-2xl border border-border">
-+          <SshPane target={target} view={{ id: chosen.id, label: chosen.label }} onRemove={close} />
-+        </div>
++      </ZoomCanvas>
++      {selected === null ? null : (
++        <aside
++          aria-label={gt`Device details`}
++          className="flex max-h-[50dvh] min-h-0 shrink-0 flex-col gap-3 overflow-y-auto border-t border-border p-4 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l"
++        >
++          <div className="flex items-center justify-end">
++            <Button
++              size="icon-xs"
++              variant="ghost"
++              aria-label={gt`Close`}
++              title={gt`Close`}
++              onClick={close}
++            >
++              <XIcon />
++            </Button>
++          </div>
++          {selected === CENTER_ID ? <ThisComputerCard model={model} /> : null}
++          {chosen === null ? null : machine !== undefined ? (
++            <MachineCard model={model} machine={machine} />
++          ) : target === null ? null : chosen.kind === "device" ? (
++            <div className="h-[min(70dvh,560px)] overflow-hidden rounded-2xl border border-border">
++              <PiPane
++                target={target}
++                view={{ id: chosen.id, label: chosen.label }}
++                onRemove={close}
++              />
++            </div>
++          ) : (
++            <div className="h-[min(70dvh,560px)] overflow-hidden rounded-2xl border border-border">
++              <SshPane
++                target={target}
++                view={{ id: chosen.id, label: chosen.label }}
++                onRemove={close}
++              />
++            </div>
++          )}
++        </aside>
 +      )}
 +    </div>
 +  );
@@ -30144,10 +30450,10 @@ index 0000000000..0324158bc6
 +}
 diff --git a/apps/web/src/mods/builtin/devices/DevicesPage.tsx b/apps/web/src/mods/builtin/devices/DevicesPage.tsx
 new file mode 100644
-index 0000000000..97b85bb36c
+index 0000000000..3cc601c2b1
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/devices/DevicesPage.tsx
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,112 @@
 +/** Every linked computer in one list: whether agents may use it, and its screen. */
 +import { useGT } from "gt-react";
 +
@@ -30190,7 +30496,11 @@ index 0000000000..97b85bb36c
 +  const { machines, linkButton } = model;
 +  const [view, setView] = useDevicesView();
 +  const tabs = (
-+    <div role="tablist" aria-label={gt`Devices view`} className="flex gap-1">
++    <div
++      role="tablist"
++      aria-label={gt`Devices view`}
++      className="flex gap-1 rounded-lg border border-border bg-popover p-0.5"
++    >
 +      {(["map", "list"] as const).map((each) => (
 +        <Button
 +          key={each}
@@ -30207,16 +30517,18 @@ index 0000000000..97b85bb36c
 +  );
 +  if (view === "map") {
 +    return (
-+      <WorkspacePageContainer>
-+        <div className="flex flex-col gap-4 text-sm">
-+          <div className="flex items-center justify-between gap-2">
-+            {tabs}
-+            <AddDeviceButton />
-+          </div>
-+          <DeviceMap model={model} />
-+        </div>
++      <div className="flex min-h-0 flex-1 flex-col text-sm">
++        <DeviceMap
++          model={model}
++          toolbar={
++            <>
++              {tabs}
++              <AddDeviceButton />
++            </>
++          }
++        />
 +        <LinkDialogHost model={model} />
-+      </WorkspacePageContainer>
++      </div>
 +    );
 +  }
 +  return (
@@ -30248,7 +30560,7 @@ index 0000000000..97b85bb36c
 +  const primaryId = usePrimaryEnvironmentId();
 +  return (
 +    <PageShell area="devices" title={gt`Devices`} crumb={gt`Devices breadcrumb`}>
-+      <div className="min-h-0 flex-1 overflow-y-auto">
++      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
 +        {primaryId === null ? null : <Devices primaryId={primaryId} />}
 +      </div>
 +    </PageShell>
@@ -44051,7 +44363,7 @@ index 0000000000..43d2f340bc
 +}
 diff --git a/apps/web/src/mods/builtin/github/files/github.mjs b/apps/web/src/mods/builtin/github/files/github.mjs
 new file mode 100644
-index 0000000000..7ebf613088
+index 0000000000..bd50da9d33
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/github/files/github.mjs
 @@ -0,0 +1,339 @@
@@ -44222,7 +44534,7 @@ index 0000000000..7ebf613088
 +    kept.root === root &&
 +    (head !== null ? kept.head === head : ctx.now() - Date.parse(kept.built_at) < MAP_FRESH_MS);
 +  if (fresh) return kept;
-+  const graph = { ...buildMap(root, { now: ctx.now() }), head };
++  const graph = { ...buildMap(root, { now: ctx.now(), prev: kept ?? readJson(where) }), head };
 +  writeJson(where, graph);
 +  writeText(file(ctx, `maps/${keyOf(root)}/repo-map.md`), compactMap(graph));
 +  return graph;
@@ -44396,10 +44708,10 @@ index 0000000000..7ebf613088
 +  await main(process.argv.slice(2));
 diff --git a/apps/web/src/mods/builtin/github/files/map.mjs b/apps/web/src/mods/builtin/github/files/map.mjs
 new file mode 100644
-index 0000000000..39b04ccd18
+index 0000000000..c6c2db0783
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/github/files/map.mjs
-@@ -0,0 +1,514 @@
+@@ -0,0 +1,551 @@
 +/* oxlint-disable t3code/namespace-node-imports -- runs alone under plain Node */
 +// [cheesecake] a map of one local repo: folders, files, what each file exports and imports
 +import { execFileSync } from "node:child_process";
@@ -44549,18 +44861,25 @@ index 0000000000..39b04ccd18
 +  const exports = [];
 +  const all = (pattern, pick = 1) => [...text.matchAll(pattern)].map((match) => match[pick]);
 +  if (lang === "ts" || lang === "js") {
-+    imports.push(...all(/(?:^|[\s;])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]/gm));
-+    imports.push(...all(/(?:^|[\s;])import\s*['"]([^'"]+)['"]/gm));
-+    imports.push(...all(/(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)/g));
-+    exports.push(
-+      ...all(
-+        new RegExp(
-+          `^export\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|class|const|let|var|interface|type|enum)\\s+(${NAME})`,
-+          "gm",
++    // [cheesecake] a cheap look first: most files skip the slow patterns they cannot match
++    const from = text.includes("from");
++    const imp = text.includes("import");
++    const exp = text.includes("export");
++    if (from)
++      imports.push(...all(/(?:^|[\s;])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]/gm));
++    if (imp) imports.push(...all(/(?:^|[\s;])import\s*['"]([^'"]+)['"]/gm));
++    if (imp || text.includes("require"))
++      imports.push(...all(/(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)/g));
++    if (exp)
++      exports.push(
++        ...all(
++          new RegExp(
++            `^export\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|class|const|let|var|interface|type|enum)\\s+(${NAME})`,
++            "gm",
++          ),
 +        ),
-+      ),
-+    );
-+    for (const group of all(/^export\s*\{([^}]*)\}/gm))
++      );
++    for (const group of exp ? all(/^export\s*\{([^}]*)\}/gm) : [])
 +      exports.push(
 +        ...group
 +          .split(",")
@@ -44572,7 +44891,7 @@ index 0000000000..39b04ccd18
 +          )
 +          .filter(Boolean),
 +      );
-+    if (/^export\s+default\s/m.test(text) && exports.length === 0) exports.push("default");
++    if (exp && exports.length === 0 && /^export\s+default\s/m.test(text)) exports.push("default");
 +  } else if (lang === "py") {
 +    imports.push(...all(/^\s*from\s+([.\w]+)\s+import\s/gm));
 +    for (const group of all(/^\s*import\s+([\w., ]+)/gm))
@@ -44669,20 +44988,49 @@ index 0000000000..39b04ccd18
 +}
 +
 +// [cheesecake] reads the whole repo once; the result is what the page and the agents use
-+export function buildMap(root, { now = Date.now() } = {}) {
++// [cheesecake] lines without building an array of them
++const linesOf = (text) => {
++  let count = 1;
++  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) count++;
++  return count;
++};
++
++export function buildMap(root, { now = Date.now(), prev = null } = {}) {
 +  const list = listFiles(root);
 +  const set = new Set(list);
++  // [cheesecake] a file with the same size and time as last build keeps its old entry, unread
++  const before =
++    prev && prev.root === root && Array.isArray(prev.files)
++      ? new Map(prev.files.map((file) => [file.p, file]))
++      : new Map();
 +  let parsed = 0;
 +  const files = list
 +    .map((rel) => {
 +      const lang = langOf(rel);
 +      let size = 0;
++      let mtime = 0;
 +      try {
-+        size = fs.statSync(path.join(root, rel)).size;
++        const info = fs.statSync(path.join(root, rel));
++        size = info.size;
++        mtime = Math.floor(info.mtimeMs);
 +      } catch {
 +        return null;
 +      }
-+      const entry = { p: rel, lang, bytes: size, lines: 0, exports: [], imports: [] };
++      const old = before.get(rel);
++      if (old && old.bytes === size && old.m === mtime && old.lang === lang && !old.s) {
++        if (!CODE.has(lang) || old.lines === 0) return old;
++      }
++      if (old && old.bytes === size && old.m === mtime && old.lang === lang && old.s) {
++        parsed++;
++        // [cheesecake] specs are resolved again, so a new file another one imports is found
++        return {
++          ...old,
++          imports: uniq(
++            old.s.map((spec) => resolve(spec, rel, set, lang)).filter((hit) => hit && hit !== rel),
++          ),
++        };
++      }
++      const entry = { p: rel, lang, bytes: size, m: mtime, lines: 0, exports: [], imports: [] };
 +      const readable = lang !== "other" && size <= MAX_BYTES;
 +      if (!readable) return entry;
 +      let text;
@@ -44691,11 +45039,12 @@ index 0000000000..39b04ccd18
 +      } catch {
 +        return entry;
 +      }
-+      entry.lines = text.split("\n").length;
++      entry.lines = linesOf(text);
 +      if (CODE.has(lang) && parsed < MAX_PARSED) {
 +        parsed++;
 +        const found = parse(text, lang);
 +        entry.exports = found.exports;
++        entry.s = found.imports;
 +        entry.imports = uniq(
 +          found.imports
 +            .map((spec) => resolve(spec, rel, set, lang))
@@ -45988,10 +46337,10 @@ index 0000000000..11d0be7543
 +}
 diff --git a/apps/web/src/mods/builtin/github/views/Diagram.tsx b/apps/web/src/mods/builtin/github/views/Diagram.tsx
 new file mode 100644
-index 0000000000..89d7563b8b
+index 0000000000..17d70ac3f0
 --- /dev/null
 +++ b/apps/web/src/mods/builtin/github/views/Diagram.tsx
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,168 @@
 +// [cheesecake] the open folder as a diagram: a box per folder and file, an arrow per import
 +import { useGT } from "gt-react";
 +import { FolderIcon, FolderOpenIcon } from "lucide-react";
@@ -45999,6 +46348,7 @@ index 0000000000..89d7563b8b
 +
 +import { Tooltip, TooltipPopup, TooltipTrigger } from "../../../../components/ui/tooltip";
 +import { holds, type TouchedFile } from "../activity";
++import { ZoomCanvas } from "../../../kit/ZoomCanvas";
 +import { BOX, layoutDiagram } from "../diagram";
 +import type { RepoMap } from "../types";
 +import { CARD, compact, MUTED, toneOf } from "./ui";
@@ -46029,122 +46379,131 @@ index 0000000000..89d7563b8b
 +  const focus = over ?? picked;
 +  const lit = drawn.links.filter((link) => link.from === focus || link.to === focus);
 +  const near = new Set(lit.flatMap((link) => [link.from, link.to]));
++  const chosen = drawn.boxes.find((entry) => entry.id === picked);
 +  return (
 +    <div className="flex flex-col gap-2">
-+      <div className={`${CARD} overflow-auto`}>
-+        <div className="relative" style={{ width: drawn.width, height: drawn.height }}>
-+          <svg
-+            className="absolute inset-0"
-+            width={drawn.width}
-+            height={drawn.height}
-+            fill="none"
-+            aria-hidden
-+          >
-+            <defs>
-+              <marker
-+                id={arrow}
-+                viewBox="0 0 8 8"
-+                refX="7"
-+                refY="4"
-+                markerWidth="8"
-+                markerHeight="8"
-+                markerUnits="userSpaceOnUse"
-+                orient="auto"
-+              >
-+                <path d="M0 0L8 4L0 8z" fill="context-stroke" />
-+              </marker>
-+            </defs>
-+            {drawn.frame ? (
-+              <rect {...drawn.frame} rx="14" className="fill-foreground/3 stroke-foreground/10" />
-+            ) : null}
-+            <path d={drawn.trunk} className="stroke-foreground/25" />
-+            {drawn.links.map((link) => {
-+              const on = lit.includes(link);
++      <div className={`${CARD} flex h-[72dvh] min-h-96 overflow-hidden`}>
++        <ZoomCanvas
++          label={gt`Repository diagram`}
++          content={{ width: drawn.width, height: drawn.height }}
++          focus={chosen ? { x: chosen.x, y: chosen.y, ...BOX } : null}
++        >
++          <div className="relative" style={{ width: drawn.width, height: drawn.height }}>
++            <svg
++              className="absolute inset-0"
++              width={drawn.width}
++              height={drawn.height}
++              fill="none"
++              aria-hidden
++            >
++              <defs>
++                <marker
++                  id={arrow}
++                  viewBox="0 0 8 8"
++                  refX="7"
++                  refY="4"
++                  markerWidth="8"
++                  markerHeight="8"
++                  markerUnits="userSpaceOnUse"
++                  orient="auto"
++                >
++                  <path d="M0 0L8 4L0 8z" fill="context-stroke" />
++                </marker>
++              </defs>
++              {drawn.frame ? (
++                <rect {...drawn.frame} rx="14" className="fill-foreground/3 stroke-foreground/10" />
++              ) : null}
++              <path d={drawn.trunk} className="stroke-foreground/25" />
++              {drawn.links.map((link) => {
++                const on = lit.includes(link);
++                return (
++                  <path
++                    key={`${link.from}\n${link.to}`}
++                    d={link.path}
++                    className={
++                      on
++                        ? "stroke-primary"
++                        : lit.length > 0
++                          ? "stroke-foreground/10"
++                          : "stroke-foreground/25"
++                    }
++                    strokeWidth={Math.min(4, 1 + Math.log2(link.count) / 2)}
++                    markerEnd={`url(#${arrow})`}
++                  />
++                );
++              })}
++            </svg>
++            <div
++              className="absolute start-4 top-4 flex items-center gap-2 rounded-xl border border-foreground/20 bg-muted px-3 text-sm font-medium"
++              style={BOX}
++            >
++              <FolderOpenIcon className="size-4 shrink-0" aria-hidden />
++              <span className="truncate">{view.crumbs.at(-1)?.name ?? map.name}</span>
++            </div>
++            {drawn.boxes.map(({ id, x, y }) => {
++              const folder = folders.get(id);
++              const file = files.get(id);
++              const agent = folder
++                ? [...touched.values()].find((touch) => holds(folder.path, touch.path))
++                : touched.get(id);
++              const name = folder?.name ?? file?.name ?? id;
++              const note = folder
++                ? gt`${folder.files} files · ${compact(folder.lines)} lines`
++                : gt`${compact(file?.lines ?? 0)} lines`;
++              const look =
++                id === picked
++                  ? "border-primary"
++                  : near.has(id)
++                    ? "border-primary/50"
++                    : "border-foreground/15";
 +              return (
-+                <path
-+                  key={`${link.from}\n${link.to}`}
-+                  d={link.path}
-+                  className={
-+                    on
-+                      ? "stroke-primary"
-+                      : lit.length > 0
-+                        ? "stroke-foreground/10"
-+                        : "stroke-foreground/25"
-+                  }
-+                  strokeWidth={Math.min(4, 1 + Math.log2(link.count) / 2)}
-+                  markerEnd={`url(#${arrow})`}
-+                />
++                <Tooltip key={id}>
++                  <TooltipTrigger
++                    render={
++                      <button
++                        type="button"
++                        aria-label={
++                          agent
++                            ? gt`${name}, ${note}, ${agent.by} works here`
++                            : gt`${name}, ${note}`
++                        }
++                        aria-pressed={folder ? undefined : id === picked}
++                        className={`absolute flex items-center gap-2 rounded-xl border bg-background px-3 text-start hover:border-primary ${look} ${agent ? "ring-2 ring-primary/60" : ""}`}
++                        style={{ left: x, top: y, ...BOX }}
++                        onClick={() => (folder ? onFolder(id) : onPick(id === picked ? null : id))}
++                        onPointerEnter={() => setOver(id)}
++                        onPointerLeave={() => setOver(null)}
++                        onFocus={() => setOver(id)}
++                        onBlur={() => setOver(null)}
++                      />
++                    }
++                  >
++                    {folder ? (
++                      <FolderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
++                    ) : (
++                      <span
++                        className={`size-2.5 shrink-0 rounded-sm ${toneOf(file?.lang ?? "other")}`}
++                        aria-hidden
++                      />
++                    )}
++                    <span className="flex min-w-0 flex-col">
++                      <span className="truncate text-xs font-medium">{name}</span>
++                      <span className="truncate text-2xs text-muted-foreground tabular-nums">
++                        {agent ? agent.by : note}
++                      </span>
++                    </span>
++                  </TooltipTrigger>
++                  <TooltipPopup>{id}</TooltipPopup>
++                </Tooltip>
 +              );
 +            })}
-+          </svg>
-+          <div
-+            className="absolute start-4 top-4 flex items-center gap-2 rounded-xl border border-foreground/20 bg-muted px-3 text-sm font-medium"
-+            style={BOX}
-+          >
-+            <FolderOpenIcon className="size-4 shrink-0" aria-hidden />
-+            <span className="truncate">{view.crumbs.at(-1)?.name ?? map.name}</span>
 +          </div>
-+          {drawn.boxes.map(({ id, x, y }) => {
-+            const folder = folders.get(id);
-+            const file = files.get(id);
-+            const agent = folder
-+              ? [...touched.values()].find((touch) => holds(folder.path, touch.path))
-+              : touched.get(id);
-+            const name = folder?.name ?? file?.name ?? id;
-+            const note = folder
-+              ? gt`${folder.files} files · ${compact(folder.lines)} lines`
-+              : gt`${compact(file?.lines ?? 0)} lines`;
-+            const look =
-+              id === picked
-+                ? "border-primary"
-+                : near.has(id)
-+                  ? "border-primary/50"
-+                  : "border-foreground/15";
-+            return (
-+              <Tooltip key={id}>
-+                <TooltipTrigger
-+                  render={
-+                    <button
-+                      type="button"
-+                      aria-label={
-+                        agent ? gt`${name}, ${note}, ${agent.by} works here` : gt`${name}, ${note}`
-+                      }
-+                      aria-pressed={folder ? undefined : id === picked}
-+                      className={`absolute flex items-center gap-2 rounded-xl border bg-background px-3 text-start hover:border-primary ${look} ${agent ? "ring-2 ring-primary/60" : ""}`}
-+                      style={{ left: x, top: y, ...BOX }}
-+                      onClick={() => (folder ? onFolder(id) : onPick(id === picked ? null : id))}
-+                      onPointerEnter={() => setOver(id)}
-+                      onPointerLeave={() => setOver(null)}
-+                      onFocus={() => setOver(id)}
-+                      onBlur={() => setOver(null)}
-+                    />
-+                  }
-+                >
-+                  {folder ? (
-+                    <FolderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-+                  ) : (
-+                    <span
-+                      className={`size-2.5 shrink-0 rounded-sm ${toneOf(file?.lang ?? "other")}`}
-+                      aria-hidden
-+                    />
-+                  )}
-+                  <span className="flex min-w-0 flex-col">
-+                    <span className="truncate text-xs font-medium">{name}</span>
-+                    <span className="truncate text-2xs text-muted-foreground tabular-nums">
-+                      {agent ? agent.by : note}
-+                    </span>
-+                  </span>
-+                </TooltipTrigger>
-+                <TooltipPopup>{id}</TooltipPopup>
-+              </Tooltip>
-+            );
-+          })}
-+        </div>
++        </ZoomCanvas>
 +      </div>
 +      <p className={MUTED}>
 +        {drawn.links.length > 0
-+          ? gt`An arrow points to what is imported; a thicker one means more imports. Click a folder to go inside, or a file for its details.`
-+          : gt`No imports between these. Click a folder to go inside, or a file for its details.`}
++          ? gt`An arrow points to what is imported; a thicker one means more imports. Click a folder to go inside, or a file to focus on it. Drag to move, Ctrl and the wheel to zoom.`
++          : gt`No imports between these. Click a folder to go inside, or a file to focus on it. Drag to move, Ctrl and the wheel to zoom.`}
 +        {drawn.hidden > 0 ? ` ${gt`${drawn.hidden} more are under Cards.`}` : null}
 +      </p>
 +    </div>
@@ -101504,6 +101863,237 @@ index 0000000000..1543c925f9
 +    </Menu>
 +  );
 +}
+diff --git a/apps/web/src/mods/kit/ZoomCanvas.tsx b/apps/web/src/mods/kit/ZoomCanvas.tsx
+new file mode 100644
+index 0000000000..9349c2d4df
+--- /dev/null
++++ b/apps/web/src/mods/kit/ZoomCanvas.tsx
+@@ -0,0 +1,225 @@
++// [cheesecake] a full-page canvas for graph views: drag or scroll to move, Ctrl + wheel or pinch to zoom, keys too
++import { useGT } from "gt-react";
++import { MaximizeIcon, MinimizeIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
++import { useEffect, useRef, useState, type ReactNode } from "react";
++
++import { Button } from "../../components/ui/button";
++import { observeResize } from "../../lib/observeResize";
++import { cn } from "../../lib/utils";
++import { fitView, focusOn, wheelFactor, zoomAt, type Size, type View } from "./zoom.logic";
++
++export interface FocusBox {
++  readonly x: number;
++  readonly y: number;
++  readonly width: number;
++  readonly height: number;
++}
++
++export function ZoomCanvas({
++  label,
++  content,
++  children,
++  overlay,
++  focus,
++  className,
++}: {
++  label: string;
++  // [cheesecake] the drawing's own size, before any zoom
++  content: Size;
++  children: ReactNode;
++  // [cheesecake] floats over the top left, unscaled: search, tabs, add buttons
++  overlay?: ReactNode;
++  // [cheesecake] a box to zoom to when it changes, such as the chosen node
++  focus?: FocusBox | null;
++  className?: string;
++}) {
++  const gt = useGT();
++  const box = useRef<HTMLDivElement>(null);
++  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
++  const [view, setView] = useState<View | null>(null);
++  const [full, setFull] = useState(false);
++  const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the canvas so the drawing can fit it
++  useEffect(() => {
++    const element = box.current;
++    if (element === null) return undefined;
++    return observeResize(element, ([entry]) => {
++      if (entry === undefined) return;
++      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
++    });
++  }, []);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Esc leaves full screen, only while it is on
++  useEffect(() => {
++    if (!full) return undefined;
++    const onKey = (event: KeyboardEvent) => {
++      if (event.key === "Escape") setFull(false);
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [full]);
++  const focusKey = focus ? `${focus.x}:${focus.y}:${focus.width}:${focus.height}` : "";
++  const [focused, setFocused] = useState("");
++  // [cheesecake] zoom to a new focus box once, during render, so no effect has to copy state
++  if (focusKey !== focused && size.width > 0) {
++    setFocused(focusKey);
++    if (focus) setView(focusOn(focus, size, Math.max(1.25, view?.scale ?? 1)));
++  }
++  const fit = fitView(content, size);
++  const shown = view ?? fit;
++  const centre = { x: size.width / 2, y: size.height / 2 };
++  const zoom = (factor: number) => setView(zoomAt(shown, factor, centre));
++  const actual = () => setView(zoomAt(shown, 1 / shown.scale, centre));
++  const onKey = (event: React.KeyboardEvent) => {
++    if (event.target !== event.currentTarget) return;
++    const step = 60;
++    const moves: Record<string, () => void> = {
++      "+": () => zoom(1.25),
++      "=": () => zoom(1.25),
++      "-": () => zoom(0.8),
++      "0": () => setView(null),
++      "1": actual,
++      ArrowLeft: () => setView({ ...shown, x: shown.x + step }),
++      ArrowRight: () => setView({ ...shown, x: shown.x - step }),
++      ArrowUp: () => setView({ ...shown, y: shown.y + step }),
++      ArrowDown: () => setView({ ...shown, y: shown.y - step }),
++    };
++    const move = moves[event.key];
++    if (move === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
++    event.preventDefault();
++    move();
++  };
++  const dots = 24 * shown.scale;
++  return (
++    <div
++      className={cn(
++        "relative min-h-0 overflow-hidden bg-background",
++        full ? "fixed inset-0 z-50" : "flex-1",
++        className,
++      )}
++    >
++      <div
++        ref={box}
++        role="application"
++        aria-label={gt`${{ label }}. Drag or arrow keys to move, plus and minus to zoom, 0 to fit.`}
++        tabIndex={0}
++        onKeyDown={onKey}
++        onWheel={(event) => {
++          const bounds = event.currentTarget.getBoundingClientRect();
++          if (event.ctrlKey || event.metaKey) {
++            setView(
++              zoomAt(shown, wheelFactor(event.deltaY), {
++                x: event.clientX - bounds.left,
++                y: event.clientY - bounds.top,
++              }),
++            );
++          } else {
++            setView({ ...shown, x: shown.x - event.deltaX, y: shown.y - event.deltaY });
++          }
++        }}
++        onDoubleClick={(event) => {
++          if ((event.target as HTMLElement).closest("button,a,input")) return;
++          const bounds = event.currentTarget.getBoundingClientRect();
++          setView(
++            zoomAt(shown, event.shiftKey ? 0.5 : 2, {
++              x: event.clientX - bounds.left,
++              y: event.clientY - bounds.top,
++            }),
++          );
++        }}
++        onPointerDown={(event) => {
++          if ((event.target as HTMLElement).closest("button,a,input")) return;
++          drag.current = { x: event.clientX, y: event.clientY, view: shown, moved: false };
++          event.currentTarget.setPointerCapture(event.pointerId);
++        }}
++        onPointerMove={(event) => {
++          const start = drag.current;
++          if (start === null) return;
++          start.moved = true;
++          setView({
++            ...start.view,
++            x: start.view.x + event.clientX - start.x,
++            y: start.view.y + event.clientY - start.y,
++          });
++        }}
++        onPointerUp={() => void (drag.current = null)}
++        className="absolute inset-0 cursor-grab touch-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
++        style={{
++          backgroundImage:
++            "radial-gradient(circle, color-mix(in oklab, var(--foreground) 13%, transparent) 1px, transparent 1.2px)",
++          backgroundSize: `${dots}px ${dots}px`,
++          backgroundPosition: `${shown.x}px ${shown.y}px`,
++        }}
++      >
++        {size.width === 0 ? null : (
++          <div
++            className="absolute top-0 left-0 origin-top-left"
++            style={{
++              width: content.width,
++              height: content.height,
++              transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.scale})`,
++            }}
++          >
++            {children}
++          </div>
++        )}
++      </div>
++      {overlay ? (
++        <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap items-start gap-2 [&>*]:pointer-events-auto">
++          {overlay}
++        </div>
++      ) : null}
++      <div
++        role="toolbar"
++        aria-label={gt`Zoom`}
++        className="absolute right-4 bottom-4 flex items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-sm"
++      >
++        <Button
++          size="icon-xs"
++          variant="ghost"
++          aria-label={gt`Zoom out`}
++          title={gt`Zoom out (-)`}
++          onClick={() => zoom(0.8)}
++        >
++          <MinusIcon />
++        </Button>
++        <Button
++          size="xs"
++          variant="ghost"
++          className="min-w-14"
++          title={gt`Actual size (1)`}
++          onClick={actual}
++        >
++          <span className="tabular-nums">{`${Math.round(shown.scale * 100)}%`}</span>
++        </Button>
++        <Button
++          size="icon-xs"
++          variant="ghost"
++          aria-label={gt`Zoom in`}
++          title={gt`Zoom in (+)`}
++          onClick={() => zoom(1.25)}
++        >
++          <PlusIcon />
++        </Button>
++        <Button
++          size="icon-xs"
++          variant="ghost"
++          aria-label={gt`Fit everything`}
++          title={gt`Fit everything (0)`}
++          onClick={() => setView(null)}
++        >
++          <ScanIcon />
++        </Button>
++        <Button
++          size="icon-xs"
++          variant="ghost"
++          aria-label={full ? gt`Leave full screen` : gt`Full screen`}
++          title={full ? gt`Leave full screen (Esc)` : gt`Full screen`}
++          aria-pressed={full}
++          onClick={() => setFull(!full)}
++        >
++          {full ? <MinimizeIcon /> : <MaximizeIcon />}
++        </Button>
++      </div>
++    </div>
++  );
++}
 diff --git a/apps/web/src/mods/kit/bridge.ts b/apps/web/src/mods/kit/bridge.ts
 new file mode 100644
 index 0000000000..abb77c5f27
@@ -101845,6 +102435,119 @@ index 0000000000..9bd20cf58e
 +    </Select>
 +  );
 +}
+diff --git a/apps/web/src/mods/kit/zoom.logic.test.ts b/apps/web/src/mods/kit/zoom.logic.test.ts
+new file mode 100644
+index 0000000000..89222d1b73
+--- /dev/null
++++ b/apps/web/src/mods/kit/zoom.logic.test.ts
+@@ -0,0 +1,36 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { fitView, focusOn, MAX_SCALE, MIN_SCALE, wheelFactor, zoomAt } from "./zoom.logic";
++
++describe("zoom canvas", () => {
++  it("fits and centres the content without blowing it up", () => {
++    const view = fitView({ width: 400, height: 200 }, { width: 1000, height: 600 });
++    expect(view.scale).toBe(1);
++    expect(view).toMatchObject({ x: 300, y: 200 });
++    expect(fitView({ width: 4000, height: 200 }, { width: 1000, height: 600 }).scale).toBeCloseTo(
++      (1000 - 96) / 4000,
++    );
++  });
++
++  it("keeps the point under the pointer still and stays within limits", () => {
++    const view = zoomAt({ x: 0, y: 0, scale: 1 }, 2, { x: 100, y: 50 });
++    expect(view).toEqual({ x: -100, y: -50, scale: 2 });
++    expect(zoomAt(view, 100, { x: 0, y: 0 }).scale).toBe(MAX_SCALE);
++    expect(zoomAt(view, 0.001, { x: 0, y: 0 }).scale).toBe(MIN_SCALE);
++  });
++
++  it("centres one box when focusing on it", () => {
++    const view = focusOn(
++      { x: 100, y: 100, width: 100, height: 100 },
++      { width: 800, height: 600 },
++      2,
++    );
++    expect(view).toEqual({ x: 100, y: 0, scale: 2 });
++  });
++
++  it("turns wheel steps into gentle factors", () => {
++    expect(wheelFactor(-100)).toBeGreaterThan(1);
++    expect(wheelFactor(100)).toBeLessThan(1);
++    expect(wheelFactor(0)).toBe(1);
++  });
++});
+diff --git a/apps/web/src/mods/kit/zoom.logic.ts b/apps/web/src/mods/kit/zoom.logic.ts
+new file mode 100644
+index 0000000000..f48cad05a5
+--- /dev/null
++++ b/apps/web/src/mods/kit/zoom.logic.ts
+@@ -0,0 +1,65 @@
++// [cheesecake] pan and zoom maths for every full-page graph: a view is a shift and a scale
++export interface View {
++  readonly x: number;
++  readonly y: number;
++  readonly scale: number;
++}
++
++export interface Size {
++  readonly width: number;
++  readonly height: number;
++}
++
++export const MIN_SCALE = 0.2;
++export const MAX_SCALE = 3;
++
++const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
++
++// [cheesecake] the whole content in view, centred, never blown up past `most`
++export function fitView(content: Size, viewport: Size, pad = 48, most = 1): View {
++  if (content.width <= 0 || content.height <= 0 || viewport.width <= 0) {
++    return { x: 0, y: 0, scale: 1 };
++  }
++  const scale = clamp(
++    Math.min(
++      (viewport.width - pad * 2) / content.width,
++      (viewport.height - pad * 2) / content.height,
++      most,
++    ),
++    MIN_SCALE,
++    MAX_SCALE,
++  );
++  return {
++    x: (viewport.width - content.width * scale) / 2,
++    y: (viewport.height - content.height * scale) / 2,
++    scale,
++  };
++}
++
++// [cheesecake] the point under the pointer stays under it while the scale changes
++export function zoomAt(view: View, factor: number, point: { x: number; y: number }): View {
++  const scale = clamp(view.scale * factor, MIN_SCALE, MAX_SCALE);
++  const ratio = scale / view.scale;
++  return {
++    x: point.x - (point.x - view.x) * ratio,
++    y: point.y - (point.y - view.y) * ratio,
++    scale,
++  };
++}
++
++// [cheesecake] one box centred and large, for focusing on one part
++export function focusOn(
++  box: { x: number; y: number; width: number; height: number },
++  viewport: Size,
++  scale = 1.5,
++): View {
++  const next = clamp(scale, MIN_SCALE, MAX_SCALE);
++  return {
++    x: viewport.width / 2 - (box.x + box.width / 2) * next,
++    y: viewport.height / 2 - (box.y + box.height / 2) * next,
++    scale: next,
++  };
++}
++
++// [cheesecake] a wheel tick as a zoom factor; trackpad pinches send small steps
++export const wheelFactor = (deltaY: number) => Math.exp(-clamp(deltaY, -50, 50) / 200);
 diff --git a/apps/web/src/mods/saves.ts b/apps/web/src/mods/saves.ts
 new file mode 100644
 index 0000000000..01a1fa38bd
@@ -104228,6 +104931,31 @@ index 0000000000..6897697243
 +export const Route = createFileRoute("/_chat/tasks")({
 +  component: TasksPage,
 +});
+diff --git a/apps/web/src/routes/_chat.tsx b/apps/web/src/routes/_chat.tsx
+index c65ed39028..127535a812 100644
+--- a/apps/web/src/routes/_chat.tsx
++++ b/apps/web/src/routes/_chat.tsx
+@@ -8,16 +8,19 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
+ import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
+ import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
+ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
++import { useOffload } from "../lib/useOffload";
+ 
+ function ChatRouteLayout() {
+   // Render both routes here so draft promotion keeps the same ChatView mounted.
+   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
++  // [cheesecake] a thread left under Settings or Usage for minutes is let go, then opens again on return
++  const offloaded = useOffload(modalOpen && shownTarget !== null);
+   return (
+     <>
+       {shownTarget?.kind === "server" && !modalOpen ? (
+         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
+       ) : null}
+-      {shownTarget ? (
++      {shownTarget && !offloaded ? (
+         <ThreadRouteView target={shownTarget} background={modalOpen} />
+       ) : modalOpen ? (
+         <SidebarInset className="h-dvh" />
 diff --git a/apps/web/src/session-logic.ts b/apps/web/src/session-logic.ts
 index f695c8f66d..0b06a4ff1b 100644
 --- a/apps/web/src/session-logic.ts
@@ -105025,13 +105753,13 @@ index 0000000000..fb846e0981
 +}
 diff --git a/apps/web/src/spaces/SpacesBar.tsx b/apps/web/src/spaces/SpacesBar.tsx
 new file mode 100644
-index 0000000000..3df675bb10
+index 0000000000..bb728fed50
 --- /dev/null
 +++ b/apps/web/src/spaces/SpacesBar.tsx
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,271 @@
 +import { useGT, useMessages } from "gt-react";
 +import { PlusIcon } from "lucide-react";
-+import { memo, useState, type MouseEvent as ReactMouseEvent } from "react";
++import { memo, Suspense, useState, type MouseEvent as ReactMouseEvent } from "react";
 +
 +import { contextMenuSourceOf } from "../contextMenuSource";
 +import { Button } from "../components/ui/button";
@@ -105043,7 +105771,6 @@ index 0000000000..3df675bb10
 +import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 +import { SignalCount, WorkingRing } from "./SignalMarks";
 +import { nameBesideMark, SpaceBadge } from "./SpaceBadge";
-+import { SpaceDialog } from "./SpaceDialog";
 +import {
 +  adjacentSpaceId,
 +  groupsInSpace,
@@ -105057,6 +105784,10 @@ index 0000000000..3df675bb10
 +  type SignalSummary,
 +  type ThreadSignalEntry,
 +} from "./threadSignal";
++import { lazyIdle } from "../lib/lazyIdle";
++
++// [cheesecake] the space editor loads after start-up, not with the bar
++const SpaceDialog = lazyIdle(() => import("./SpaceDialog").then((module) => module.SpaceDialog));
 +
 +const SWIPE_DISTANCE = 60;
 +/** Trackpads keep sending wheel events after the fingers lift; one swipe moves one space. */
@@ -105285,12 +106016,14 @@ index 0000000000..3df675bb10
 +        <PlusIcon aria-hidden />
 +      </SharedTooltipTrigger>
 +      {editor !== null ? (
-+        <SpaceDialog
-+          key={editor.kind === "edit" ? editor.spaceId : "create"}
-+          editor={editor}
-+          groups={groups}
-+          onSelectSpace={onSelectSpace}
-+        />
++        <Suspense fallback={null}>
++          <SpaceDialog
++            key={editor.kind === "edit" ? editor.spaceId : "create"}
++            editor={editor}
++            groups={groups}
++            onSelectSpace={onSelectSpace}
++          />
++        </Suspense>
 +      ) : null}
 +    </div>
 +  );
